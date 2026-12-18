@@ -165,24 +165,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }
   });
-  // Where the panes change places, each is moved in the document, which
-  // takes where its parts were scrolled and the focus: they are noted before
-  // and given back after.
+  // The panes as the document holds them: the main one alone where the other
+  // is not shown.
+  const shown = $derived(asideShown ? order : MAIN_ALONE);
+
+  // Gives the focus to an element where it is still there to take it, in a
+  // pane that is open, and else to the part of the window around the panes:
+  // the focus never falls to nothing.
+  function focusOn(element: HTMLElement | null | undefined): void {
+    if (
+      element?.isConnected === true &&
+      (fold === 'none' || panes[fold]?.contains(element) !== true) &&
+      root?.contains(element) === true
+    ) {
+      element.focus({ preventScroll: true });
+    } else {
+      focusWindowPart(root);
+    }
+  }
+
+  // Where both panes stand and change places, each is moved in the
+  // document, which takes where its parts were scrolled and the focus: they
+  // are noted before and given back after.
   //
-  // | Before the move                        | After it                        |
+  // | What changes                           | Afterwards                      |
   // | -------------------------------------- | ------------------------------- |
-  // | a part scrolled, across or down        | scrolled as far again           |
-  // | the focus in either pane               | given up before the move, which |
-  // |                                        | would take it, and there again  |
-  // |                                        | after, nothing scrolled to      |
-  // |                                        | bring it into view              |
-  // | the focus elsewhere                    | left where it is                |
-  // | the panes only shown or hidden         | nothing to give back: none moves |
-  let orderBefore: readonly DockPane[] | undefined;
+  // | both shown, and they change places     | each scrolled as before; the    |
+  // |                                        | focus, given up before the move |
+  // |                                        | so that nothing answers while   |
+  // |                                        | the page changes, where it was, |
+  // |                                        | or around the panes where that  |
+  // |                                        | is gone                         |
+  // | the pane beside shown or hidden, a     | nothing: no pane moves, the     |
+  // | place chosen while it is hidden        | focus stays where it is         |
+  // | the focus outside the panes            | it stays there                  |
+  let shownBefore: readonly DockPane[] | undefined;
   $effect.pre(() => {
-    const now = order;
-    const moved = orderBefore !== undefined && orderBefore !== now;
-    orderBefore = now;
+    const now = shown;
+    const before = shownBefore;
+    shownBefore = now;
+    const moved =
+      before !== undefined && before.length > 1 && now.length > 1 && before[0] !== now[0];
     if (!moved || root === undefined) {
       return;
     }
@@ -191,16 +214,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       .map((part) => ({ part, top: part.scrollTop, left: part.scrollLeft }));
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && root.contains(active) ? active : undefined;
-    // Given up here, before the move: an element losing the focus as it is
-    // moved would answer while the page is being changed.
     focused?.blur();
     void tick().then(() => {
       for (const { part, top, left } of scrolled) {
         part.scrollTop = top;
         part.scrollLeft = left;
       }
-      if (focused !== undefined && document.activeElement !== focused) {
-        focused.focus({ preventScroll: true });
+      if (focused !== undefined) {
+        focusOn(focused);
       }
     });
   });
@@ -290,19 +311,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Folds or opens a pane, and gives the focus to what stands for it then.
+  //
+  // | Done                                    | Afterwards, the focus           |
+  // | --------------------------------------- | ------------------------------- |
+  // | a pane folded                           | on its strip                    |
+  // | a pane opened, both fit                 | into it                         |
+  // | the pane beside opened, both do not fit | into it; the main one folds in  |
+  // |                                         | its place (`foldedAfter`)       |
+  // | the main one opened, both do not fit    | into it; the pane beside gives  |
+  // |                                         | way                             |
+  // | what it was to go to is gone            | around the panes                |
   async function setFolded(pane: DockPane, on: boolean): Promise<void> {
-    const element = panes[pane];
-    if (on && element !== undefined) {
-      const { width, height } = element.getBoundingClientRect();
-      frozen[pane] = { width, height };
+    const next = foldedAfter(folded, pane, on, fits);
+    const goes = next === 'none' ? undefined : panes[next];
+    if (next !== 'none' && goes !== undefined) {
+      const { width, height } = goes.getBoundingClientRect();
+      frozen[next] = { width, height };
     }
-    onfold(foldedAfter(folded, pane, on));
+    onfold(next);
     await tick();
-    if (on) {
-      strips[pane]?.focus();
-    } else {
-      panes[pane]?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
-    }
+    focusOn(on ? strips[pane] : panes[pane]?.querySelector<HTMLElement>(FOCUSABLE));
   }
 
   function cancel(): void {
@@ -442,7 +471,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   style:--dock-main-least={least.main[axis]}
   style:--dock-aside-least={least.aside[axis]}
 >
-  {#each asideShown && aside !== undefined ? order : MAIN_ALONE as pane, index (pane)}
+  {#each shown as pane, index (pane)}
     {#if fold === pane}
       <div class="dock__strip pane">
         <Tooltip text={unfold}>
@@ -590,9 +619,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /* A pane folded is laid out of the way, at the size it had, never larger
      than the place where the window was made smaller since; folded before
-     it was ever open, at that of the place. Nothing of it is drawn, also no
-     hint or menu that stood open in it, and neither the pointer nor the keys
-     reach it. */
+     it was ever open, at that of the place. It is unseen, and neither the
+     pointer nor the keys reach it; a hint of its title row went with the
+     press or the key that folded it (Tooltip.svelte). */
   .dock__pane--folded {
     position: absolute;
     top: 0;
@@ -602,7 +631,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: 100%;
     max-height: 100%;
     visibility: hidden;
-    content-visibility: hidden;
     pointer-events: none;
   }
 

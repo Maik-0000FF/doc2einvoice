@@ -1265,6 +1265,23 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(form.scrollTop).toBe(scrolled);
   });
 
+  it('open the PDF from its strip in a narrow window by folding the form', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('keep a folded pane within the place as the window gets smaller', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });

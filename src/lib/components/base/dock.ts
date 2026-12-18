@@ -102,21 +102,30 @@ export function asideFirst(place: DockEdge): boolean {
 }
 
 /**
- * Which pane is folded once `pane` is folded or opened.
+ * Which pane is folded once `pane` is folded or opened, `fits` telling
+ * whether both find room open side by side.
  *
- * | Folded now | Pane  | Folded | Afterwards                         |
- * | ---------- | ----- | ------ | ---------------------------------- |
- * | none       | main  | yes    | main                               |
- * | aside      | main  | yes    | main: the aside opens              |
- * | main       | main  | no     | none                               |
- * | aside      | main  | no     | aside: opening the open one leaves |
- * |            |       |        | the other as it is                 |
+ * | Folded now | Pane  | Folded | Both fit | Afterwards                         |
+ * | ---------- | ----- | ------ | -------- | ---------------------------------- |
+ * | none       | main  | yes    | any      | main                               |
+ * | aside      | main  | yes    | any      | main: the aside opens              |
+ * | main       | main  | no     | any      | none: where both do not fit, the   |
+ * |            |       |        |          | aside gives way to the main one    |
+ * | aside      | main  | no     | any      | aside: opening the open one leaves |
+ * |            |       |        |          | the other as it is                 |
+ * | aside      | aside | no     | yes      | none                               |
+ * | aside      | aside | no     | no       | main: the aside could not stand    |
+ * |            |       |        |          | open beside it, so the main one    |
+ * |            |       |        |          | folds in its place                 |
  */
-export function foldedAfter(now: DockFold, pane: DockPane, folded: boolean): DockFold {
+export function foldedAfter(now: DockFold, pane: DockPane, folded: boolean, fits = true): DockFold {
   if (folded) {
     return pane;
   }
-  return now === pane ? 'none' : now;
+  if (now !== pane) {
+    return now;
+  }
+  return pane === 'aside' && !fits ? 'main' : 'none';
 }
 
 /**

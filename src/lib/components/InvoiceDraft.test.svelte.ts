@@ -676,7 +676,41 @@ describe('InvoiceDraft and its filters', () => {
     covered = false;
     flushSync();
     expect(keyed()).toBe(true);
+    await tick();
+    flushSync();
     expect(open()).toBe(true);
+  });
+
+  it('opens a folded form before its filters and its search', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    try {
+      answers.push(drafted(41, 1, [READ_NUMBER]));
+      prepare({ target });
+      flushSync();
+      await readNext();
+      const press = (key: string, shiftKey: boolean): void => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey, cancelable: true }),
+        );
+        flushSync();
+      };
+      press('L', true);
+      expect(settings.shown.paneFolded).toBe('none');
+      await tick();
+      flushSync();
+      expect(
+        target
+          .querySelector(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+          ?.getAttribute('aria-expanded'),
+      ).toBe('true');
+      // The search as well, once the form was folded again.
+      settings.show({ paneFolded: 'form' });
+      flushSync();
+      press('f', false);
+      expect(settings.shown.paneFolded).toBe('none');
+    } finally {
+      settings.start(DEFAULT_SETTINGS);
+    }
   });
 
   it('shows only the fields with a problem, and says how many of all', async () => {

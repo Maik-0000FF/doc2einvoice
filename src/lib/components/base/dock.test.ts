@@ -51,16 +51,18 @@ describe('the edges', () => {
 
 // The table of foldedAfter, row by row.
 describe('foldedAfter', () => {
-  it.each<[DockFold, DockPane, boolean, DockFold]>([
-    ['none', 'main', true, 'main'],
-    ['aside', 'main', true, 'main'],
-    ['main', 'main', false, 'none'],
-    ['aside', 'main', false, 'aside'],
-    ['none', 'aside', true, 'aside'],
-    ['main', 'aside', true, 'aside'],
-    ['aside', 'aside', false, 'none'],
-  ])('folded %s, %s folded %s: %s', (now, pane, folded, after) => {
-    expect(foldedAfter(now, pane, folded)).toBe(after);
+  it.each<[DockFold, DockPane, boolean, boolean, DockFold]>([
+    ['none', 'main', true, true, 'main'],
+    ['aside', 'main', true, false, 'main'],
+    ['main', 'main', false, true, 'none'],
+    ['main', 'main', false, false, 'none'],
+    ['aside', 'main', false, true, 'aside'],
+    ['none', 'aside', true, true, 'aside'],
+    ['main', 'aside', true, true, 'aside'],
+    ['aside', 'aside', false, true, 'none'],
+    ['aside', 'aside', false, false, 'main'],
+  ])('folded %s, %s folded %s, both fit %s: %s', (now, pane, folded, fits, after) => {
+    expect(foldedAfter(now, pane, folded, fits)).toBe(after);
   });
 });
 

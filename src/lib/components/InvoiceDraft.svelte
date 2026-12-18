@@ -809,8 +809,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | Key           | The form                                | Done               |
   // | ------------- | --------------------------------------- | ------------------ |
-  // | Ctrl+Shift+L  | shows fields                            | the filters opened |
-  // | Ctrl+F        | shows fields                            | the search opened, |
+  // | Ctrl+Shift+L  | shows fields, also folded               | the form opened,   |
+  // |               |                                         | the filters opened |
+  // | Ctrl+F        | shows fields, also folded               | the form opened,   |
+  // |               |                                         | the search opened, |
   // |               |                                         | the focus in it    |
   // | Ctrl+F        | as below                                | nothing            |
   // | Ctrl+Shift+L  | no draft, or one nothing was found in   | nothing            |
@@ -824,11 +826,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const action = actionOfKey(FORM_ACTIONS, event);
     if (action === 'filter' && filterMenu !== undefined) {
       event.preventDefault();
-      filterMenu.openMenu();
+      void openFilters();
     } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
       event.preventDefault();
       void openSearch();
     }
+  }
+
+  // Opens the list of the filters, the form opened first where it is folded,
+  // so that the list stands where it is seen.
+  async function openFilters(): Promise<void> {
+    showForm();
+    await tick();
+    filterMenu?.openMenu();
   }
 
   function chooseFilter(choice: FilterChoice): void {
@@ -1017,6 +1027,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   async function openSearch(): Promise<void> {
+    showForm();
     searching = true;
     await tick();
     searchField?.focus();
