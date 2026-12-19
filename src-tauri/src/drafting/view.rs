@@ -1404,13 +1404,16 @@ impl MovedView {
     #[must_use]
     pub fn of(steps: &[Arc<Step>], numbering: &Numbering) -> Option<Self> {
         let (step, along) = steps.split_last()?;
-        let places: BTreeSet<&Slot> = steps.iter().flat_map(|step| step.places()).collect();
+        let places: BTreeSet<Slot> = steps
+            .iter()
+            .flat_map(|step| step.places(numbering))
+            .collect();
         let step = StepView::of(&Listed {
             step,
             with: along.iter().map(|step| step.id).collect(),
         });
         let places = places.into_iter().map(|slot| {
-            let mut place = PlaceAt::of(slot);
+            let mut place = PlaceAt::of(&slot);
             place.identify(numbering);
             place
         });
@@ -4106,8 +4109,8 @@ mod tests {
     /// deleted: the field shown takes the value typed and stays the same one.
     #[test]
     fn a_field_demanded_in_a_group_without_an_occurrence_takes_its_value() {
-        use crate::drafting::edit::{NamedGroup, NamedPlace, apply_at, discard_at};
-        use crate::drafting::history::{Did, recorded_as};
+        use crate::drafting::edit::{NamedGroup, NamedPlace};
+        use crate::drafting::history::{Input, record};
 
         let judged =
             |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
@@ -4146,9 +4149,7 @@ mod tests {
                 // Its fields go, whatever demands them: the group is taken
                 // out as where the means of payment was another one then.
                 let code = held.draft.entries.pop();
-                let outcome = recorded_as(&mut held, |held| {
-                    discard_at(held, &group).map(Did::Discarded)
-                });
+                let outcome = record(&mut held, Input::Discard(group));
                 assert_eq!(outcome, Ok(()));
                 held.draft.entries.extend(code);
             }
@@ -4159,9 +4160,13 @@ mod tests {
             assert_eq!(shown.read, None);
             assert_eq!(view.kept.len(), usize::from(deleted));
 
-            let outcome = recorded_as(&mut held, |held| {
-                apply_at(held, &place(&shown), iban.clone()).map(Did::Set)
-            });
+            let outcome = record(
+                &mut held,
+                Input::Change {
+                    place: place(&shown),
+                    change: iban.clone(),
+                },
+            );
             assert_eq!(outcome, Ok(()));
             let filled = account(&judged(&held));
             assert_eq!(filled.entries.len(), 1);
