@@ -751,26 +751,68 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
     Ok(())
 }
 
-/// Puts the oldest step into the base. What could be taken back goes, as it
-/// was made of another base.
+/// Puts the oldest step into the base: made of it where it stands before the
+/// marker and is not suppressed. One behind the marker, the marker at the
+/// first place, goes without a trace, as nothing of it is made.
+///
+/// | What was kept                                | Afterwards                    |
+/// |----------------------------------------------|-------------------------------|
+/// | an action whose steps begin with the oldest, | kept, the oldest left out     |
+/// | made or not made as the base takes it        |                               |
+/// | any other action, and every one that goes    | gone: it was made of another  |
+/// | back further                                 | base                          |
+/// | a state kept after the steps up to a place   | kept one place earlier        |
+/// | the oldest among the steps that failed       | no longer named there         |
 fn fold_oldest(held: &mut Held) {
     let Some(base) = held.history.base.clone() else {
         return;
     };
-    let oldest = held.history.order.steps.remove(0);
-    if held.history.order.marker > 0 {
+    let history = &mut held.history;
+    let oldest = history.order.steps.remove(0);
+    let made = history.order.marker > 0 && !oldest.suppressed;
+    if history.order.marker > 0 {
+        history.order.marker -= 1;
+    }
+    if made {
         let mut on_base = held.clone();
         on_base.history = History::default();
         base.put(&mut on_base);
-        if !oldest.suppressed {
-            let _failed = make_again(&mut on_base, &oldest);
-        }
+        let _failed = make_again(&mut on_base, &oldest);
         held.history.base = Some(Arc::new(State::of(&on_base)));
-        held.history.order.marker -= 1;
     }
-    held.history.back.clear();
-    held.history.on.clear();
-    held.history.kept.clear();
+    let history = &mut held.history;
+    // An order the base can stand for: the oldest first, made as it is now.
+    let shifted = |order: &mut Order| {
+        let fits = order.steps.first().is_some_and(|first| {
+            first.id == oldest.id && (order.marker > 0 && !first.suppressed) == made
+        });
+        if fits {
+            order.steps.remove(0);
+            order.marker = order.marker.saturating_sub(1);
+        }
+        fits
+    };
+    for taken in [&mut history.back, &mut history.on] {
+        // Each is gone through from the one taken last: one that does not fit
+        // goes with all beyond it.
+        let mut from = 0;
+        for (at, each) in taken.iter_mut().enumerate().rev() {
+            if !shifted(&mut each.before) {
+                from = at + 1;
+                break;
+            }
+        }
+        taken.drain(..from);
+    }
+    history.kept = std::mem::take(&mut history.kept)
+        .into_iter()
+        .filter(|(at, _)| *at > 1)
+        .map(|(at, (state, mut failed))| {
+            failed.remove(&oldest.id);
+            (at - 1, (state, failed))
+        })
+        .collect();
+    history.failed.remove(&oldest.id);
 }
 
 /// Makes a step again, as it was asked for, on the draft as it stands: the
@@ -917,8 +959,12 @@ pub fn seek(held: &mut Held, slot: usize) {
 ///
 /// | The step dropped                          | Afterwards                  |
 /// |-------------------------------------------|-----------------------------|
-/// | before the marker                         | it is made, at its place    |
-/// | behind the marker                         | it is not made              |
+/// | before the marker                         | it is made, at its place;   |
+/// |                                           | the others keep their side  |
+/// | behind the marker                         | it is not made; the others  |
+/// |                                           | keep their side             |
+/// | at the marker, `before`                   | made                        |
+/// | at the marker, not `before`               | not made                    |
 /// | at its own place                          | as it was; nothing is taken |
 /// | not in the history                        | as it was; nothing is taken |
 pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool) {
@@ -934,7 +980,9 @@ pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool) {
     }
     let to = if slot > from { slot - 1 } else { slot }.min(steps.len());
     steps.insert(to, step);
-    if before {
+    // Dropped before the marker it is made, behind it not; at the marker
+    // itself, the side it was dropped on decides.
+    if to < marker || (to == marker && before) {
         marker += 1;
     }
     let marker = marker.min(steps.len());
@@ -2315,5 +2363,65 @@ mod tests {
         super::reorder(&mut held, 0, STEPS_LIMIT / 4, true);
         let took = start.elapsed();
         eprintln!("made again: {took:?} for {} steps", STEPS_LIMIT / 2);
+    }
+
+    /// Four changes, each of another field, the marker after the second.
+    fn four_changes() -> Held {
+        let mut held = held();
+        for (term, text) in [
+            (bt::INVOICE_NUMBER, "A"),
+            (bt::BUYER_NAME, "B"),
+            (bt::BUYER_REFERENCE, "C"),
+            (bt::PROJECT_REFERENCE, "D"),
+        ] {
+            assert_eq!(change(&mut held, &slot(term, &[]), set(text)), Ok(()));
+        }
+        super::seek(&mut held, 2);
+        held
+    }
+
+    /// A step moved past the marker leaves the others on their side: one
+    /// dropped before the marker is made, the one that stood before it stays
+    /// made; one taken from before the marker to the end is not made, and
+    /// nothing behind the marker becomes made.
+    #[test]
+    fn a_step_moved_leaves_the_others_on_their_side_of_the_marker() {
+        let mut held = four_changes();
+        super::reorder(&mut held, 3, 0, false);
+        assert_eq!(order(&held), [3, 0, 1, 2]);
+        assert_eq!(held.history.marker(), 3);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["B"]);
+        assert!(texts(&held, bt::BUYER_REFERENCE, &[]).is_empty());
+
+        let mut held = four_changes();
+        super::reorder(&mut held, 0, 4, true);
+        assert_eq!(order(&held), [1, 2, 3, 0]);
+        assert_eq!(held.history.marker(), 1);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
+        assert!(texts(&held, bt::BUYER_REFERENCE, &[]).is_empty());
+    }
+
+    /// Over the limit, the oldest step goes into the base, and what can be
+    /// taken back stays: the last change taken back meets the draft before
+    /// it.
+    #[test]
+    fn over_the_limit_what_can_be_taken_back_stays() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        for count in 0..=STEPS_LIMIT + 1 {
+            assert_eq!(change(&mut held, &number, set(&count.to_string())), Ok(()));
+        }
+        assert_eq!(held.history.steps().len(), STEPS_LIMIT);
+        assert!(held.history.back.len() > 1);
+        assert!(super::back(&mut held).is_some());
+        assert_eq!(
+            texts(&held, bt::INVOICE_NUMBER, &[]),
+            [STEPS_LIMIT.to_string()]
+        );
+        assert!(super::on(&mut held).is_some());
+        assert_eq!(
+            texts(&held, bt::INVOICE_NUMBER, &[]),
+            [(STEPS_LIMIT + 1).to_string()]
+        );
     }
 }
