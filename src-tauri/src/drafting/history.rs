@@ -2507,6 +2507,22 @@ mod tests {
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
     }
 
+    /// The country found last is the same after the steps are made again as
+    /// it was when they were made one by one: each step made again counts as
+    /// a change, and each change notes the country it leaves.
+    #[test]
+    fn the_country_found_last_is_the_same_after_a_replay() {
+        let country = slot(bt::SELLER_COUNTRY_CODE, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &country, set("DE")), Ok(()));
+        assert_eq!(change(&mut held, &country, set("AT")), Ok(()));
+        assert_eq!(change(&mut held, &country, Change::Remove), Ok(()));
+        assert_eq!(held.law_kept.as_deref(), Some("AT"));
+        super::seek(&mut held, 0, false);
+        super::seek(&mut held, 3, false);
+        assert_eq!(held.law_kept.as_deref(), Some("AT"));
+    }
+
     /// The country found last goes back with the change that named it, as
     /// every other part of the draft does.
     #[test]
