@@ -382,8 +382,8 @@ mod tests {
     /// is not.
     #[test]
     fn a_draft_that_lost_its_country_keeps_the_law_found_last() {
+        // Found as the draft is read, without a change before.
         let mut held = held(least(), TaxLawChoice::Automatic);
-        held.keep_law();
         assert_eq!(held.law_kept.as_deref(), Some("DE"));
         held.draft.entries.clear();
         held.keep_law();

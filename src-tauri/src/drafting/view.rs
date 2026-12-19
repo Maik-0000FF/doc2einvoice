@@ -2790,12 +2790,14 @@ mod tests {
             ),
             Some(false)
         );
+        // The country its prefix names was found as the draft was read: its
+        // law is checked on once the identifier goes, and demands it.
         assert_eq!(
             stays(
                 vec![vat, entry(bt::SELLER_IDENTIFIER, &[], "S-1")],
                 bt::SELLER_VAT_IDENTIFIER
             ),
-            Some(false)
+            Some(true)
         );
         // An empty place stays where the rules or the address keep it, so that
         // deleting it would bring it back at once; one added and asked for by

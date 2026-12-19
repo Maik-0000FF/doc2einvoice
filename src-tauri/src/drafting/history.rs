@@ -433,6 +433,7 @@ struct State {
     profile: Profile,
     tax_law: TaxLawChoice,
     tax_law_unread: Option<String>,
+    law_kept: Option<String>,
     numbering: Numbering,
 }
 
@@ -445,6 +446,7 @@ impl State {
             profile: held.profile,
             tax_law: held.tax_law,
             tax_law_unread: held.tax_law_unread.clone(),
+            law_kept: held.law_kept.clone(),
             numbering: held.numbering.clone(),
         }
     }
@@ -456,6 +458,7 @@ impl State {
         held.profile = self.profile;
         held.tax_law = self.tax_law;
         held.tax_law_unread.clone_from(&self.tax_law_unread);
+        held.law_kept.clone_from(&self.law_kept);
         held.numbering.clone_from(&self.numbering);
     }
 }
@@ -2502,6 +2505,21 @@ mod tests {
         assert!(undo(&mut held));
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+    }
+
+    /// The country found last goes back with the change that named it, as
+    /// every other part of the draft does.
+    #[test]
+    fn the_country_found_last_goes_back_with_its_change() {
+        let country = slot(bt::SELLER_COUNTRY_CODE, &[]);
+        let mut held = held();
+        let before = held.law_kept.clone();
+        assert_eq!(change(&mut held, &country, set("AT")), Ok(()));
+        assert_eq!(held.law_kept.as_deref(), Some("AT"));
+        assert!(undo(&mut held));
+        assert_eq!(held.law_kept, before);
+        assert!(redo(&mut held));
+        assert_eq!(held.law_kept.as_deref(), Some("AT"));
     }
 
     /// A step revised: a new value at its place takes its place under its

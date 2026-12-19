@@ -575,20 +575,6 @@ mod tests {
     /// The draft every test keeps: a value read with its place on a page, a
     /// value the user typed over one read, an address with its scheme, a
     /// place added, under XRechnung.
-    /// The country found last is written and read back; a value that is no
-    /// code of a country is dropped.
-    #[test]
-    fn the_country_found_last_is_saved_with_the_draft() -> std::io::Result<()> {
-        let saved = Saved {
-            law_kept: Some("DE".to_owned()),
-            ..sample()
-        };
-        let read = read(&write(&saved)?, LARGEST_PDF)
-            .map_err(|refused| std::io::Error::other(format!("{refused:?}")))?;
-        assert_eq!(read.law_kept.as_deref(), Some("DE"));
-        Ok(())
-    }
-
     fn sample() -> Saved {
         let line = vec![Occurrence {
             group: bg::LINE,
@@ -649,6 +635,24 @@ mod tests {
             tax_law_unread: None,
             law_kept: None,
         }
+    }
+
+    /// The country found last is written and read back; a value that is no
+    /// code of a country is dropped.
+    #[test]
+    fn the_country_found_last_is_saved_with_the_draft() -> std::io::Result<()> {
+        let kept = |country: &str| -> std::io::Result<Option<String>> {
+            let saved = Saved {
+                law_kept: Some(country.to_owned()),
+                ..sample()
+            };
+            let read = read(&write(&saved)?, LARGEST_PDF)
+                .map_err(|refused| std::io::Error::other(format!("{refused:?}")))?;
+            Ok(read.law_kept)
+        };
+        assert_eq!(kept("DE")?.as_deref(), Some("DE"));
+        assert_eq!(kept("Deutschland")?, None);
+        Ok(())
     }
 
     #[test]

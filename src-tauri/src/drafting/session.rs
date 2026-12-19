@@ -125,6 +125,10 @@ impl Held {
             saved_stamp: None,
             read_only: false,
         };
+        let mut read = read;
+        // What the PDF named is found as soon as it is read, so that the
+        // first change, deleting that country, keeps its law.
+        read.keep_law();
         read.with_nothing_unsaved()
     }
 

@@ -594,10 +594,6 @@ const AUTOMATIC_NAMES = {
   differs: 'draft.taxLaw.buttonDiffers',
 } as const satisfies Record<string, MessageKey>;
 
-// What the button says where automatic checks the law of the country found
-// last, as the draft names none any more.
-const KEPT_NAME: MessageKey = 'draft.taxLaw.buttonKept';
-
 // The name of what automatic checks: the country, or what came of it.
 function automaticName(
   check: TaxLawView['check'],
@@ -613,7 +609,7 @@ function automaticName(
     case 'differs':
       return { name: AUTOMATIC_NAMES.differs };
     case 'kept':
-      return { name: KEPT_NAME, values: { country: countryName(check.country) } };
+      return countryName(check.country);
     case 'noCountry':
     case 'unchecked':
       return { name: AUTOMATIC_NAMES.noCountry };
@@ -631,12 +627,6 @@ export function taxLawNames(
 ): (Message | string)[] {
   return [
     ...law.countries.filter((each) => each.held).map((each) => countryName(each.country)),
-    ...law.countries
-      .filter((each) => each.held)
-      .map((each): Message => ({
-        name: KEPT_NAME,
-        values: { country: countryName(each.country) },
-      })),
     ...Object.values(AUTOMATIC_NAMES).map((name): Message => ({ name })),
     { name: NO_CHECK_NAME },
   ];
@@ -658,7 +648,7 @@ export function taxLawNames(
  * | automatic  | `AT`              | none    | Not supported |
  * | automatic  | nothing           | none    | Not detected  |
  * | automatic  | values that differ | none   | Ambiguous     |
- * | automatic  | nothing, `DE` found last | `DE` | Germany (last detected) |
+ * | automatic  | nothing, `DE` found last | `DE` | Germany: the status bar says it was found last |
  * | automatic  | no code (`XX`)    | none    | No country code |
  * | `DE`       | anything          | `DE`    | Germany       |
  * | unchecked  | anything          | none    | Don't check   |

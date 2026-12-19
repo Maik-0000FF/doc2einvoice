@@ -620,6 +620,7 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected, kept: Option<&str>) 
 /// | the same, the tax number given                     | no: it meets the provision   |
 /// | the seller's VAT identifier, no country but its    | no: without it no country is |
 /// | own prefix                                         | found, no law checked        |
+/// | the same, its country found last (`kept`)          | yes: that law is checked on  |
 /// | the seller's city, no law checked                  | no                           |
 /// | the buyer reference, named by no law               | no                           |
 #[must_use]

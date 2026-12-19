@@ -667,7 +667,6 @@ describe('the tax law of a draft', () => {
   it('lists every name the button may show, a held country and what automatic may come to', () => {
     expect(taxLawNames(law(AUTOMATIC, found('DE'), GERMANY), name)).toEqual([
       'country DE',
-      { name: 'draft.taxLaw.buttonKept', values: { country: 'country DE' } },
       { name: 'draft.taxLaw.buttonNotHeld' },
       { name: 'draft.taxLaw.buttonNotACountry' },
       { name: 'draft.taxLaw.buttonNotDetected' },
@@ -729,10 +728,7 @@ describe('the tax law of a draft', () => {
   it('names the law of the country found last, checked on while the draft names none', () => {
     const KEPT: TaxLawView['check'] = { kind: 'kept', country: 'DE' };
     const kept = law(AUTOMATIC, { kind: 'nothing' }, KEPT);
-    expect(taxLawName(kept, name)).toEqual({
-      name: 'draft.taxLaw.buttonKept',
-      values: { country: 'country DE' },
-    });
+    expect(taxLawName(kept, name)).toBe('country DE');
     expect(taxLawMessage(kept, name, MENU, FOUND)).toEqual({
       name: 'draft.taxLaw.kept',
       values: { country: 'country DE', menu: MENU },
