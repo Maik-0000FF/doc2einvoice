@@ -172,4 +172,28 @@ describe('HistoryBar in a browser', () => {
     await commands.pointerRelease();
     expect(reordered).toEqual([[1, 3, false]]);
   });
+
+  it('drops nothing, and puts the marker back, where the system takes a drag', async () => {
+    await commands.pointerDrag(STRIP, firstStep(), [{ x: slotX(3), y: MIDDLE }], 1, false, true);
+    await expect.poll(() => document.querySelector('[data-dragged]')).not.toBeNull();
+    window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    await commands.pointerRelease();
+    expect(reordered).toEqual([]);
+    expect(document.querySelector('[data-dragged]')).toBeNull();
+
+    await commands.pointerDrag(
+      STRIP,
+      { x: slotX(3), y: MIDDLE },
+      [{ x: slotX(1), y: MIDDLE }],
+      1,
+      false,
+      true,
+    );
+    await expect.poll(() => marker).toBe(1);
+    document
+      .querySelector('.history-bar__handle')
+      ?.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    await commands.pointerRelease();
+    await expect.poll(() => sought.at(-1)).toEqual([3, false]);
+  });
 });
