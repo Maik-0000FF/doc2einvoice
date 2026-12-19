@@ -55,6 +55,17 @@ precedence = "override"
 SPDX-FileCopyrightText = "CEN/TC 434 and the contributors to the EN 16931 validation artefacts"
 SPDX-License-Identifier = "EUPL-1.2"
 
+# The English names of the codes, from the list of the codes EN 16931 allows
+# that the European Commission publishes (EN16931 code lists values, version
+# 18), written by tools/update-code-names.sh. Changed from the original: the
+# corrections named in tools/code-name-corrections.json, which also holds the
+# official text of each name it corrects.
+[[annotations]]
+path = ["src/lib/i18n/codes/en.json", "tools/code-name-corrections.json"]
+precedence = "override"
+SPDX-FileCopyrightText = ["European Union", "Maik-0000FF"]
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # The Schematron rules and the test suite of XRechnung, unchanged as published
 # by KoSIT.
 [[annotations]]

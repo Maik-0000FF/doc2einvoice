@@ -4,8 +4,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_LOCALE, LOCALES } from './locale.ts';
-import namedCodes from '#lib/ipc/bindings/named-codes.json';
 import allCodes from '#lib/ipc/bindings/all-codes.json';
+import schemeCodes from '#lib/ipc/bindings/scheme-codes.json';
+import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
 
 import {
   CODE_NAMES,
@@ -148,15 +149,24 @@ describe('description', () => {
   });
 });
 
+// The codes of every list but those the system names (countries and
+// currencies), with the schemes, as the core writes them.
+const NAMED_LISTS: Readonly<Record<string, readonly string[]>> = {
+  ...Object.fromEntries(
+    Object.entries(allCodes).filter(([list]) => !Object.hasOwn(systemNamedCodes, list)),
+  ),
+  ...schemeCodes,
+};
+
 // The names of the codes against the codes the core writes: every code of
-// a list is named in every language, and no code is named that the core
+// every list is named in every language, and no code is named that the core
 // does not know, so that a list the core changes does not go unnoticed.
 describe('the names of the codes', () => {
-  it.each(LOCALES)('name every code the core names, and no other (%s)', (locale) => {
-    expect(Object.keys(CODE_NAMES[locale]).sort()).toEqual(Object.keys(namedCodes).sort());
-    for (const [list, codes] of Object.entries(namedCodes)) {
+  it.each(LOCALES)('name every code the core knows, and no other (%s)', (locale) => {
+    expect(Object.keys(CODE_NAMES[locale]).sort()).toEqual(Object.keys(NAMED_LISTS).sort());
+    for (const [list, codes] of Object.entries(NAMED_LISTS)) {
       const names: Readonly<Record<string, string>> =
-        CODE_NAMES[locale][list as keyof typeof namedCodes];
+        CODE_NAMES[locale][list as keyof (typeof CODE_NAMES)[typeof locale]];
       expect(Object.keys(names).sort(), list).toEqual([...codes].sort());
       for (const code of codes) {
         expect(names[code]?.trim(), `${list} ${code}`).not.toBe('');
@@ -177,13 +187,25 @@ describe('systemCodeName', () => {
     ['country', 'DE', 'Deutschland'],
     ['country', 'GR', 'Griechenland'],
     ['country', 'XX', 'XX'],
-    ['country', '1A', '1A'],
+    ['country', '1A', 'Kosovo'],
     ['country', 'XI', 'Nordirland'],
     ['country', 'toString', 'toString'],
     ['currency', 'EUR', 'Euro'],
     ['currency', 'XXY', 'XXY'],
   ] as const)('names the %s %s as %s in German', (list, code, name) => {
     expect(systemCodeName('de', list, code)).toBe(name);
+  });
+
+  // Every country and currency of the standard has a name in every
+  // language: the system's, or where it gives only the code, the program's.
+  // The names of the system differ from one to the next, so this holds for
+  // the system the tests run on.
+  it.each(LOCALES)('names every country and currency of the standard (%s)', (locale) => {
+    for (const list of ['country', 'currency'] as const) {
+      for (const code of allCodes[list]) {
+        expect(systemCodeName(locale, list, code), `${list} ${code}`).not.toBe(code);
+      }
+    }
   });
 });
 

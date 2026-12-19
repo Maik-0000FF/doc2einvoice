@@ -20,7 +20,9 @@ import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
+import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import codeCountries from '#lib/ipc/bindings/code-countries.json';
 import schemeCodes from '#lib/ipc/bindings/scheme-codes.json';
 import schemeLists from '#lib/ipc/bindings/scheme-lists.json';
 
@@ -140,19 +142,120 @@ export type SchemeList = keyof typeof schemeCodes;
 export const SCHEME_CODES: Readonly<Record<SchemeList, readonly string[]>> = schemeCodes;
 
 /**
- * The schemes most invoices use, offered first and named in the choice: an
- * email address, the Leitweg-ID, the German VAT number, a GLN and a DUNS
- * number. Every other scheme of the list is offered by its code.
+ * The schemes used across borders that most invoices name, offered right
+ * after those of the country at hand: an email address, a GLN and a DUNS
+ * number, and among identifiers the Legal Entity Identifier.
  */
 export const COMMON_SCHEMES: Readonly<Record<SchemeList, readonly string[]>> = {
-  electronicAddress: ['EM', '0204', '9930', '0088', '0060'],
-  identifier: ['0088', '0060', '0204'],
+  electronicAddress: ['EM', '0088', '0060'],
+  identifier: ['0088', '0060', '0199'],
 };
 
-/** The scheme a business term names beside its value: from which list, and whether it must. */
+/**
+ * The schemes a field offers above all others under a profile, by the
+ * profile and the business term: under XRechnung the buyer's electronic
+ * address is as a rule the Leitweg-ID of the public buyer the invoice goes to.
+ */
+export const PROFILE_SCHEMES: Readonly<
+  Record<ProfileKind, Readonly<Partial<Record<string, readonly string[]>>>>
+> = {
+  en16931: {},
+  xrechnung: { 'BT-49': ['0204'] },
+};
+
+/**
+ * The countries codes belong to, by list and code, as the core writes them:
+ * the schemes a country issues and the reasons for an exemption the law of
+ * one country names. A code of no country is not in it.
+ */
+export const CODE_COUNTRIES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> =
+  codeCountries;
+
+/**
+ * The schemes of a country invoices use most, by country and list, most
+ * used first; the country's other schemes follow them by name. A country not
+ * named here offers all its schemes by name. For Germany: the Leitweg-ID of
+ * public buyers, the German VAT identification number as an address, and the
+ * German electronic business address.
+ */
+export const USUAL_COUNTRY_SCHEMES: Readonly<
+  Record<string, Readonly<Partial<Record<SchemeList, readonly string[]>>>>
+> = {
+  DE: { electronicAddress: ['0204', '9930', '0246'], identifier: ['0204', '0246'] },
+};
+
+/** Whether a code of a list belongs to the country. */
+export function belongsTo(list: string, code: string, country: string): boolean {
+  const countries = Object.hasOwn(CODE_COUNTRIES, list) ? CODE_COUNTRIES[list] : undefined;
+  return (
+    countries !== undefined &&
+    Object.hasOwn(countries, code) &&
+    (countries[code] ?? []).includes(country)
+  );
+}
+
+/**
+ * Codes in the order a field offers them: those of the country first, the
+ * usual ones of it in their order and the others by name, then the common
+ * ones, then all others by name. Each comes once; none is left out.
+ *
+ * | Country            | Order                                                  |
+ * | ------------------ | ------------------------------------------------------ |
+ * | `DE`               | the usual ones of Germany, its other ones by name, the common ones not among them, the rest by name |
+ * | none               | the common ones, the rest by name                      |
+ * | one no code has    | as none                                                |
+ * | a common code of the country | among those of the country, not twice        |
+ * | a usual one that is not of the list | left out: only codes of the list are offered |
+ */
+export function codesInCountryOrder(
+  list: string,
+  codes: readonly string[],
+  common: readonly string[],
+  country: string | undefined,
+  usual: readonly string[],
+  compare: (a: string, b: string) => number,
+): string[] {
+  const ofCountry =
+    country === undefined ? [] : codes.filter((code) => belongsTo(list, code, country));
+  const usualOfCountry = usual.filter((code) => ofCountry.includes(code));
+  const countryOrder = [
+    ...usualOfCountry,
+    ...ofCountry.filter((code) => !usualOfCountry.includes(code)).sort(compare),
+  ];
+  const first = [...countryOrder, ...common.filter((code) => !countryOrder.includes(code))];
+  const rest = codes.filter((code) => !first.includes(code)).sort(compare);
+  return [...first, ...rest];
+}
+
+/**
+ * The code of a country a draft holds in a business term, such as the
+ * seller's (`BT-40`), as the core reads it for the tax law: the text its
+ * place says, without the space around it, in capitals.
+ *
+ * | The place of the term                | Country          |
+ * | ------------------------------------ | ---------------- |
+ * | says `DE`                            | `DE`             |
+ * | says `de` or ` DE `                  | `DE`             |
+ * | says `XX`                            | `XX`: no country; no code belongs to it |
+ * | says nothing, or only space          | none             |
+ * | holds values that differ             | none             |
+ * | is not in the draft                  | none             |
+ */
+export function countryOfTerm(draft: InvoiceDraft, identifier: string): string | undefined {
+  const slot = draft.slots.find((place) => place.term?.identifier === identifier);
+  const text = slot === undefined ? undefined : commonText(slot)?.trim().toUpperCase();
+  return text === '' ? undefined : text;
+}
+
+/**
+ * The scheme a business term names beside its value: from which list,
+ * whether it must, and the business term of the country whose schemes fit
+ * it first, if it has one.
+ */
 export interface TermScheme {
   readonly list: SchemeList;
   readonly required: boolean;
+  readonly country: string | null;
 }
 
 const TERM_SCHEMES: Readonly<Record<string, TermScheme>> = schemeLists as Record<
@@ -165,8 +268,9 @@ const TERM_SCHEMES: Readonly<Record<string, TermScheme>> = schemeLists as Record
  *
  * | Term     | Scheme                                     |
  * | -------- | ------------------------------------------ |
- * | `BT-49`  | electronic address, required               |
- * | `BT-29`  | identifier, optional                       |
+ * | `BT-49`  | electronic address, required, by the buyer's country (`BT-55`) |
+ * | `BT-29`  | identifier, optional, by the seller's country (`BT-40`) |
+ * | `BT-60`  | identifier, optional, by no country        |
  * | `BT-1`   | none                                       |
  */
 export function schemeOfTerm(identifier: string): TermScheme | undefined {

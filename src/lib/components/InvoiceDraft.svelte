@@ -100,7 +100,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     removable,
     withoutProblem,
     withoutRefusals,
+    belongsTo,
+    CODE_COUNTRIES,
+    codesInCountryOrder,
     COMMON_SCHEMES,
+    countryOfTerm,
+    PROFILE_SCHEMES,
+    USUAL_COUNTRY_SCHEMES,
     SCHEME_CODES,
     schemeOf,
     schemeOfTerm,
@@ -141,6 +147,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     FOUND_KEYS,
     lawOfChoice,
     lawToMend,
+    taxLawCountry,
     taxLawEntries,
     type TaxLawMenu,
     taxLawName,
@@ -194,8 +201,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
-  import { COUNTRY_LIST, isGroupIdentifier } from '#lib/i18n/translate.ts';
-  import type { MessageKey } from '#lib/i18n/translate.ts';
+  import { COUNTRY_LIST, isGroupIdentifier, isNamedCodeList } from '#lib/i18n/translate.ts';
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
@@ -2160,28 +2166,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return schemesChosen.get(keyOf(slot)) ?? schemeOf(slot);
   }
 
-  /** The schemes a place offers, the common ones first and named, then the others by their code. */
-  function schemeOptions(slot: DraftSlot): { value: string; label: string }[] {
+  /**
+   * The schemes a place offers, each named: those its profile has it name
+   * above all, then those of the country of the party or place, then the
+   * common ones, then the others by name.
+   */
+  function schemeOptions(slot: DraftSlot): { value: string; label: string; short: string }[] {
     const scheme = slot.term === null ? undefined : schemeOfTerm(slot.term.identifier);
     if (scheme === undefined) {
       return [];
     }
-    const common = COMMON_SCHEMES[scheme.list];
-    const named = common.map((code) => ({
-      value: code,
-      short: code,
-      label: i18n.t('draft.scheme.named', {
-        code,
-        name: i18n.t(`draft.scheme.${scheme.list}.${code}` as MessageKey),
-      }),
-    }));
-    const others = SCHEME_CODES[scheme.list]
-      .filter((code) => !common.includes(code))
-      .map((code) => ({ value: code, label: code }));
+    const nameOf = (code: string) => i18n.codeName(scheme.list, code) ?? code;
+    const country =
+      scheme.country === null || draft === undefined
+        ? undefined
+        : countryOfTerm(draft, scheme.country);
+    const first =
+      draft === undefined
+        ? []
+        : (PROFILE_SCHEMES[draft.profile][slot.term?.identifier ?? ''] ?? []);
+    const codes = [
+      ...first,
+      ...codesInCountryOrder(
+        scheme.list,
+        SCHEME_CODES[scheme.list],
+        COMMON_SCHEMES[scheme.list],
+        country,
+        country === undefined || !Object.hasOwn(USUAL_COUNTRY_SCHEMES, country)
+          ? []
+          : (USUAL_COUNTRY_SCHEMES[country]?.[scheme.list] ?? []),
+        (a, b) => i18n.compareNames(nameOf(a), nameOf(b)),
+      ).filter((code) => !first.includes(code)),
+    ];
     return [
       { value: '', label: i18n.t('draft.scheme.none'), short: i18n.t('draft.scheme.noneShort') },
-      ...named,
-      ...others,
+      ...codes.map((code) => ({
+        value: code,
+        short: code,
+        label: i18n.t('draft.scheme.named', { code, name: nameOf(code) }),
+      })),
     ];
   }
 
@@ -2332,13 +2355,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }));
     }
     const list = namedCodeListOf(identifier);
-    return list === undefined || draft === undefined
-      ? []
-      : codesInOrder(list, draft.profile).map(({ code, recommended }) => ({
-          code,
-          name: i18n.codeName(list, code) ?? code,
-          note: recommended ? i18n.t('draft.code.recommended') : undefined,
-        }));
+    if (list === undefined || draft === undefined) {
+      return [];
+    }
+    // The codes of the country whose tax law the draft falls under come
+    // first, where codes of the list belong to countries.
+    const country = Object.hasOwn(CODE_COUNTRIES, list) ? taxLawCountry(draft.taxLaw) : undefined;
+    const ofCountry =
+      country === undefined
+        ? []
+        : (ALL_CODES[list] ?? []).filter((code) => belongsTo(list, code, country));
+    return [
+      ...ofCountry.map((code) => ({ code, recommended: false })),
+      ...codesInOrder(list, draft.profile).filter(({ code }) => !ofCountry.includes(code)),
+    ].map(({ code, recommended }) => ({
+      code,
+      name: i18n.codeName(list, code) ?? code,
+      note: recommended ? i18n.t('draft.code.recommended') : undefined,
+    }));
   }
 
   // The codes a coded place suggests while the user types: those its help
@@ -2356,7 +2390,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return undefined;
     }
     const { identifier } = slot.term;
-    const key = `${identifier} ${draft.profile} ${i18n.locale}`;
+    const key = `${identifier} ${draft.profile} ${i18n.locale} ${taxLawCountry(draft.taxLaw) ?? ''}`;
     if (!suggestionsMade.has(key)) {
       suggestionsMade.set(key, makeSuggestions(identifier));
     }
@@ -2364,8 +2398,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function makeSuggestions(identifier: string): ComponentProps<typeof TextField>['suggestions'] {
-    const entries = suggestionsOf(identifier, codesOf(identifier), (list, code) =>
-      isSystemNamedList(list) ? i18n.systemCodeName(list, code) : undefined,
+    const entries = suggestionsOf(
+      identifier,
+      codesOf(identifier),
+      (list, code) =>
+        isSystemNamedList(list)
+          ? i18n.systemCodeName(list, code)
+          : isNamedCodeList(list)
+            ? i18n.codeName(list, code)
+            : undefined,
+      i18n.compareNames,
     );
     return entries.length === 0
       ? undefined

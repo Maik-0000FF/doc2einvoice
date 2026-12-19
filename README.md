@@ -283,4 +283,9 @@ country, the postal code and the place. The German names of the business terms
 are based on the German labels of the
 [XRechnung visualisation](https://github.com/itplr-kosit/xrechnung-visualization)
 (KoSIT), licensed under Apache-2.0, and changed so that each names its term
-without the context of its group.
+without the context of its group. The English names of the codes are those of
+the
+[list of the codes EN 16931 allows](https://ec.europa.eu/digital-building-blocks/sites/spaces/DIGITAL/pages/467108974/Registry+of+supporting+artefacts+to+implement+EN16931)
+(European Commission, version 18), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and corrected where
+[tools/code-name-corrections.json](tools/code-name-corrections.json) names it.

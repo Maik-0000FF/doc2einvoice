@@ -2369,8 +2369,9 @@ mod tests {
         COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry,
         FormPart, GROUPS, ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence,
         Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS,
-        UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
-        code_list, example_of, form_rank, repeatable_groups, scheme_of,
+        Term, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
+        code_list, example_of, form_rank, repeatable_groups, scheme_countries, scheme_of,
+        term_by_number, vat_exemption_country,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -3560,6 +3561,7 @@ mod tests {
                         serde_json::json!({
                             "list": scheme_list_name(scheme.list),
                             "required": scheme.required,
+                            "country": scheme.country.and_then(term_by_number).map(Term::id),
                         }),
                     )
                 })
@@ -3575,14 +3577,50 @@ mod tests {
         )
     }
 
-    /// The file that lists the codes the interface names, by the name of
-    /// their list: the kinds of invoice the standard allows, the VAT
-    /// categories, the days VAT becomes chargeable on, the reasons for an
-    /// allowance, and the common units, subjects of notes, means of payment,
-    /// reasons for a charge and reasons for an exemption. The interface keeps a name for each
-    /// in every language, and its tests hold the names to this file, so that
-    /// a code the model gains or loses does not go unnoticed.
-    const NAMED_CODES_FILE: &str = "named-codes.json";
+    /// The file that names the countries codes belong to, by list and code,
+    /// for the interface to offer the codes of the country at hand first: the
+    /// schemes of both lists of schemes, and the reasons for an exemption from
+    /// VAT the law of one country names. A code of no country is not in it.
+    const CODE_COUNTRIES_FILE: &str = "code-countries.json";
+
+    #[test]
+    fn the_countries_of_the_codes_are_written_for_the_interface() -> io::Result<()> {
+        let schemes = |codes: &[&str]| -> serde_json::Map<String, serde_json::Value> {
+            codes
+                .iter()
+                .filter(|code| !scheme_countries(code).is_empty())
+                .map(|code| {
+                    (
+                        (*code).to_owned(),
+                        serde_json::json!(scheme_countries(code)),
+                    )
+                })
+                .collect()
+        };
+        let exemptions: serde_json::Map<String, serde_json::Value> = VAT_EXEMPTION_REASON_CODES
+            .iter()
+            .filter_map(|code| {
+                vat_exemption_country(code)
+                    .map(|country| ((*code).to_owned(), serde_json::json!([country])))
+            })
+            .collect();
+        write_json(
+            CODE_COUNTRIES_FILE,
+            &serde_json::json!({
+                scheme_list_name(SchemeList::ElectronicAddress): schemes(&EAS_CODES),
+                scheme_list_name(SchemeList::Identifier): schemes(&ICD_CODES),
+                list_name(CodeList::VatExemptionReason): exemptions,
+            }),
+        )
+    }
+
+    /// The file that lists the codes the help of a field lists and a field
+    /// offers before all others, by the name of their list: the kinds of
+    /// invoice the standard allows, the VAT categories, the days VAT becomes
+    /// chargeable on, the reasons for an allowance, and the common units,
+    /// subjects of notes, means of payment, reasons for a charge and reasons
+    /// for an exemption.
+    const LISTED_CODES_FILE: &str = "listed-codes.json";
 
     /// The file that lists the codes the help of a field shows with the
     /// names the system gives them in the language of the interface: the
@@ -3590,8 +3628,8 @@ mod tests {
     /// other code is valid as well.
     const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
 
-    /// The codes the interface names, by the name of their list.
-    fn named_codes() -> [(CodeList, Vec<&'static str>); 9] {
+    /// The codes the help of a field lists, by the name of their list.
+    fn listed_codes() -> [(CodeList, Vec<&'static str>); 9] {
         [
             (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
             (
@@ -3646,8 +3684,8 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_the_interface_names_are_written_for_it() -> io::Result<()> {
-        write_lists(NAMED_CODES_FILE, named_codes())
+    fn the_codes_the_help_lists_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(LISTED_CODES_FILE, listed_codes())
     }
 
     #[test]

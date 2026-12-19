@@ -20,6 +20,7 @@
 //! more terms mandatory, such as XRechnung. Such a usage is checked by its own
 //! validation rules.
 
+mod code_countries;
 mod code_lists;
 mod conversion;
 mod delivery;
@@ -36,6 +37,7 @@ mod totals;
 mod unit_codes;
 mod values;
 
+pub use code_countries::{SCHEME_COUNTRIES, scheme_countries, vat_exemption_country};
 pub use code_lists::{
     ALLOWANCE_REASON_CODES, CHARGE_REASON_CODES, COMMON_CHARGE_REASON_CODES,
     COMMON_NOTE_SUBJECT_CODES, COMMON_PAYMENT_MEANS_CODES, COMMON_VAT_EXEMPTION_REASON_CODES,
