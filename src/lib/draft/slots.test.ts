@@ -38,6 +38,7 @@ import {
   belongsTo,
   CODE_COUNTRIES,
   codesInCountryOrder,
+  countryOfTerm,
   COMMON_SCHEMES,
   USUAL_COUNTRY_SCHEMES,
   SCHEME_CODES,
@@ -460,6 +461,37 @@ describe('the schemes of values', () => {
         expect(Object.hasOwn(CODE_COUNTRIES[list] ?? {}, code), code).toBe(false);
       }
     }
+  });
+});
+
+// The table of countryOfTerm (slots.ts), row by row.
+describe('countryOfTerm', () => {
+  const COUNTRY = { identifier: 'BT-55', dataType: 'code' } as const;
+  const of = (...texts: string[]): string | undefined =>
+    countryOfTerm(
+      draft({
+        slots: [
+          slot({ term: COUNTRY, entries: texts.map((text) => entry({ term: COUNTRY, text })) }),
+        ],
+      }),
+      'BT-55',
+    );
+
+  it.each([
+    [['DE'], 'DE'],
+    [['de'], 'DE'],
+    [[' DE '], 'DE'],
+    [['XX'], 'XX'],
+    [[''], undefined],
+    [['  '], undefined],
+    [['DE', 'FR'], undefined],
+    [[], undefined],
+  ])('reads %j as %j', (texts, country) => {
+    expect(of(...texts)).toBe(country);
+  });
+
+  it('names no country for a term the draft does not hold', () => {
+    expect(countryOfTerm(draft({ slots: [] }), 'BT-55')).toBeUndefined();
   });
 });
 

@@ -229,12 +229,21 @@ export function codesInCountryOrder(
 
 /**
  * The code of a country a draft holds in a business term, such as the
- * seller's (`BT-40`): the text its place says; none where no place of the
- * term holds one text.
+ * seller's (`BT-40`), as the core reads it for the tax law: the text its
+ * place says, without the space around it, in capitals.
+ *
+ * | The place of the term                | Country          |
+ * | ------------------------------------ | ---------------- |
+ * | says `DE`                            | `DE`             |
+ * | says `de` or ` DE `                  | `DE`             |
+ * | says `XX`                            | `XX`: no country; no code belongs to it |
+ * | says nothing, or only space          | none             |
+ * | holds values that differ             | none             |
+ * | is not in the draft                  | none             |
  */
 export function countryOfTerm(draft: InvoiceDraft, identifier: string): string | undefined {
   const slot = draft.slots.find((place) => place.term?.identifier === identifier);
-  const text = slot === undefined ? undefined : commonText(slot);
+  const text = slot === undefined ? undefined : commonText(slot)?.trim().toUpperCase();
   return text === '' ? undefined : text;
 }
 
