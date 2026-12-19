@@ -4,9 +4,9 @@ import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
 import type { GroupPlace } from "./GroupPlace";
 import type { GroupProblem } from "./GroupProblem";
+import type { HistoryView } from "./HistoryView";
 import type { PlaceAt } from "./PlaceAt";
 import type { ProfileKind } from "./ProfileKind";
-import type { StepView } from "./StepView";
 import type { TaxLawView } from "./TaxLawView";
 
 /**
@@ -76,15 +76,9 @@ pagesDrawable: boolean,
  */
 unsaved: boolean, 
 /**
- * The changes that can be undone, the newest first: the first is undone
- * next. No more than the list of the interface names
- * ([`STEPS_LISTED`]); older ones follow as these are undone.
+ * The history of the draft: its steps in their order and the marker.
  */
-undo: Array<StepView>, 
-/**
- * The changes that can be done again, the one undone last first.
- */
-redo: Array<StepView>, 
+history: HistoryView, 
 /**
  * The name of the draft file it was saved to or opened from last,
  * without its directory; none while it was never saved.

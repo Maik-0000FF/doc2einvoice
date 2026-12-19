@@ -40,7 +40,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/components/base/actions.ts';
   import type { HintParts } from '#lib/components/base/hint.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
-  import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
   import type { MenuEntry, MenuItem, MenuSearch } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
@@ -52,9 +51,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Ribbon from './base/Ribbon.svelte';
   import RoomText from './base/RoomText.svelte';
 
-  /** The lists while no draft is seen. */
-  const NO_HISTORY: HistoryLists = { undo: [], redo: [] };
-
   const {
     states,
     onaction,
@@ -62,8 +58,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrecent,
     menus,
     onmenu,
-    history = NO_HISTORY,
-    onhistory,
     documents = [],
     ondocument,
     onclosedocument,
@@ -82,10 +76,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     menus: RibbonMenus;
     onmenu: (choice: RibbonChoice) => void;
-    /** The changes of the draft seen that can be undone and done again, the next one first. */
-    history?: HistoryLists | undefined;
-    /** A change was chosen in one of those lists: it alone goes, with those it takes along. */
-    onhistory?: ((way: HistoryWay, step: number) => void) | undefined;
     /**
      * The documents open, in the order of their tabs, each by its key, its
      * name, whether it is seen, and whether it has changes that are not
@@ -191,19 +181,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // `showModal`).
   // The ribbon, to choose the tab of a menu a key opens.
   let ribbon = $state<{ chooseTab: (position: number) => void }>();
-  // The menus of the ribbon that are drawn, by their names; undoing and
-  // doing again open a list as well.
-  const ribbonMenus: Partial<Record<RibbonMenu | HistoryWay, { openMenu: () => void }>> = $state(
-    {},
-  );
+  // The menus of the ribbon that are drawn, by their names.
+  const ribbonMenus: Partial<Record<RibbonMenu, { openMenu: () => void }>> = $state({});
 
-  function isHistoryWay(entry: AppAction | RibbonMenu): entry is HistoryWay {
-    return entry === 'undo' || entry === 'redo';
-  }
-
-  /** Whether the button of an action can be used: a list of changes needs one to list. */
+  /** Whether the button of an action can be used. */
   function usable(action: AppAction): boolean {
-    return canStart(states[action]) && (!isHistoryWay(action) || history[action].length > 0);
+    return canStart(states[action]);
   }
 
   // An item of the ribbon in the list of its group, in a narrow window as in
@@ -236,7 +219,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // An item chosen in such a list does what its button does: one that opens
   // a list opens it, where its group stands.
   function pick(entry: AppAction | RibbonMenu): void {
-    if (isRibbonMenu(entry) || isHistoryWay(entry)) {
+    if (isRibbonMenu(entry)) {
       ribbonMenus[entry]?.openMenu();
     } else {
       onaction(entry);
@@ -390,37 +373,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
 {/snippet}
 
-<!-- The button always opens the list, also of one change alone: what is undone
-     is seen before it is chosen. The key undoes the last at once, as the hint
-     says. With nothing to undo it is the same button, disabled: it keeps the
-     focus when the last change was chosen from its list. -->
-{#snippet historyControl(way: HistoryWay, standIn: HTMLElement | undefined)}
-  {@const steps = history[way]}
-  {@const [next] = steps}
-  <Menu
-    bind:this={ribbonMenus[way]}
-    label={labelOf(way)}
-    icon={APP_ACTIONS[way].button?.icon}
-    layout="stacked"
-    hint={cardOf(
-      APP_ACTIONS[way],
-      next === undefined
-        ? insteadOf(way)
-        : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', { step: next.name }),
-    )}
-    disabled={!usable(way)}
-    labels={roomBeside(way)}
-    entries={next === undefined ? [] : historyEntries(way, steps, say)}
-    {standIn}
-    onchoose={(step: number) => onhistory?.(way, step)}
-  />
-{/snippet}
-
 {#snippet item(entry: AppAction | RibbonMenu, standIn: HTMLElement | undefined)}
   {#if isRibbonMenu(entry)}
     {@render menuControl(entry, standIn)}
-  {:else if isHistoryWay(entry)}
-    {@render historyControl(entry, standIn)}
   {:else}
     {@render control(entry)}
   {/if}

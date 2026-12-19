@@ -829,7 +829,7 @@ mod tests {
 
     use super::{Named, OCCURRENCES_LIMIT, can_be_counted, counted, identify};
     use crate::drafting::edit::{Change, EditError, NamedGroup, NamedPlace, Slot};
-    use crate::drafting::history::{Input, record, undo};
+    use crate::drafting::history::{Input, dependents, record, suppress};
     use crate::drafting::session::Held;
 
     fn line(index: usize) -> Occurrence {
@@ -938,10 +938,10 @@ mod tests {
         assert_eq!(names(&held), ["C"]);
         assert_eq!(delete(&mut held, known(2)), Err(EditError::StillDemanded));
         // Each comes back to its place, in whatever order.
-        assert_eq!(undo(&mut held, &[0]).len(), 1);
+        suppress(&mut held, &[0], true);
         assert_eq!(names(&held), ["B", "C"]);
-        assert_eq!(undo(&mut held, &[2]).len(), 1);
-        assert_eq!(undo(&mut held, &[1]).len(), 1);
+        suppress(&mut held, &[2], true);
+        suppress(&mut held, &[1], true);
         assert_eq!(names(&held), ["A", "B", "C", "D"]);
         assert_eq!(aside(&held), []);
     }
@@ -1017,8 +1017,8 @@ mod tests {
         assert_eq!(added.len(), places.len());
         assert_eq!(aside(&held), [(3, "B".to_owned()), (4, "D".to_owned())]);
         // The lines deleted come back before it, where they were.
-        assert_eq!(undo(&mut held, &[0]).len(), 1);
-        assert_eq!(undo(&mut held, &[1]).len(), 1);
+        suppress(&mut held, &[0], true);
+        suppress(&mut held, &[1], true);
         assert!(held.added.iter().all(|slot| slot.within == [line(4)]));
     }
 
@@ -1037,7 +1037,9 @@ mod tests {
             };
             assert_eq!(held.read.contains_key(&last), expected == "-");
             // Deleting undone, it stands at its place again, and not twice.
-            assert_eq!(undo(&mut held, &[0]).len(), 2);
+            let along = dependents(&held, &[0]);
+            assert_eq!(along.len(), 1);
+            suppress(&mut held, &[0, along[0]], true);
             assert_eq!(names(&held), ["A", "B", "C", "D"]);
             assert_eq!(aside(&held), []);
         }

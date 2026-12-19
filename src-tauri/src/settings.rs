@@ -243,6 +243,9 @@ pub struct Settings {
     /// Whether amounts that differ from what their parts make are pointed
     /// out at their fields and counted.
     pub differences_shown: bool,
+    /// Whether the history of a draft is shown in its bar below the form and
+    /// the PDF.
+    pub history_bar_shown: bool,
     /// What Enter does in a field of the form: by default it takes the
     /// value and leaves the focus where it is.
     pub enter_key: EnterKey,
@@ -289,6 +292,9 @@ impl Default for Settings {
             // Both on: what is hidden, the user chose to hide.
             origins_shown: true,
             differences_shown: true,
+            // On: the bar is part of working with a draft, and it can be
+            // switched off.
+            history_bar_shown: true,
             enter_key: EnterKey::default(),
             notifications_shown: true,
             notification_place: NotificationPlace::default(),
@@ -458,6 +464,7 @@ mod tests {
             pane_folded: PaneFolded::Pdf,
             origins_shown: false,
             differences_shown: false,
+            history_bar_shown: false,
             enter_key: EnterKey::MoveOn,
             notifications_shown: false,
             notification_place: NotificationPlace::TopLeft,
@@ -521,7 +528,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -625,6 +632,7 @@ mod tests {
             pane_folded: PaneFolded::Form,
             origins_shown: false,
             differences_shown: false,
+            history_bar_shown: false,
             enter_key: EnterKey::MoveOn,
             notifications_shown: false,
             notification_place: NotificationPlace::TopLeft,

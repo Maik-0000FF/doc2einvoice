@@ -44,7 +44,7 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, EditError, NamedGroup, NamedPlace};
-use self::history::{Input, Step, StepId};
+use self::history::{Action, Input};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
@@ -139,35 +139,57 @@ pub fn add_places(session: &DraftSession, id: DocumentId, places: &[NamedPlace])
     step(session, id, Input::Add(places.to_vec()))
 }
 
-/// Undoes changes of the draft named, if that draft is held, and describes
-/// the whole draft afterwards: those `chosen`, with those resting on them,
-/// or the last one where none is. Where nothing is to be undone, the
-/// draft is described as it is.
+/// Takes the last action on the history of the draft named back, if that
+/// draft is held, and describes the whole draft afterwards: where the action
+/// was a change, with that change, so that the interface leads to it. Where
+/// there is nothing to take back, the draft is described as it is.
 #[must_use]
-pub fn undo_change(session: &DraftSession, id: DocumentId, chosen: &[StepId]) -> EditOutcome {
-    moved(session, id, |held| history::undo(held, chosen))
+pub fn back_change(session: &DraftSession, id: DocumentId) -> EditOutcome {
+    went(session, id, history::back)
 }
 
-/// Does changes again that were undone, those `chosen` or the one undone
-/// last, as [`undo_change`] undoes them.
+/// Does the last action taken back again, as [`back_change`] takes it back.
 #[must_use]
-pub fn redo_change(session: &DraftSession, id: DocumentId, chosen: &[StepId]) -> EditOutcome {
-    moved(session, id, |held| history::redo(held, chosen))
+pub fn on_change(session: &DraftSession, id: DocumentId) -> EditOutcome {
+    went(session, id, history::on)
 }
 
-/// Goes one step back or on in the history of the draft named.
-fn moved(
+/// Moves the marker of the history of the draft named, if that draft is
+/// held, and describes the whole draft afterwards; `moving` while it is
+/// dragged or played, so that the movement is taken back as one action.
+#[must_use]
+pub fn seek_history(
     session: &DraftSession,
     id: DocumentId,
-    go: impl FnOnce(&mut Held) -> Vec<Arc<Step>>,
+    slot: usize,
+    moving: bool,
 ) -> EditOutcome {
     let changed = session.change(id, |held| {
-        let steps = go(held);
-        (steps, held.clone())
+        history::seek(held, slot, moving);
+        held.clone()
     });
-    changed.map_or(EditOutcome::Closed, |(steps, held)| EditOutcome::Changed {
+    changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
-        moved: MovedView::of(&steps, &held.numbering),
+        moved: None,
+    })
+}
+
+/// Goes one way through the actions on the history of the draft named.
+fn went(
+    session: &DraftSession,
+    id: DocumentId,
+    go: impl FnOnce(&mut Held) -> Option<Action>,
+) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        let action = go(held);
+        (action, held.clone())
+    });
+    changed.map_or(EditOutcome::Closed, |(action, held)| EditOutcome::Changed {
+        draft: Box::new(described(id, &held)),
+        moved: match action {
+            Some(Action::Changed(step)) => Some(MovedView::of(&step, &held.numbering)),
+            _ => None,
+        },
     })
 }
 
@@ -540,8 +562,8 @@ mod tests {
         SaveFailure, SaveOutcome, StepKind,
     };
     use super::{
-        add_places, change_profile, change_tax_law, change_value, draft_file, guarded,
-        recover_file, redo_change, save_draft, undo_change,
+        add_places, back_change, change_profile, change_tax_law, change_value, draft_file, guarded,
+        on_change, recover_file, save_draft,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
@@ -987,19 +1009,19 @@ mod tests {
         let third = changed(change_value(&session, id, &number(), set("RE-3")));
         assert!(third.unsaved);
         assert_eq!(
-            third.undo.first().map(|step| step.kind),
+            third.history.steps.last().map(|step| step.kind),
             Some(StepKind::Set)
         );
-        assert_eq!(third.redo, []);
+        assert!(third.history.can_back && !third.history.can_on);
 
-        let back = changed(undo_change(&session, id, &[]));
+        let back = changed(back_change(&session, id));
         assert!(!back.unsaved);
         assert!(back.revision > third.revision);
-        assert_eq!(back.redo.first().map(|step| step.kind), Some(StepKind::Set));
+        assert!(back.history.can_on);
         // Further back than the file: that is a change as well.
-        assert!(changed(undo_change(&session, id, &[])).unsaved);
-        assert!(!changed(redo_change(&session, id, &[])).unsaved);
-        assert!(changed(redo_change(&session, id, &[])).unsaved);
+        assert!(changed(back_change(&session, id)).unsaved);
+        assert!(!changed(on_change(&session, id)).unsaved);
+        assert!(changed(on_change(&session, id)).unsaved);
         Ok(())
     }
 
@@ -1027,28 +1049,23 @@ mod tests {
         assert_eq!(added_in(&added), places.len());
         // Named by the group they begin, not by one of them.
         let step = added
-            .undo
-            .first()
+            .history
+            .steps
+            .last()
             .map(|step| (step.kind, step.term.clone(), step.path.len()));
         assert_eq!(step, Some((StepKind::Added, None, 1)));
-        assert_eq!(added_in(&changed(undo_change(&session, id, &[]))), 0);
-        assert_eq!(
-            added_in(&changed(redo_change(&session, id, &[]))),
-            places.len()
-        );
+        assert_eq!(added_in(&changed(back_change(&session, id))), 0);
+        assert_eq!(added_in(&changed(on_change(&session, id))), places.len());
 
         // One that cannot be added keeps the others from being added.
-        let _undone = undo_change(&session, id, &[]);
+        let _undone = back_change(&session, id);
         let refused = add_places(
             &session,
             id,
             &[places[0].clone(), place(bt::INVOICE_NUMBER)],
         );
         assert!(matches!(refused, EditOutcome::Refused { .. }));
-        assert_eq!(
-            added_in(&changed(redo_change(&session, id, &[]))),
-            places.len()
-        );
+        assert_eq!(added_in(&changed(on_change(&session, id))), places.len());
         Ok(())
     }
 
@@ -1067,18 +1084,15 @@ mod tests {
             }
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         };
-        assert_eq!(moved(undo_change(&session, id, &[])), None);
+        assert_eq!(moved(back_change(&session, id)), None);
         let set_one = change_value(&session, id, &number(), set("RE-2"));
         assert_eq!(moved(set_one), None);
-        assert_eq!(
-            moved(undo_change(&session, id, &[])),
-            Some((StepKind::Set, 1))
-        );
+        assert_eq!(moved(back_change(&session, id)), Some((StepKind::Set, 1)));
         let _set = change_value(&session, id, &number(), set("RE-3"));
-        assert_eq!(moved(redo_change(&session, id, &[])), None);
+        assert_eq!(moved(on_change(&session, id)), None);
 
-        // One chosen that takes another along: it is named itself, with the
-        // other, and the places of both.
+        // The last action taken back alone: the change of the subject, with
+        // its place, while the note it was made in stays.
         let within = vec![Named {
             group: bg::NOTE,
             index: 0,
@@ -1089,7 +1103,7 @@ mod tests {
             within: within.clone(),
         };
         let added = changed(add_places(&session, id, &[place(bt::INVOICE_NOTE)]));
-        let first = added.undo.first().map(|step| step.id);
+        let note = added.history.steps.last().map(|step| step.id);
         let _subject = change_value(
             &session,
             id,
@@ -1097,13 +1111,18 @@ mod tests {
             set("AAI"),
         );
         let EditOutcome::Changed {
-            moved: Some(both), ..
-        } = undo_change(&session, id, first.as_slice())
+            moved: Some(subject),
+            draft,
+        } = back_change(&session, id)
         else {
             unreachable!("both steps stand")
         };
-        assert_eq!(Some(both.step.id), first);
-        assert_eq!((both.step.with.len(), both.places.len()), (1, 2));
+        assert_ne!(Some(subject.step.id), note);
+        assert_eq!(
+            (subject.step.kind, subject.places.len()),
+            (StepKind::Set, 1)
+        );
+        assert_eq!(draft.history.steps.last().map(|step| step.id), note);
         Ok(())
     }
 
@@ -1111,14 +1130,8 @@ mod tests {
     fn nothing_is_undone_in_a_draft_that_is_closed() {
         let session = DraftSession::default();
         let id = DocumentId::from_number(1);
-        assert!(matches!(
-            undo_change(&session, id, &[]),
-            EditOutcome::Closed
-        ));
-        assert!(matches!(
-            redo_change(&session, id, &[]),
-            EditOutcome::Closed
-        ));
+        assert!(matches!(back_change(&session, id), EditOutcome::Closed));
+        assert!(matches!(on_change(&session, id), EditOutcome::Closed));
     }
 
     #[test]

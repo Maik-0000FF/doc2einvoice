@@ -60,8 +60,7 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     pages: [],
     pagesDrawable: true,
     unsaved: false,
-    undo: [],
-    redo: [],
+    history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -152,7 +151,7 @@ describe('statusTone', () => {
     lawNotice: undefined,
     lawToMend: false,
     conversion: 'incomplete',
-    history: { undo: [], redo: [] },
+    history: { undo: false, redo: false },
     ...part,
   });
 

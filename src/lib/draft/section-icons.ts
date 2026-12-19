@@ -30,7 +30,9 @@ import User from '@lucide/svelte/icons/user';
 import UserCheck from '@lucide/svelte/icons/user-check';
 import Workflow from '@lucide/svelte/icons/workflow';
 
+import { RIBBON_MENUS, STANDARD_ICON } from '#lib/app/actions.ts';
 import type { IconDrawing } from '#lib/components/base/icon.ts';
+import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
 import type { FormSection } from './sections.ts';
 
@@ -76,6 +78,24 @@ export const GROUP_ICONS: Readonly<Record<string, IconDrawing>> = {
   'BG-32': Tag,
   'BG-24': Paperclip,
 };
+
+/**
+ * The icon of a step of the history: that of the row of the form it changed,
+ * as its innermost group has it; that of the button of the ribbon for the
+ * standard and the tax law, which no row has.
+ */
+export function stepIcon(step: StepView): IconDrawing {
+  switch (step.kind) {
+    case 'standard':
+      return STANDARD_ICON;
+    case 'taxLaw':
+      return RIBBON_MENUS.taxLaw.button.icon;
+    default: {
+      const group = step.path.at(-1);
+      return group === undefined ? OF_INVOICE : (GROUP_ICONS[group.groupIdentifier] ?? OF_INVOICE);
+    }
+  }
+}
 
 /** The icon of a section. */
 export function iconOf(section: FormSection): IconDrawing {

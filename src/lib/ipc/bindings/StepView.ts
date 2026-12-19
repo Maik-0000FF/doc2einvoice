@@ -9,14 +9,9 @@ import type { StepKind } from "./StepKind";
  */
 export type StepView = { 
 /**
- * What names the change when it is undone or done again by choice.
+ * What names the step in its history.
  */
 id: number, 
-/**
- * The other changes of the list that go with it, as they rest on each
- * other: chosen, it takes them along.
- */
-with: number[], 
 /**
  * What was done.
  */
@@ -43,4 +38,19 @@ term: KnownTerm | null,
  * The value set, as a draft writes it: it tells two changes of one field
  * apart. None for a change of another kind.
  */
-value: string | null, };
+value: string | null, 
+/**
+ * The value that stood at the place before, as the steps before it
+ * left it the last time it was made; none where none stood.
+ */
+valueBefore: string | null, 
+/**
+ * Whether it is left out of the draft though it stands before the
+ * marker.
+ */
+suppressed: boolean, 
+/**
+ * Whether it could not be made where it stands: its place does not
+ * exist there.
+ */
+failed: boolean, };

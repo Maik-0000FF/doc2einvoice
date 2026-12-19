@@ -46,6 +46,7 @@ const ALL_READY: AppActionStates = {
   saveAs: READY,
   saveAll: READY,
   togglePdf: READY,
+  historyBar: READY,
   markFill: READY,
   markFrame: READY,
   origins: READY,
@@ -70,6 +71,7 @@ const READING: AppActionStates = { ...ALL_READY, open: { available: true, runnin
 const NO_DRAFT: AppActionStates = {
   ...ALL_READY,
   togglePdf: { available: false, running: false },
+  historyBar: { available: false, running: false },
   save: { available: false, running: false },
   saveAs: { available: false, running: false },
   saveAll: { available: false, running: false },
@@ -197,6 +199,7 @@ describe('the switches of the view', () => {
 
   it('is off again after it was pressed, with every other setting as it was', () => {
     const switches: readonly ViewSwitch[] = [
+      'historyBar',
       'markFill',
       'markFrame',
       'origins',

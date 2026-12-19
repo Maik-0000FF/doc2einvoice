@@ -882,33 +882,38 @@ pub async fn add_draft_places(app: AppHandle, draft: u64, places: Vec<PlaceAt>) 
     .await
 }
 
-/// Undoes changes of the draft named: those `steps` names, or the last where
-/// it names none.
+/// Takes the last action on the history of the draft named back.
 #[tauri::command]
-pub async fn undo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
+pub async fn history_back(app: AppHandle, draft: u64) -> EditOutcome {
     off_the_event_loop(
-        move || {
-            drafting::undo_change(
-                &app.state::<DraftSession>(),
-                DocumentId::from_number(draft),
-                &steps,
-            )
-        },
+        move || drafting::back_change(&app.state::<DraftSession>(), DocumentId::from_number(draft)),
         EDIT_LOST,
     )
     .await
 }
 
-/// Does changes of the draft named again that were undone: those `steps`
-/// names, or the one undone last where it names none.
+/// Does the last action on the history of the draft named again that was
+/// taken back.
 #[tauri::command]
-pub async fn redo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
+pub async fn history_on(app: AppHandle, draft: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || drafting::on_change(&app.state::<DraftSession>(), DocumentId::from_number(draft)),
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Moves the marker of the history of the draft named to the place given,
+/// counted among its steps; `moving` while it is dragged or played.
+#[tauri::command]
+pub async fn history_seek(app: AppHandle, draft: u64, slot: usize, moving: bool) -> EditOutcome {
     off_the_event_loop(
         move || {
-            drafting::redo_change(
+            drafting::seek_history(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &steps,
+                slot,
+                moving,
             )
         },
         EDIT_LOST,

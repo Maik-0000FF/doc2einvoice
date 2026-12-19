@@ -6,9 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
-import { itemsOf } from '#lib/components/base/menu.ts';
-
-import { historyEntries, shortValue, type StepNames, stepSubject } from './steps.ts';
+import { shortValue, type StepNames, stepSubject } from './steps.ts';
 
 const NAMES: StepNames = {
   term: (identifier) => `<${identifier}>`,
@@ -23,7 +21,18 @@ const ITEM: GroupStep = { group: 31, groupIdentifier: 'BG-31', index: null, id: 
 const SELLER: GroupStep = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
 
 function step(part: Partial<StepView>): StepView {
-  return { id: 1, with: [], kind: 'set', place: null, path: [], term: null, value: null, ...part };
+  return {
+    id: 1,
+    kind: 'set',
+    place: null,
+    path: [],
+    term: null,
+    value: null,
+    valueBefore: null,
+    suppressed: false,
+    failed: false,
+    ...part,
+  };
 }
 
 const term = (identifier: string): StepView['term'] => ({ identifier, dataType: 'text' });
@@ -63,33 +72,5 @@ describe('shortValue', () => {
     ['over several lines', 'one\n  two', 'one two'],
   ])('%s', (_case, value, shown) => {
     expect(shortValue(value)).toBe(shown);
-  });
-});
-
-// The table of historyEntries (steps.ts), row by row.
-describe('historyEntries', () => {
-  const say = (key: string, values?: Readonly<Record<string, unknown>>): string =>
-    values === undefined ? key : `${key} ${String(values['step'])} ${String(values['count'])}`;
-
-  it('has no entry at all where there is no change', () => {
-    expect(historyEntries('undo', [], say)).toEqual([]);
-  });
-
-  it('lists the changes under a heading, with their values and what they take along', () => {
-    const entries = historyEntries(
-      'undo',
-      [
-        { id: 3, name: 'Third', value: 'RE-3', takes: [] },
-        { id: 2, name: 'Second', value: undefined, takes: [3] },
-        { id: 1, name: 'First', value: undefined, takes: [3, 2] },
-      ],
-      say,
-    );
-    expect(entries[0]).toEqual({ kind: 'heading', label: 'app.undoList' });
-    expect(itemsOf(entries).map(({ id, label, note, takes }) => [id, label, note, takes])).toEqual([
-      [3, 'Third', 'RE-3', []],
-      [2, 'draft.step.withOne Second 1', undefined, [3]],
-      [1, 'draft.step.withMore First 2', undefined, [3, 2]],
-    ]);
   });
 });

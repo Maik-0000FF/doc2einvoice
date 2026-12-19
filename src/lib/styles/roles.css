@@ -285,7 +285,10 @@
   /* ---- PaneHead.svelte ---- */
 
   --pane-title-gap: var(--look-space-6);
-  --pane-title-padding: var(--look-space-2) var(--look-space-4) var(--look-space-2) 9px;
+  /* The name of a pane stands this far in. */
+  --pane-title-inset: 9px;
+  --pane-title-padding: var(--look-space-2) var(--look-space-4) var(--look-space-2)
+    var(--pane-title-inset);
   --pane-title-font-size: var(--look-font-size-name);
   --pane-title-font-weight: var(--look-font-weight-bold);
   --pane-count-padding: 1px 7px;
@@ -588,6 +591,10 @@
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 15rem;
   --draft-alone-min-height: 9rem;
+  /* The bar of the history below the panes: as far from them as they are
+     from each other, and what it takes of the height. */
+  --draft-history-gap: var(--split-gutter);
+  --draft-history-room: calc(var(--history-height) + var(--draft-history-gap));
   --draft-gap: var(--look-space-12);
   --draft-schemed-gap: var(--look-space-4);
   /* What stands below the title row of the form: the search, how many fields
@@ -774,6 +781,59 @@
   /* ---- OriginMark.svelte ---- */
 
   --origin-mark-gap: var(--look-space-4);
+
+  /* ---- HistoryBar.svelte, HistoryChip.svelte ---- */
+
+  /* The card below the panes of a draft, on the ground of the toolbars, as
+     the model lays its history out in one row: the title, the transport,
+     then the steps. */
+  --history-height: var(--look-history-height);
+  --history-ground: var(--color-ground);
+  --history-title-width: calc(4 * var(--look-control-height));
+  --history-title-inset: var(--pane-title-inset);
+  --history-title-font-size: var(--look-font-size-heading);
+  --history-title-font-weight: var(--look-font-weight-bold);
+  --history-transport-slot: var(--look-control-height);
+  /* The steps: a tile 28 square every 32, 6 below the top edge, so that the
+     dot below the last one made has room. */
+  --history-step: var(--look-history-step);
+  --history-pitch: var(--look-history-pitch);
+  --history-gutter: var(--look-history-gutter);
+  --history-step-top: var(--look-space-6);
+  --history-step-radius: var(--look-radius-sm);
+  --history-step-border-width: var(--look-border-width);
+  /* Its icon, 4 off each edge of the tile. */
+  --history-step-icon: calc(var(--look-history-step) - var(--look-space-8));
+  --history-step-ground: var(--color-timeline-item);
+  --history-step-edge: var(--color-border);
+  --history-step-failed-ground: var(--color-danger-ground);
+  --history-step-failed-edge: var(--color-danger);
+  --history-step-faint: var(--look-history-faint);
+  /* A step left out: a line through its icon, from the lower left. */
+  --history-step-struck-width: var(--look-history-struck);
+  --history-step-struck-ink: var(--color-text-quiet);
+  /* The mark of a step not made, at its upper right corner. */
+  --history-step-badge: var(--look-space-10);
+  --history-step-badge-ink: var(--color-danger);
+  /* The marker: a line and a hollow circle at its foot, 5 off the top and
+     bottom edges, filled with the ground of the timeline. */
+  --history-marker: var(--look-history-marker);
+  --history-marker-inset: var(--look-history-inset);
+  --history-marker-ring: var(--look-history-ring);
+  --history-marker-line: var(--look-history-line);
+  --history-marker-ink: var(--color-accent);
+  --history-marker-fill: var(--color-timeline);
+  --history-marker-grab: var(--look-history-grab);
+  --history-marker-grab-end: var(--look-history-grab-end);
+  /* Where the marker would go while it is dragged: a line 3 off the edges. */
+  --history-drop-line: var(--look-history-line);
+  --history-drop-inset: var(--look-space-3);
+  --history-drop-ink: var(--color-accent);
+  /* The dot below the last step made. */
+  --history-dot: var(--look-history-dot);
+  --history-dot-gap: var(--look-history-dot-gap);
+  --history-dot-ink: var(--color-accent);
+  --history-play: var(--look-history-play);
 
   /* ---- PageList.svelte ---- */
 

@@ -11,7 +11,6 @@
 //! which is known here, and the interface only draws.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, FormPart, GROUPS,
@@ -29,7 +28,7 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, GroupAt, NamedGroup, NamedPlace, Slot, Standing};
-use super::history::{Did, Listed, Step, redoable, undoable};
+use super::history::{Did, History, Step};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
@@ -248,12 +247,8 @@ pub struct InvoiceDraft {
     pub pages_drawable: bool,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
-    /// The changes that can be undone, the newest first: the first is undone
-    /// next. No more than the list of the interface names
-    /// ([`STEPS_LISTED`]); older ones follow as these are undone.
-    pub undo: Vec<StepView>,
-    /// The changes that can be done again, the one undone last first.
-    pub redo: Vec<StepView>,
+    /// The history of the draft: its steps in their order and the marker.
+    pub history: HistoryView,
     /// The name of the draft file it was saved to or opened from last,
     /// without its directory; none while it was never saved.
     pub saved_name: Option<String>,
@@ -546,8 +541,7 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
-            undo: listed(&undoable(held, STEPS_LISTED), &numbering),
-            redo: listed(&redoable(held, STEPS_LISTED), &numbering),
+            history: HistoryView::of(&held.history, &numbering),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -615,14 +609,37 @@ fn identify_steps(path: &mut [GroupStep], ids: impl FnOnce(&[Occurrence]) -> Vec
     }
 }
 
-/// How many changes the interface lists to be undone or done again: more
-/// than one looks through in a list.
-const STEPS_LISTED: usize = 100;
+/// The history of a draft as the interface shows it in its bar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HistoryView {
+    /// The steps in their order.
+    pub steps: Vec<StepView>,
+    /// Where the marker stands: the number of steps before it, which are
+    /// made; those after it are not.
+    #[ts(type = "number")]
+    pub marker: usize,
+    /// Whether an action on the history can be taken back.
+    pub can_back: bool,
+    /// Whether an action taken back can be done again.
+    pub can_on: bool,
+}
 
-/// The steps of a list as the interface is told of them.
-fn listed(steps: &[Listed<'_>], numbering: &Numbering) -> Vec<StepView> {
-    let views = steps.iter().map(StepView::of);
-    views.map(|step| step.identified(numbering)).collect()
+impl HistoryView {
+    fn of(history: &History, numbering: &Numbering) -> Self {
+        let (can_back, can_on) = history.can_go();
+        Self {
+            steps: history
+                .steps()
+                .iter()
+                .map(|step| StepView::of(step, history.has_failed(step.id)).identified(numbering))
+                .collect(),
+            marker: history.marker(),
+            can_back,
+            can_on,
+        }
+    }
 }
 
 /// A change of a draft, as the interface names it and leads to it.
@@ -630,13 +647,9 @@ fn listed(steps: &[Listed<'_>], numbering: &Numbering) -> Vec<StepView> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct StepView {
-    /// What names the change when it is undone or done again by choice.
+    /// What names the step in its history.
     #[ts(type = "number")]
     pub id: u64,
-    /// The other changes of the list that go with it, as they rest on each
-    /// other: chosen, it takes them along.
-    #[ts(type = "number[]")]
-    pub with: Vec<u64>,
     /// What was done.
     pub kind: StepKind,
     /// The place it was done at: the one changed, the first of those added
@@ -654,6 +667,15 @@ pub struct StepView {
     /// The value set, as a draft writes it: it tells two changes of one field
     /// apart. None for a change of another kind.
     pub value: Option<String>,
+    /// The value that stood at the place before, as the steps before it
+    /// left it the last time it was made; none where none stood.
+    pub value_before: Option<String>,
+    /// Whether it is left out of the draft though it stands before the
+    /// marker.
+    pub suppressed: bool,
+    /// Whether it could not be made where it stands: its place does not
+    /// exist there.
+    pub failed: bool,
 }
 
 /// What a change of a draft did.
@@ -705,26 +727,30 @@ impl StepView {
     /// |                               |                | them stand in        |          |
     /// | a group discarded             | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
-    fn of(listed: &Listed<'_>) -> Self {
+    fn of(step: &Step, failed: bool) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
-            id: listed.step.id,
-            with: listed.with.clone(),
+            id: step.id,
             kind,
             place: Some(PlaceAt::of(slot)),
             path: path_of(slot.term, &slot.within),
             term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
-            value: listed.step.value().map(str::to_owned),
+            value: step.value().map(str::to_owned),
+            value_before: step.value_before().map(str::to_owned),
+            suppressed: step.suppressed,
+            failed,
         };
         let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
-            id: listed.step.id,
-            with: listed.with.clone(),
+            id: step.id,
             kind,
             place: None,
             path,
             term: None,
             value: None,
+            value_before: None,
+            suppressed: step.suppressed,
+            failed,
         };
-        match &listed.step.did {
+        match &step.did {
             Did::Set(slot) => at(StepKind::Set, slot, true),
             Did::Emptied(slot) => at(StepKind::Emptied, slot, true),
             Did::Removed(slot) => at(StepKind::Removed, slot, true),
@@ -1386,41 +1412,34 @@ pub enum SaveFailure {
     Internal,
 }
 
-/// A change that was undone or done again, with those that went along.
+/// A change that was taken back or done again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MovedView {
-    /// The change asked for, by name; `with` names those that went along.
+    /// The change, by name.
     pub step: StepView,
-    /// Every place they changed, each once: what is typed there and not taken
+    /// Every place it changed, each once: what is typed there and not taken
     /// stands for a value that is another one now.
     pub places: Vec<PlaceAt>,
 }
 
 impl MovedView {
-    /// The steps that were undone or done again, the one asked for last, as
-    /// the interface is told of them; nothing where there were none.
+    /// The step of a change that was taken back or done again, as the
+    /// interface is told of it.
     #[must_use]
-    pub fn of(steps: &[Arc<Step>], numbering: &Numbering) -> Option<Self> {
-        let (step, along) = steps.split_last()?;
-        let places: BTreeSet<Slot> = steps
-            .iter()
-            .flat_map(|step| step.places(numbering))
-            .collect();
-        let step = StepView::of(&Listed {
-            step,
-            with: along.iter().map(|step| step.id).collect(),
-        });
+    pub fn of(step: &Step, numbering: &Numbering) -> Self {
+        let places: BTreeSet<Slot> = step.places(numbering).into_iter().collect();
+        let step = StepView::of(step, false);
         let places = places.into_iter().map(|slot| {
             let mut place = PlaceAt::of(&slot);
             place.identify(numbering);
             place
         });
-        Some(Self {
+        Self {
             step: step.identified(numbering),
             places: places.collect(),
-        })
+        }
     }
 }
 

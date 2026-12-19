@@ -54,20 +54,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/additions.ts';
   import { additionHits, type HitNames } from '#lib/draft/addition-search.ts';
   import { everySection, findIn, type RowChoice, rowEntries } from '#lib/draft/rows.ts';
-  import { iconOf } from '#lib/draft/section-icons.ts';
+  import { iconOf, stepIcon } from '#lib/draft/section-icons.ts';
   import { briefOf, MISSING_NAMED } from '#lib/draft/brief.ts';
   import {
     keepsRead,
     type DeleteQuestion as Question,
     removalNotes,
   } from '#lib/draft/questions.ts';
-  import {
-    type HistoryWay,
-    STEP_KEYS,
-    type StepEntry,
-    stepSubject,
-    withOthers,
-  } from '#lib/draft/steps.ts';
+  import { type HistoryWay, shortValue, STEP_KEYS, stepSubject } from '#lib/draft/steps.ts';
   import {
     type FormSection,
     GATHERED_GROUPS,
@@ -214,9 +208,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     restoreDraftValue,
     setDraftProfile,
     setDraftTaxLaw,
-    redoDraftChange,
+    historyBack,
+    historyOn,
+    historySeek,
     setDraftValue,
-    undoDraftChange,
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
@@ -250,6 +245,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldPosition,
     focusFieldAt,
     focusMarkedField,
+    showMarkedField,
     nextFieldOf,
     REQUIRED_MARK,
   } from './base/fields.ts';
@@ -263,6 +259,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SearchField from './base/SearchField.svelte';
   import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
   import Dock from './base/Dock.svelte';
+  import HistoryBar from './base/HistoryBar.svelte';
+  import type { HistoryStepShown } from './base/history-bar.ts';
   import {
     DOCK_EDGES,
     FOLD_ICON,
@@ -672,6 +670,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     filter = NO_FILTER;
     visiblePage = undefined;
     pointedKey = undefined;
+    stepPointed = undefined;
     focusedKey = undefined;
     fieldFocused = undefined;
     placeFocused = false;
@@ -1551,7 +1550,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       );
       // Where it stands only the core knows: a new occurrence has an
       // identifier from then on, and one deleted meanwhile moved it up.
-      const newest = outcome.kind === 'changed' ? outcome.draft.undo[0] : undefined;
+      // The new step stands just before the marker.
+      const history = outcome.kind === 'changed' ? outcome.draft.history : undefined;
+      const newest = history?.steps[history.marker - 1];
       added = newest?.kind === 'added' ? newest.place : undefined;
       return outcome;
     });
@@ -1560,37 +1561,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /**
-   * Undoes a change of the draft and leads to what it concerned: the one
-   * named, with those resting on it, or the last one.
-   */
-  export function undo(step?: number): Promise<void> {
-    return goInHistory('undo', step === undefined ? [] : [step]);
+  /** Takes the last action on the history back, and leads to the change it took back. */
+  export function undo(): Promise<void> {
+    return goInHistory('undo');
   }
 
-  /** Does a change undone again and leads to what it concerns: the one named, or the last. */
-  export function redo(step?: number): Promise<void> {
-    return goInHistory('redo', step === undefined ? [] : [step]);
+  /** Does the last action taken back again, and leads to the change it did. */
+  export function redo(): Promise<void> {
+    return goInHistory('redo');
   }
 
   // What going back or on in the history sends, what it then says, and the
   // way that takes it back.
   const HISTORY = {
-    undo: { send: undoDraftChange, said: 'draft.undone', back: 'redo' },
-    redo: { send: redoDraftChange, said: 'draft.redone', back: 'undo' },
+    undo: { send: historyBack, said: 'draft.undone', back: 'redo' },
+    redo: { send: historyOn, said: 'draft.redone', back: 'undo' },
   } as const;
 
-  // What was just undone or done again, as the window tells it for a moment;
-  // none once another draft took the place of this one.
-  let told:
-    | { readonly message: ToastMessage; readonly step: number; readonly back: HistoryWay }
-    | undefined;
+  // What was just taken back or done again, as the window tells it for a
+  // moment, with the revision of the draft it was told for; none once
+  // another draft took the place of this one.
+  let told: { readonly message: ToastMessage; readonly revision: number } | undefined;
 
-  // The notice goes as soon as the draft no longer has the change where its
-  // button would take it back, as after a new change.
+  // The notice goes as soon as the draft changed otherwise: its button would
+  // then take back another action.
   $effect(() => {
     const now = draft;
-    if (told !== undefined && now?.[told.back].some((each) => each.id === told?.step) !== true) {
+    if (told !== undefined && now?.revision !== told.revision) {
       toast.dismiss(told.message);
       told = undefined;
     }
@@ -1602,8 +1599,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // may still be on their way when it is asked, so that what the draft shown
   // names next may be another one by then, or none.
   //
-  // Those chosen go together, as one answer of the core: the notice takes
-  // back all that went by naming it, as others may have been made since.
   // Where another tab or the start page covers the draft by the time of the
   // answer, it is only said: neither the notice nor the focus belongs there.
   //
@@ -1616,16 +1611,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | heading                        |
   // | an occurrence that went again               | the section around it          |
   // | the standard or the tax law                 | the ribbon shows the choice    |
-  async function goInHistory(
-    way: HistoryWay,
-    chosen: readonly number[],
-    notifies = true,
-  ): Promise<void> {
+  async function goInHistory(way: HistoryWay, notifies = true): Promise<void> {
     const { send, said, back } = HISTORY[way];
     let moved: MovedView | undefined;
     let fieldsBefore: readonly string[] = [];
     const took = await change(WHOLE_DRAFT, async (draftId) => {
-      const outcome = await send(draftId, chosen);
+      const outcome = await send(draftId);
       moved = outcome.kind === 'changed' ? outcome.moved : undefined;
       fieldsBefore = fieldMarks(formPane);
       return outcome;
@@ -1640,7 +1631,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       step.place === null
         ? -1
         : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
-    const text = i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) });
+    const text = i18n.t(said, { step: stepName(step) });
     if (covered) {
       announce(text);
       return;
@@ -1654,11 +1645,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           run: () => {
             // No further notice then: whoever used it has decided, and one
             // offering the opposite each time would never end.
-            void goInHistory(back, [step.id, ...step.with], false);
+            void goInHistory(back, false);
           },
         },
       };
-      told = { message, step: step.id, back };
+      told = { message, revision: draft?.revision ?? 0 };
       toast.tell(message);
     } else {
       announce(text);
@@ -1709,16 +1700,114 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return path.length === 0 ? undefined : all[0];
   }
 
-  // A change as the list of the ribbon names it, its value as its field
-  // shows one.
-  function stepEntry(step: StepView): StepEntry {
+  // The key of the place a step changed; none for a change of a group whole
+  // and of the whole draft.
+  function stepKey(step: StepView): string | undefined {
+    return step.place === null ? undefined : placeKey(step.place.number, step.place.within);
+  }
+
+  // The step under the pointer or the focus in the bar of the history: its
+  // values are marked in the PDF, as those of a field are.
+  let stepPointed = $state<number>();
+
+  // | The step                       | Its hint says                            |
+  // | ------------------------------ | ---------------------------------------- |
+  // | sets, empties, restores a field | the value before and after              |
+  // | behind the marker              | that it is not applied                   |
+  // | left out                       | that it is not applied                   |
+  // | failed                         | that its place does not exist            |
+  function stepHint(step: StepView, made: boolean): HistoryStepShown['hint'] {
     const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
-    return {
-      id: step.id,
-      name: stepName(step),
-      value: step.value === null ? undefined : form.show(step.value),
-      takes: step.with,
-    };
+    const shownValue = (value: string | null) =>
+      value === null ? i18n.t('draft.history.valueNone') : shortValue(form.show(value));
+    const lines = [
+      step.term === null || (step.value === null && step.valueBefore === null)
+        ? undefined
+        : i18n.t('draft.history.value', {
+            before: shownValue(step.valueBefore),
+            after: shownValue(step.value),
+          }),
+      made ? undefined : i18n.t('draft.history.rolledBack'),
+      made && step.suppressed ? i18n.t('draft.history.suppressed') : undefined,
+      step.failed ? i18n.t('draft.history.failed') : undefined,
+    ].filter((line) => line !== undefined);
+    return { name: stepName(step), icon: stepIcon(step), text: lines.join('\n') };
+  }
+
+  // The texts of the bar of the history, in the language shown.
+  const historyTexts = $derived({
+    title: i18n.t('draft.history.title'),
+    first: i18n.t('draft.history.first'),
+    back: i18n.t('draft.history.back'),
+    play: i18n.t('draft.history.play'),
+    playFromStart: i18n.t('draft.history.playFromStart'),
+    stop: i18n.t('draft.history.stop'),
+    forward: i18n.t('draft.history.forward'),
+    last: i18n.t('draft.history.last'),
+    markerHint: i18n.t('draft.history.markerHint'),
+    markerAt: (at: number, count: number) => i18n.t('draft.history.markerAt', { at, count }),
+  });
+
+  // The steps as the bar shows them; one is lit while the field it changed
+  // is under the pointer or has the focus.
+  const historySteps = $derived.by((): HistoryStepShown[] => {
+    const history = draft?.history;
+    if (history === undefined) {
+      return [];
+    }
+    return history.steps.map((step, at) => {
+      const key = stepKey(step);
+      return {
+        id: step.id,
+        icon: stepIcon(step),
+        hint: stepHint(step, at < history.marker),
+        struck: step.suppressed,
+        failed: step.failed,
+        lit: key !== undefined && (key === pointedKey || key === focusedKey),
+      };
+    });
+  });
+
+  // The key the PDF marks the values of: the field under the pointer, else
+  // the step under the pointer or the focus in the bar of the history.
+  const markedKey = $derived.by(() => {
+    if (pointedKey !== undefined) {
+      return pointedKey;
+    }
+    const step = draft?.history.steps.find((each) => each.id === stepPointed);
+    return step === undefined ? undefined : stepKey(step);
+  });
+
+  // Sets the marker of the history. What is typed at the places of the steps
+  // it passes is dropped: their values are others now.
+  async function seekHistory(slot: number, moving: boolean): Promise<void> {
+    const from = draft?.history.marker ?? 0;
+    const passed = draft?.history.steps.slice(Math.min(from, slot), Math.max(from, slot)) ?? [];
+    await change(WHOLE_DRAFT, (draftId) => historySeek(draftId, slot, moving));
+    forgetTyping(passed.map(stepKey).filter((key) => key !== undefined));
+  }
+
+  // Shows the field a step changed, opened and in view, and leaves the focus
+  // in the bar; a change of a group whole shows its section.
+  async function showStep(id: number): Promise<void> {
+    const step = draft?.history.steps.find((each) => each.id === id);
+    if (step === undefined) {
+      return;
+    }
+    const key = stepKey(step);
+    const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
+    if (key !== undefined && path !== undefined) {
+      fieldChosen = key;
+      openAlong(path);
+      await tick();
+      if (showMarkedField(formPane, key)) {
+        return;
+      }
+    }
+    const section = sectionAlong(step.path);
+    if (section !== undefined) {
+      await showSection(section);
+    }
   }
 
   // A change of the draft by name, in the language shown.
@@ -1776,7 +1865,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             lawNotice: lawNotice(draft),
             lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
-            history: { undo: draft.undo.map(stepEntry), redo: draft.redo.map(stepEntry) },
+            history: { undo: draft.history.canBack, redo: draft.history.canOn },
           };
   });
 
@@ -2934,7 +3023,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
               text={(page: number) => pageText(draftId, page)}
               {say}
-              pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
+              pointed={settings.shown.markFillShown ? marksAt(markedKey) : []}
               focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
               {focusedKey}
               onpage={(page: number) => {
@@ -3130,6 +3219,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
           keepArrangement({ paneFolded: SETTING_OF_FOLD[kept] });
         }}
       />
+      {#if settings.shown.historyBarShown}
+        <HistoryBar
+          steps={historySteps}
+          marker={draft.history.marker}
+          texts={historyTexts}
+          onseek={seekHistory}
+          onshow={(id: number) => void showStep(id)}
+          onpoint={(id: number | undefined) => {
+            stepPointed = id;
+          }}
+        />
+      {/if}
     </div>
   {/if}
 </section>
@@ -3158,10 +3259,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: var(--draft-alone-min-height);
   }
 
+  /* The bar of the history below takes its room on top of those heights, so
+     that the form keeps what it needs. */
+  .draft--open:has(:global(.history-bar)) {
+    min-height: calc(var(--draft-min-height) + var(--draft-history-room));
+  }
+
+  .draft--open:has(> .draft__frame:first-child):has(:global(.history-bar)) {
+    min-height: calc(var(--draft-alone-min-height) + var(--draft-history-room));
+  }
+
+  /* The panes, and below them the bar of the history across the whole width,
+     as far from them as they are from each other. */
   .draft__frame {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    row-gap: var(--draft-history-gap);
     flex: 1;
     width: 100%;
     min-height: 0;

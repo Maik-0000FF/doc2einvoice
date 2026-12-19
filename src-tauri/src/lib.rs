@@ -135,7 +135,6 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_asked_heard,
             commands::backups_left,
             commands::recover_backup,
-            commands::redo_draft_change,
             commands::release_documents,
             commands::discard_backup,
             commands::clipboard_text,
@@ -160,7 +159,9 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::set_draft_profile,
             commands::set_draft_tax_law,
             commands::set_draft_value,
-            commands::undo_draft_change,
+            commands::history_back,
+            commands::history_on,
+            commands::history_seek,
             commands::zoom_interface,
         ])
         .setup(move |app| {

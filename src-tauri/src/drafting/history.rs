@@ -508,9 +508,9 @@ pub struct History {
     /// The actions taken back, to be done again, the last taken back at the
     /// end.
     on: Vec<Taken>,
-    /// The steps undone by choice, suppressed, the one undone last at the
-    /// end: done again first.
-    undone: Vec<StepId>,
+    /// The order as it stood when the marker began to move, while it moves:
+    /// a drag or a play is taken back as one action once it ends.
+    moving: Option<Order>,
     /// The identifier of the next step.
     next: StepId,
 }
@@ -528,6 +528,19 @@ impl History {
         self.order.marker
     }
 
+    /// Whether there is an action to take back, and one to do again.
+    #[must_use]
+    pub fn can_go(&self) -> (bool, bool) {
+        (
+            !self.back.is_empty()
+                || self
+                    .moving
+                    .as_ref()
+                    .is_some_and(|before| *before != self.order),
+            !self.on.is_empty(),
+        )
+    }
+
     /// Whether a step could not be made where it stands.
     #[must_use]
     pub fn has_failed(&self, id: StepId) -> bool {
@@ -543,6 +556,7 @@ impl History {
     }
 
     fn take(&mut self, action: Action) {
+        self.settle_moving();
         self.back.push(Taken {
             action,
             before: self.order.clone(),
@@ -551,6 +565,24 @@ impl History {
             self.back.remove(0);
         }
         self.on.clear();
+    }
+
+    /// Ends a movement of the marker: one action, taken back to where it
+    /// began, where it moved the marker at all.
+    fn settle_moving(&mut self) {
+        let Some(before) = self.moving.take() else {
+            return;
+        };
+        if before != self.order {
+            self.back.push(Taken {
+                action: Action::Moved,
+                before,
+            });
+            if self.back.len() > ACTIONS_LIMIT {
+                self.back.remove(0);
+            }
+            self.on.clear();
+        }
     }
 }
 
@@ -650,8 +682,7 @@ fn made(
 /// | changes the draft                       | one step more, at the marker,      |
 /// |                                         | whatever number of places it       |
 /// |                                         | changed; those behind the marker   |
-/// |                                         | stay behind it; those undone by    |
-/// |                                         | choice are never done again        |
+/// |                                         | stay behind it                     |
 /// | leaves it as it was (a value set again) | as it was                          |
 /// | is refused                              | as it was, the draft as well       |
 /// | is one step over the limit              | the oldest goes into the base, and |
@@ -715,36 +746,9 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
         .base
         .get_or_insert_with(|| Arc::new(State::of(&whole)));
     history.take(Action::Changed(Arc::clone(&step)));
-    // What was undone by choice is never done again, as it was made of a
-    // draft that is another one now.
-    // Only those still suppressed: one whose suppression was taken back
-    // since stands again.
-    let undone: Vec<StepId> = std::mem::take(&mut history.undone)
-        .into_iter()
-        .filter(|id| {
-            history
-                .order
-                .steps
-                .iter()
-                .any(|step| step.id == *id && step.suppressed)
-        })
-        .collect();
-    let order = &mut history.order;
-    let before_marker = order.steps[..order.marker.min(order.steps.len())]
-        .iter()
-        .filter(|each| undone.contains(&each.id))
-        .count();
-    let first_undone = order
-        .steps
-        .iter()
-        .position(|each| undone.contains(&each.id))
-        .unwrap_or(usize::MAX);
-    order.steps.retain(|each| !undone.contains(&each.id));
-    order.marker -= before_marker;
     let marker = history.order.marker.min(history.order.steps.len());
     // The states kept from here on hold other steps now.
-    let changed = marker.min(first_undone);
-    history.kept.retain(|at, _| *at <= changed);
+    history.kept.retain(|at, _| *at <= marker);
     history.order.steps.insert(marker, step);
     history.order.marker = marker + 1;
     if history.order.steps.len() > STEPS_LIMIT {
@@ -972,23 +976,37 @@ fn first_change(one: &Order, other: &Order) -> usize {
 }
 
 /// Moves the marker before the step of the place given, counted from the
-/// first (0) to after the last; the draft is made again.
+/// first (0) to after the last; the draft is made again. While `moving`, as
+/// while the marker is dragged or the history plays, nothing is taken yet:
+/// the movement is one action, taken once it ends, back to where it began.
 ///
-/// | The place                 | The marker              |
-/// |---------------------------|-------------------------|
-/// | where it is               | stays; nothing is taken |
-/// | before the first, 0       | there: the base         |
-/// | between two steps         | there                   |
-/// | after the last, or beyond | after the last          |
-pub fn seek(held: &mut Held, slot: usize) {
-    let to = slot.min(held.history.order.steps.len());
-    if to == held.history.order.marker {
-        return;
+/// | The place                 | The marker                              |
+/// |---------------------------|-----------------------------------------|
+/// | where it is               | stays                                   |
+/// | before the first, 0       | there: the base                         |
+/// | between two steps         | there                                   |
+/// | after the last, or beyond | after the last                          |
+///
+/// | Moving                    | Taken                                   |
+/// |---------------------------|-----------------------------------------|
+/// | yes                       | nothing yet                             |
+/// | no, after moving          | one action for the whole movement, if   |
+/// |                           | the marker stands elsewhere than before |
+/// | no, alone                 | one action, if the marker moved         |
+pub fn seek(held: &mut Held, slot: usize, moving: bool) {
+    let history = &mut held.history;
+    let to = slot.min(history.order.steps.len());
+    if history.moving.is_none() {
+        history.moving = Some(history.order.clone());
     }
-    let from = to.min(held.history.order.marker);
-    held.history.take(Action::Moved);
-    held.history.order.marker = to;
-    replay(held, from);
+    if to != history.order.marker {
+        let from = to.min(history.order.marker);
+        history.order.marker = to;
+        replay(held, from);
+    }
+    if !moving {
+        held.history.settle_moving();
+    }
 }
 
 /// Puts a step at another place, counted as for [`seek`] among the steps as
@@ -1116,6 +1134,7 @@ pub fn delete(held: &mut Held, ids: &[StepId]) {
 /// Takes the last action on the history back; returns it, or none where
 /// there was none.
 pub fn back(held: &mut Held) -> Option<Action> {
+    held.history.settle_moving();
     let taken = held.history.back.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -1130,6 +1149,7 @@ pub fn back(held: &mut Held) -> Option<Action> {
 /// Does the last action taken back again; returns it, or none where there
 /// was none.
 pub fn on(held: &mut Held) -> Option<Action> {
+    held.history.settle_moving();
     let taken = held.history.on.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -1139,182 +1159,6 @@ pub fn on(held: &mut Held) -> Option<Action> {
     });
     replay(held, from);
     Some(taken.action)
-}
-
-/// A step as a list of what can be undone or done again names it, with
-/// those that go with it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Listed<'a> {
-    /// The step.
-    pub step: &'a Step,
-    /// The other steps that go with it: chosen, it takes them along. Empty
-    /// where it goes alone.
-    pub with: Vec<StepId>,
-}
-
-/// The steps that can be undone: those made, before the marker and not
-/// suppressed, the newest first, at most `count`.
-#[must_use]
-pub fn undoable(held: &Held, count: usize) -> Vec<Listed<'_>> {
-    Going::new(made_steps(held).into_iter().rev()).listed(count)
-}
-
-/// The steps that can be done again: those undone, the one undone last
-/// first, at most `count`.
-#[must_use]
-pub fn redoable(held: &Held, count: usize) -> Vec<Listed<'_>> {
-    Going::new(undone_steps(held).into_iter()).listed(count)
-}
-
-/// The steps made of the draft, in their order.
-fn made_steps(held: &Held) -> Vec<&Arc<Step>> {
-    let order = &held.history.order;
-    order.steps[..order.marker.min(order.steps.len())]
-        .iter()
-        .filter(|step| !step.suppressed)
-        .collect()
-}
-
-/// The steps undone, the one undone last first: suppressed by undoing.
-fn undone_steps(held: &Held) -> Vec<&Arc<Step>> {
-    let steps = &held.history.order.steps;
-    let undone = held.history.undone.iter().rev();
-    undone
-        .filter_map(|id| steps.iter().find(|step| step.id == *id && step.suppressed))
-        .collect()
-}
-
-/// Which way the steps of a list go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
-    /// Undone: suppressed.
-    Back,
-    /// Done again: no longer suppressed.
-    On,
-}
-
-/// The steps that can go one way, the one that goes next first, with what
-/// tells which of them go together.
-struct Going<'a> {
-    steps: Vec<&'a Arc<Step>>,
-}
-
-impl<'a> Going<'a> {
-    fn new(steps: impl Iterator<Item = &'a Arc<Step>>) -> Self {
-        Self {
-            steps: steps.collect(),
-        }
-    }
-
-    /// The first `count` steps, each with those that go with it.
-    fn listed(&self, count: usize) -> Vec<Listed<'a>> {
-        (0..self.steps.len().min(count))
-            .map(|chosen| Listed {
-                step: self.steps[chosen],
-                with: self
-                    .resting_on(BTreeSet::from([chosen]))
-                    .into_iter()
-                    .filter(|at| *at != chosen)
-                    .map(|at| self.steps[at].id)
-                    .collect(),
-            })
-            .collect()
-    }
-
-    /// The positions of the steps that go where those at `going` do: with
-    /// each, those that go before it and rest on it or on another that goes.
-    fn resting_on(&self, mut going: BTreeSet<usize>) -> BTreeSet<usize> {
-        let last = going.last().copied().unwrap_or_default();
-        for at in (0..last).rev() {
-            if going
-                .range(at + 1..)
-                .any(|each| self.steps[*each].rests_with(self.steps[at]))
-            {
-                going.insert(at);
-            }
-        }
-        going
-    }
-
-    /// The steps that go with those chosen, or with the next where none is,
-    /// the one asked for last.
-    ///
-    /// | Chosen                                  | Going                      |
-    /// |-----------------------------------------|----------------------------|
-    /// | none, the list has steps                | the next, with its own     |
-    /// | one or more of the list                 | all of them, with theirs   |
-    /// | some the list has not, or no longer     | the others alone           |
-    /// | only such                               | none                       |
-    /// | any, the list is empty                  | none                       |
-    /// | one twice                               | as once                    |
-    fn going(&self, chosen: &[StepId]) -> Vec<Arc<Step>> {
-        let at: Vec<usize> = if chosen.is_empty() {
-            vec![0]
-        } else {
-            let found = chosen
-                .iter()
-                .filter_map(|id| self.steps.iter().position(|step| step.id == *id));
-            found.collect()
-        };
-        let Some(asked) = at.first().and_then(|first| self.steps.get(*first)) else {
-            return Vec::new();
-        };
-        let asked = Arc::clone(asked);
-        let with = self.resting_on(at.into_iter().collect());
-        let mut going: Vec<Arc<Step>> = with
-            .into_iter()
-            .filter_map(|at| self.steps.get(at).map(|step| Arc::clone(step)))
-            .filter(|step| step.id != asked.id)
-            .collect();
-        going.push(asked);
-        going
-    }
-}
-
-/// Undoes steps made: those named, or the newest where none is, with those
-/// resting on them, which are suppressed; the others stand. Returns the
-/// steps undone, the first one named last, or none where there was none.
-///
-/// | The draft                                  | Afterwards                      |
-/// |--------------------------------------------|---------------------------------|
-/// | changed by one step or more                | as without the newest, which    |
-/// |                                            | can be done again               |
-/// | not changed, or every step undone          | as it was: none                 |
-/// | changed further, the step named an earlier | without that one, the others    |
-/// | one                                        | standing                        |
-/// | the same, later steps rest on it           | without those as well; each can |
-/// |                                            | be done again                   |
-/// | has no step of that name                   | as it was: none                 |
-pub fn undo(held: &mut Held, chosen: &[StepId]) -> Vec<Arc<Step>> {
-    moved(held, chosen, Way::Back)
-}
-
-/// Does steps undone again: those named, or the one undone last where none
-/// is, with those undone they rest on. Returns the steps done again, the
-/// first one named last, or none where there was none.
-pub fn redo(held: &mut Held, chosen: &[StepId]) -> Vec<Arc<Step>> {
-    moved(held, chosen, Way::On)
-}
-
-fn moved(held: &mut Held, chosen: &[StepId], way: Way) -> Vec<Arc<Step>> {
-    let going = match way {
-        Way::Back => Going::new(made_steps(held).into_iter().rev()).going(chosen),
-        Way::On => Going::new(undone_steps(held).into_iter()).going(chosen),
-    };
-    if going.is_empty() {
-        return going;
-    }
-    let ids: Vec<StepId> = going.iter().map(|step| step.id).collect();
-    let undone = &mut held.history.undone;
-    undone.retain(|id| !ids.contains(id));
-    if way == Way::Back {
-        undone.extend(ids.iter());
-    }
-    suppress(held, &ids, way == Way::Back);
-    let steps = held.history.steps();
-    ids.iter()
-        .filter_map(|id| steps.iter().find(|step| step.id == *id).cloned())
-        .collect()
 }
 
 /// The place a value stands at.
@@ -1419,29 +1263,19 @@ mod tests {
         record(held, Input::Discard(NamedGroup::from(group)))
     }
 
+    /// Takes the last action back; whether there was one.
     fn undo(held: &mut Held) -> bool {
-        !super::undo(held, &[]).is_empty()
+        super::back(held).is_some()
     }
 
+    /// Does the last action taken back again; whether there was one.
     fn redo(held: &mut Held) -> bool {
-        !super::redo(held, &[]).is_empty()
+        super::on(held).is_some()
     }
 
-    /// The steps that can be undone, the newest first, each with those that
-    /// go with it.
-    fn undoable(held: &Held) -> Vec<(StepId, Vec<StepId>)> {
-        super::undoable(held, STEPS_LIMIT)
-            .into_iter()
-            .map(|listed| (listed.step.id, listed.with))
-            .collect()
-    }
-
-    /// The same of those that can be done again.
-    fn redoable(held: &Held) -> Vec<(StepId, Vec<StepId>)> {
-        super::redoable(held, STEPS_LIMIT)
-            .into_iter()
-            .map(|listed| (listed.step.id, listed.with))
-            .collect()
+    /// Whether an action taken back can be done again.
+    fn redoable(held: &Held) -> bool {
+        held.history.can_go().1
     }
 
     /// What a user sees and saves of a draft, with the order of its values.
@@ -1541,9 +1375,9 @@ mod tests {
         // a step, and what was undone can still be done again.
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert!(change(&mut held, &number, set("  ")).is_err());
-        assert!(!redoable(&held).is_empty());
+        assert!(redoable(&held));
         assert_eq!(change(&mut held, &number, set("C")), Ok(()));
-        assert!(redoable(&held).is_empty());
+        assert!(!redoable(&held));
         assert!(undo(&mut held));
         assert!(undo(&mut held));
         assert!(!undo(&mut held));
@@ -1596,59 +1430,22 @@ mod tests {
             change(&mut held, &slot(bt::INVOICE_NUMBER, &[]), set("B")),
             Ok(())
         );
+        let along: Vec<(StepId, Vec<StepId>)> = (0..6)
+            .map(|id| (id, super::dependents(&held, &[id])))
+            .collect();
         assert_eq!(
-            undoable(&held),
+            along,
             [
-                (5, vec![]),
-                // The third line goes alone, and so does the second, with
-                // what was typed in it alone: the third moves up.
-                (4, vec![]),
-                (3, vec![]),
-                (2, vec![3]),
-                (1, vec![]),
                 (0, vec![5]),
+                (1, vec![]),
+                // The second line goes with what was typed in it; the third
+                // goes alone: the later lines move up.
+                (2, vec![3]),
+                (3, vec![]),
+                (4, vec![]),
+                (5, vec![]),
             ]
         );
-    }
-
-    #[test]
-    fn a_step_undone_alone_leaves_the_later_ones_and_is_done_again_alone() {
-        let number = slot(bt::INVOICE_NUMBER, &[]);
-        let buyer = slot(bt::BUYER_NAME, &[]);
-        let mut held = held();
-        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
-        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
-        let both = Content::of(&held);
-        assert!(!super::undo(&mut held, &[0]).is_empty());
-        let text = |held: &Held, term: u16| -> Vec<String> {
-            held.draft
-                .entries
-                .iter()
-                .filter(|entry| entry.term == term)
-                .map(|entry| entry.text.clone())
-                .collect()
-        };
-        assert_eq!(text(&held, bt::INVOICE_NUMBER), ["RE-1"]);
-        assert_eq!(text(&held, bt::BUYER_NAME), ["Buyer"]);
-        assert_eq!(redoable(&held), [(0, vec![])]);
-        assert!(super::undo(&mut held, &[0]).is_empty());
-        assert!(super::redo(&mut held, &[1]).is_empty());
-        assert!(!super::redo(&mut held, &[0]).is_empty());
-        assert!(both.same_as(&Content::of(&held)));
-    }
-
-    #[test]
-    fn a_step_done_again_takes_along_those_it_rests_on() {
-        let name = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
-        let mut held = held();
-        assert_eq!(add_line(&mut held, 1), Ok(()));
-        assert_eq!(change(&mut held, &name, set("Second")), Ok(()));
-        let whole = Content::of(&held);
-        assert!(!super::undo(&mut held, &[0]).is_empty());
-        assert_eq!(redoable(&held), [(0, vec![]), (1, vec![0])]);
-        assert!(!super::redo(&mut held, &[1]).is_empty());
-        assert!(whole.same_as(&Content::of(&held)));
-        assert_eq!(undoable(&held).len(), 2);
     }
 
     /// A second line whose name was removed once its quantity was there, and
@@ -1673,19 +1470,16 @@ mod tests {
     #[test]
     fn a_line_left_with_nothing_makes_room_for_the_later_ones() {
         let mut held = held_by_its_quantity();
-        assert_eq!(
-            undoable(&held),
-            [(3, vec![]), (2, vec![]), (1, vec![]), (0, vec![2, 1])]
-        );
+        assert_eq!(super::dependents(&held, &[0]), [1, 2]);
+        assert!(super::dependents(&held, &[1]).is_empty());
         let whole = all(&held);
         // Without the quantity nothing is in the second line: the third is
         // the second now, and each comes back to its place.
-        assert_eq!(super::undo(&mut held, &[1]).len(), 1);
+        super::suppress(&mut held, &[1], true);
         assert_eq!(lines(&held), [0, 1]);
         let third = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
         assert!(held.added.contains(&third));
-        assert_eq!(redoable(&held), [(1, vec![])]);
-        assert_eq!(super::redo(&mut held, &[1]).len(), 1);
+        super::suppress(&mut held, &[1], false);
         assert_eq!(all(&held), whole);
     }
 
@@ -1721,45 +1515,6 @@ mod tests {
         assert_eq!(lines(&held), [1]);
         assert!(undo(&mut held));
         assert_eq!(all(&held), first);
-    }
-
-    // The table of Going::parted, row by row.
-    #[test]
-    fn steps_named_together_go_together() {
-        let mut held = held_by_its_quantity();
-        let before = Content::of(&held);
-        assert!(super::undo(&mut held, &[9999]).is_empty());
-        assert!(super::redo(&mut held, &[]).is_empty());
-        let gone = super::undo(&mut held, &[3, 9999, 2, 3]);
-        assert_eq!(gone.iter().map(|step| step.id).collect::<Vec<_>>(), [2, 3]);
-        let ids: Vec<StepId> = gone.iter().rev().map(|step| step.id).collect();
-        assert_eq!(super::redo(&mut held, &ids).len(), 2);
-        assert!(before.same_as(&Content::of(&held)));
-    }
-
-    /// What went together comes back by its names, all of it and in its
-    /// order, however much it was.
-    #[test]
-    fn all_that_went_along_comes_back_by_its_names() {
-        // More than the interface lists.
-        const CHANGES_MADE: usize = 130;
-        let mut held = held();
-        assert_eq!(add_line(&mut held, 1), Ok(()));
-        let name = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
-        for count in 1..CHANGES_MADE {
-            assert_eq!(change(&mut held, &name, set(&count.to_string())), Ok(()));
-        }
-        let whole = Content::of(&held);
-        let gone = super::undo(&mut held, &[0]);
-        let ids: Vec<StepId> = gone.iter().rev().map(|step| step.id).collect();
-        assert_eq!(ids.len(), CHANGES_MADE);
-        let back = super::redo(&mut held, &ids);
-        assert_eq!(
-            (back.len(), back.last().map(|step| step.id)),
-            (CHANGES_MADE, Some(0))
-        );
-        assert!(whole.same_as(&Content::of(&held)));
-        assert!(held.history.steps().iter().is_sorted_by_key(|step| step.id));
     }
 
     // The table of Content::same_as, row by row.
@@ -2043,7 +1798,7 @@ mod tests {
                 match draw(12) {
                     4 => {
                         let slot = draw(steps.len() + 1);
-                        super::seek(&mut held, slot);
+                        super::seek(&mut held, slot, false);
                     }
                     5 => {
                         if let Some(id) = any(&mut draw) {
@@ -2070,15 +1825,15 @@ mod tests {
                         let _ = super::on(&mut held);
                     }
                     0 => {
-                        let ids = undoable(&held);
-                        if let Some((id, _)) = ids.get(draw(ids.len())) {
-                            assert!(!super::undo(&mut held, &[*id]).is_empty());
+                        if let Some(id) = any(&mut draw) {
+                            let mut ids = vec![id];
+                            ids.extend(super::dependents(&held, &ids));
+                            super::suppress(&mut held, &ids, true);
                         }
                     }
                     1 => {
-                        let ids = redoable(&held);
-                        if let Some((id, _)) = ids.get(draw(ids.len())) {
-                            assert!(!super::redo(&mut held, &[*id]).is_empty());
+                        if let Some(id) = any(&mut draw) {
+                            super::suppress(&mut held, &[id], false);
                         }
                     }
                     _ => change_by_chance(&mut held, &mut draw, count),
@@ -2131,9 +1886,10 @@ mod tests {
         )
     }
 
-    /// Lines added and typed in, any of them undone: the others close up.
+    /// Lines added and typed in, any of them suppressed with what rests on
+    /// it: the others close up.
     #[test]
-    fn no_step_undone_by_choice_leaves_a_gap_between_the_lines() {
+    fn no_step_suppressed_leaves_a_gap_between_the_lines() {
         const LINES: usize = 4;
         for chosen in 0..2 * LINES {
             let mut held = held();
@@ -2142,8 +1898,11 @@ mod tests {
                 let name = slot(bt::ITEM_NAME, &[at(bg::LINE, index)]);
                 assert_eq!(change(&mut held, &name, set("Item")), Ok(()));
             }
-            let id = undoable(&held)[chosen].0;
-            assert!(!super::undo(&mut held, &[id]).is_empty());
+            let steps = held.history.steps();
+            let id = steps[steps.len() - 1 - chosen].id;
+            let mut ids = vec![id];
+            ids.extend(super::dependents(&held, &ids));
+            super::suppress(&mut held, &ids, true);
             assert!(without_a_gap(&held), "step {id}");
         }
     }
@@ -2211,17 +1970,17 @@ mod tests {
         let mut held = held();
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
-        super::seek(&mut held, 0);
+        super::seek(&mut held, 0, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
         assert!(!held.unsaved());
-        super::seek(&mut held, 1);
+        super::seek(&mut held, 1, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
-        super::seek(&mut held, 9);
+        super::seek(&mut held, 9, false);
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
         // Where it is already, nothing is taken.
         let taken = held.history.back.len();
-        super::seek(&mut held, 2);
+        super::seek(&mut held, 2, false);
         assert_eq!(held.history.back.len(), taken);
     }
 
@@ -2232,13 +1991,13 @@ mod tests {
         let mut held = held();
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
-        super::seek(&mut held, 1);
+        super::seek(&mut held, 1, false);
         assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
         assert_eq!(order(&held), [0, 2, 1]);
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
         assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["Buyer"]);
-        super::seek(&mut held, 3);
+        super::seek(&mut held, 3, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
     }
 
@@ -2360,7 +2119,7 @@ mod tests {
         states.push(all(&held));
         assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
         states.push(all(&held));
-        super::seek(&mut held, 1);
+        super::seek(&mut held, 1, false);
         states.push(all(&held));
         super::reorder(&mut held, 1, 0, true);
         states.push(all(&held));
@@ -2396,7 +2155,7 @@ mod tests {
             };
             assert_eq!(change(&mut held, &place, set(&count.to_string())), Ok(()));
         }
-        super::seek(&mut held, STEPS_LIMIT / 2);
+        super::seek(&mut held, STEPS_LIMIT / 2, false);
         let start = std::time::Instant::now();
         super::reorder(&mut held, 0, STEPS_LIMIT / 4, true);
         let took = start.elapsed();
@@ -2414,7 +2173,7 @@ mod tests {
         ] {
             assert_eq!(change(&mut held, &slot(term, &[]), set(text)), Ok(()));
         }
-        super::seek(&mut held, 2);
+        super::seek(&mut held, 2, false);
         held
     }
 
@@ -2494,8 +2253,8 @@ mod tests {
             assert_eq!(change(&mut held, &number, set(&count.to_string())), Ok(()));
             if count >= STEPS_LIMIT {
                 let marker = held.history.marker();
-                super::seek(&mut held, marker - BACK);
-                super::seek(&mut held, marker);
+                super::seek(&mut held, marker - BACK, false);
+                super::seek(&mut held, marker, false);
             }
         }
         let kept = held.history.kept.len();
@@ -2503,5 +2262,49 @@ mod tests {
             kept <= STEPS_LIMIT / super::CHECKPOINT_EVERY + 1,
             "{kept} kept"
         );
+    }
+
+    // The table of seek, the part of moving, row by row.
+    #[test]
+    fn a_drag_of_the_marker_is_taken_back_as_one_action() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        for text in ["A", "B", "C", "D"] {
+            assert_eq!(change(&mut held, &number, set(text)), Ok(()));
+        }
+        let taken = held.history.back.len();
+        // Dragged over every place to the first, and let go there.
+        for slot in (1..4).rev() {
+            super::seek(&mut held, slot, true);
+        }
+        assert_eq!(held.history.back.len(), taken);
+        assert!(held.history.can_go().0);
+        super::seek(&mut held, 0, false);
+        assert_eq!(held.history.back.len(), taken + 1);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
+        assert!(undo(&mut held));
+        assert_eq!(held.history.marker(), 4);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["D"]);
+        // Let go where it began: nothing is taken.
+        super::seek(&mut held, 2, true);
+        super::seek(&mut held, 4, false);
+        assert_eq!(held.history.back.len(), taken);
+    }
+
+    /// A drag not let go yet ends as one action before anything else is
+    /// done: a change, or the last action taken back.
+    #[test]
+    fn a_movement_ends_before_the_next_action() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        super::seek(&mut held, 1, true);
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        assert!(undo(&mut held));
+        assert!(undo(&mut held));
+        assert_eq!(held.history.marker(), 2);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
     }
 }

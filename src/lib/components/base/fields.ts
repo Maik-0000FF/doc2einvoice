@@ -7,6 +7,7 @@
 // outside, such as a menu that adds one or a list that leads to one, goes
 // through here, so that how a field is found is said once.
 
+import { scrollIntoArea } from './scroll-area.ts';
 import { SELECT_ATTRIBUTE } from './select.ts';
 
 /**
@@ -124,6 +125,19 @@ export function fieldPosition(within: Element | undefined, mark: string): number
  */
 export function focusMarkedField(within: Element | undefined, mark: string): boolean {
   return focusOf(fieldsIn(within).find((field) => field.dataset['field'] === mark));
+}
+
+/**
+ * Brings the field with a mark into view and leaves the focus where it is.
+ * Returns whether a field has the mark.
+ */
+export function showMarkedField(within: Element | undefined, mark: string): boolean {
+  const field = fieldsIn(within).find((each) => each.dataset['field'] === mark);
+  if (field === undefined) {
+    return false;
+  }
+  scrollIntoArea(field);
+  return true;
 }
 
 /**
