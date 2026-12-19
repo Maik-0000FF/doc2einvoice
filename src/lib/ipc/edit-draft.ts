@@ -23,6 +23,7 @@ export const HISTORY_BACK_COMMAND = 'history_back';
 export const HISTORY_ON_COMMAND = 'history_on';
 export const HISTORY_SEEK_COMMAND = 'history_seek';
 export const HISTORY_SUPPRESS_COMMAND = 'history_suppress';
+export const HISTORY_TAKE_ALONE_COMMAND = 'history_take_alone';
 export const HISTORY_DELETE_COMMAND = 'history_delete';
 export const HISTORY_CLEAR_COMMAND = 'history_clear';
 export const HISTORY_REORDER_COMMAND = 'history_reorder';
@@ -92,6 +93,15 @@ export function historySuppress(
   suppressed: boolean,
 ): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_SUPPRESS_COMMAND, { draft, steps, suppressed });
+}
+
+/**
+ * Takes one step of the history of a draft back alone, with those that rest
+ * on it, or makes one taken back so again, with those it rests on: one
+ * action.
+ */
+export function historyTakeAlone(draft: number, step: number, back: boolean): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_TAKE_ALONE_COMMAND, { draft, step, back });
 }
 
 /** Deletes steps of the history of a draft: one action. */

@@ -703,6 +703,11 @@ fn made(
 ///
 /// Returns why the change was refused.
 pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
+    // A change elsewhere while a step is revised ends the revising first:
+    // the marker goes back, so that the change follows every step made.
+    if !revises_place_of(held, &input) {
+        revised(held);
+    }
     let (did, before, whole) = made(held, |held| input.make(held))?;
     let after = Content::of(held);
     if before.same_as(&after) {
@@ -1122,6 +1127,52 @@ pub fn dependents(held: &Held, ids: &[StepId]) -> Vec<StepId> {
     along
 }
 
+/// The steps a step rests on that are suppressed and stand before it, and
+/// those the found ones rest on in turn: what has to be made again with it,
+/// so that it can be made.
+fn founded_on(held: &Held, id: StepId) -> Vec<StepId> {
+    let steps = &held.history.order.steps;
+    let Some(at) = steps.iter().position(|step| step.id == id) else {
+        return Vec::new();
+    };
+    let mut needed: Vec<&Step> = vec![&steps[at]];
+    let mut found = Vec::new();
+    for step in steps[..at].iter().rev() {
+        if step.suppressed && needed.iter().any(|each| step.rests_with(each)) {
+            needed.push(step);
+            found.push(step.id);
+        }
+    }
+    found.reverse();
+    found
+}
+
+/// Takes one step back alone, or makes one taken back so again, as one
+/// action, with what has to go or come along: taken back, the steps that
+/// rest on it are suppressed with it; made again, the suppressed steps it
+/// rests on are made again with it.
+///
+/// | The step                                  | Suppressed, or no longer    |
+/// |-------------------------------------------|-----------------------------|
+/// | taken back, others rest on it             | it and those                |
+/// | taken back, none rests on it              | it alone                    |
+/// | made again, it rests on suppressed ones   | it and those, and theirs    |
+/// | made again, it rests on none suppressed   | it alone                    |
+/// | not in the history                        | nothing                     |
+pub fn take_alone(held: &mut Held, id: StepId, back: bool) {
+    if !held.history.order.steps.iter().any(|step| step.id == id) {
+        return;
+    }
+    let along = if back {
+        dependents(held, &[id])
+    } else {
+        founded_on(held, id)
+    };
+    let mut ids = vec![id];
+    ids.extend(along);
+    suppress(held, &ids, back);
+}
+
 /// Deletes the steps named; the draft is made again. Those that rest on
 /// them are not deleted with them unless they are named too: ask for them
 /// with [`dependents`] first. None of the history changes nothing.
@@ -1150,6 +1201,45 @@ pub fn delete(held: &mut Held, ids: &[StepId]) {
     order.steps.retain(|step| !ids.contains(&step.id));
     order.marker -= gone_before;
     replay(held, from);
+}
+
+// Whether a change is one at the place of the step being revised, as the
+// interface names places now: by the indexes of their occurrences.
+//
+// | Revising, the change                        | At its place |
+// | ------------------------------------------- | ------------ |
+// | at the place the step set, emptied, removed | yes          |
+// | or brought back                             |              |
+// | at another place, or of another kind        | no           |
+// | nothing is revised                          | no           |
+fn revises_place_of(held: &Held, input: &Input) -> bool {
+    let Some(revising) = held.history.revising else {
+        return false;
+    };
+    let Input::Change { place, .. } = input else {
+        return false;
+    };
+    let slot = held
+        .history
+        .order
+        .steps
+        .iter()
+        .find(|step| step.id == revising.id)
+        .and_then(|step| match &step.did {
+            Did::Set(slot) | Did::Emptied(slot) | Did::Removed(slot) | Did::Restored(slot) => {
+                Some(slot)
+            }
+            _ => None,
+        });
+    slot.is_some_and(|slot| {
+        slot.term == place.term
+            && slot.within.len() == place.within.len()
+            && slot
+                .within
+                .iter()
+                .zip(&place.within)
+                .all(|(at, named)| at.group == named.group && at.index == named.index)
+    })
 }
 
 // | While a step is revised, a new step     | Then                              |
@@ -2463,6 +2553,59 @@ mod tests {
         assert_eq!(texts(&held, bt::BUYER_NAME, &[]), read);
         super::seek(&mut held, 2, false);
         assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["Other"]);
+    }
+
+    /// A change of another place while the first of three steps is revised
+    /// ends the revising first: the change follows every step, all of them
+    /// made.
+    #[test]
+    fn a_change_elsewhere_while_revising_follows_every_step() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let note = slot(bt::BUYER_REFERENCE, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        let first = held.history.order.steps[0].id;
+        super::revise(&mut held, first);
+        assert_eq!(held.history.marker(), 1);
+        assert_eq!(change(&mut held, &note, set("Ref")), Ok(()));
+        assert_eq!(held.history.steps().len(), 4);
+        assert_eq!(held.history.marker(), 4);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["Buyer"]);
+        assert_eq!(texts(&held, bt::BUYER_REFERENCE, &[]), ["Ref"]);
+        super::revised(&mut held);
+        assert_eq!(held.history.marker(), 4);
+        assert!(undo(&mut held));
+        assert_eq!(held.history.marker(), 3);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+    }
+
+    /// A step taken back alone takes those that rest on it along; made again
+    /// alone, it brings back those it rests on.
+    #[test]
+    fn a_step_taken_back_alone_takes_and_brings_what_rests_with_it() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        let ids: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
+        super::take_alone(&mut held, ids[0], true);
+        let suppressed = |held: &Held| -> Vec<bool> {
+            held.history
+                .steps()
+                .iter()
+                .map(|step| step.suppressed)
+                .collect()
+        };
+        assert_eq!(suppressed(&held), [true, false, true]);
+        super::take_alone(&mut held, ids[2], false);
+        assert_eq!(suppressed(&held), [false, false, false]);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
     }
 
     /// A change of another place while a step is revised is a step of its

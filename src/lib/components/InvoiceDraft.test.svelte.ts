@@ -214,6 +214,10 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     movedSteps.push(`${suppressed ? 'suppress' : 'unsuppress'} ${steps.join(',')}`);
     return Promise.resolve(changed);
   },
+  historyTakeAlone: (_draft: number, step: number, back: boolean): Promise<EditOutcome> => {
+    movedSteps.push(`${back ? 'take back' : 'make again'} ${String(step)}`);
+    return Promise.resolve(changed);
+  },
   historyDelete: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
     movedSteps.push(`delete ${steps.join(',')}`);
     return Promise.resolve(changed);
@@ -3554,7 +3558,7 @@ describe('InvoiceDraft and undoing', () => {
   it('takes one change back alone from the list, with those that rest on it', async () => {
     await twoSteps();
     await component?.chooseInHistory('undo', 1);
-    expect(movedSteps).toEqual(['suppress 1,2']);
+    expect(movedSteps).toEqual(['take back 1']);
     expect(toast.shown?.text).toBe(
       i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` }),
     );

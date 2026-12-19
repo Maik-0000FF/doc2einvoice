@@ -205,6 +205,19 @@ pub fn suppress_history(
     })
 }
 
+/// Takes one step of the history of a draft back alone, with those that rest
+/// on it, or makes one taken back so again, with those it rests on: one
+/// action.
+#[must_use]
+pub fn take_alone_in_history(
+    session: &DraftSession,
+    id: DocumentId,
+    step: history::StepId,
+    back: bool,
+) -> EditOutcome {
+    edited_history(session, id, |held| history::take_alone(held, step, back))
+}
+
 /// Deletes the steps named of the history of a draft: one action.
 #[must_use]
 pub fn delete_history(

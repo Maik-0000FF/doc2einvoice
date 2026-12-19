@@ -227,6 +227,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     historyRevise,
     historySeek,
     historySuppress,
+    historyTakeAlone,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
 
@@ -1852,7 +1853,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /**
    * Takes one change back alone, with those that rest on it, or applies one
-   * taken back so again: one action, which its notice, and Ctrl+Z, take back.
+   * taken back so again, with those it rests on: one action, which its
+   * notice, and Ctrl+Z, take back.
    * The last action is taken back or done again as the key does it.
    */
   export async function chooseInHistory(way: HistoryWay, choice: HistoryChoice): Promise<void> {
@@ -1860,14 +1862,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       await goInHistory(way);
       return;
     }
-    const sentFor = draft?.id;
     const step = draft?.history.steps.find((each) => each.id === choice);
-    if (sentFor === undefined || step === undefined) {
+    if (step === undefined) {
       return;
     }
-    const along = way === 'undo' ? await historyDependents(sentFor, [choice]) : [];
+    // What goes or comes along the core finds, in turn with the changes
+    // before, on the draft as they left it.
     const took = await change(WHOLE_DRAFT, (draftId) =>
-      historySuppress(draftId, [choice, ...along], way === 'undo'),
+      historyTakeAlone(draftId, choice, way === 'undo'),
     );
     if (!took) {
       return;

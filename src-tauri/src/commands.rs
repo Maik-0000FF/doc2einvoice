@@ -926,6 +926,24 @@ pub async fn history_suppress(
     .await
 }
 
+/// Takes one step of the history of the draft named back alone, or makes one
+/// taken back so again, with what has to go or come along.
+#[tauri::command]
+pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: bool) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::take_alone_in_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+                back,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Deletes the steps named of the history of the draft named.
 #[tauri::command]
 pub async fn history_delete(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
