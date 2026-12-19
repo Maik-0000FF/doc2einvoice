@@ -44,7 +44,7 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, EditError, NamedGroup, NamedPlace};
-use self::history::{Did, Step, StepId, recorded_as};
+use self::history::{Input, Step, StepId};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
@@ -122,25 +122,21 @@ pub fn change_value(
     place: &NamedPlace,
     change: Change,
 ) -> EditOutcome {
-    let did = match &change {
-        Change::Set { text, .. } if text.is_empty() => Did::Emptied,
-        Change::Set { .. } => Did::Set,
-        Change::Remove => Did::Removed,
-        Change::Restore => Did::Restored,
-        Change::Add => |slot| Did::Added(vec![slot]),
-    };
-    step(session, id, |held| {
-        edit::apply_at(held, place, change).map(did)
-    })
+    step(
+        session,
+        id,
+        Input::Change {
+            place: place.clone(),
+            change,
+        },
+    )
 }
 
 /// Adds places to the draft named together, if that draft is held: those a
 /// group begins with are one change, undone as one.
 #[must_use]
 pub fn add_places(session: &DraftSession, id: DocumentId, places: &[NamedPlace]) -> EditOutcome {
-    step(session, id, |held| {
-        edit::add_all_at(held, places).map(Did::Added)
-    })
+    step(session, id, Input::Add(places.to_vec()))
 }
 
 /// Undoes changes of the draft named, if that draft is held, and describes
@@ -177,12 +173,10 @@ fn moved(
 
 /// Makes a change of the draft named, if that draft is held, as one step of
 /// its history, and describes the whole draft afterwards.
-fn step(
-    session: &DraftSession,
-    id: DocumentId,
-    change: impl FnOnce(&mut Held) -> Result<Did, EditError>,
-) -> EditOutcome {
-    let changed = session.change(id, |held| recorded_as(held, change).map(|()| held.clone()));
+fn step(session: &DraftSession, id: DocumentId, input: Input) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        history::record(held, input).map(|()| held.clone())
+    });
     answered(id, changed)
 }
 
@@ -191,9 +185,7 @@ fn step(
 /// at a place.
 #[must_use]
 pub fn discard_group(session: &DraftSession, id: DocumentId, group: &NamedGroup) -> EditOutcome {
-    step(session, id, |held| {
-        edit::discard_at(held, group).map(Did::Discarded)
-    })
+    step(session, id, Input::Discard(group.clone()))
 }
 
 /// What a change of the draft answers: the draft as it is now, why the change
@@ -216,10 +208,7 @@ fn answered(id: DocumentId, changed: Option<Result<Held, EditError>>) -> EditOut
 /// nothing and is not counted.
 #[must_use]
 pub fn change_profile(session: &DraftSession, id: DocumentId, profile: Profile) -> EditOutcome {
-    step(session, id, |held| {
-        held.write_for(profile);
-        Ok(Did::Standard)
-    })
+    step(session, id, Input::Profile(profile))
 }
 
 /// Checks the draft named against the tax law chosen, if that draft is held,
@@ -247,10 +236,7 @@ pub fn change_tax_law(
             };
         }
     };
-    step(session, id, |held| {
-        held.check_by(tax_law);
-        Ok(Did::TaxLaw)
-    })
+    step(session, id, Input::TaxLaw(tax_law))
 }
 
 /// The whole draft as the interface shows it, with what the conversion makes
