@@ -108,6 +108,9 @@
   --color-focus: #2678da;
   /* The ground the pages of a PDF lie on (PdfView.svelte). */
   --color-pdf-ground: #e4e7ec;
+  /* The yellow highlighter on the paper, as the draft has it in each
+     appearance; the other colours of the marks stand with both below. */
+  --color-mark-yellow-fill: #ffe58a;
   /* The history of a draft, as the model draws its timeline: the ground the
      hole of the marker is filled with, and that of a step. */
   --color-timeline: #e8ebf0;
@@ -226,9 +229,10 @@
      highlighter, light enough to read black print in, which is drawn into
      the paper as ink is, and as a frame, strong enough to stand out from
      the paper. They lie on the paper, so they do not change with the
-     appearance either. */
-  --color-mark-yellow-fill: #ffe58a;
-  --color-mark-yellow-frame: #a07800;
+     appearance either, but for the yellow highlighter, which the draft
+     makes a little stronger in the dark appearance (set with each). */
+  /* A gold near the yellow of the highlighter, still 3:1 against the paper. */
+  --color-mark-yellow-frame: #b88a00;
   --color-mark-green-fill: #b5e8bd;
   --color-mark-green-frame: #2b8a3e;
   --color-mark-blue-fill: #b3dafc;
@@ -243,14 +247,18 @@
      settings chose (marks.ts sets them on the root). */
   --color-pdf-mark-fill: var(--color-mark-yellow-fill);
   --color-pdf-mark-frame: var(--color-mark-orange-frame);
+  /* The hit of a search at hand on the paper, as the draft marks it. */
+  --color-pdf-found-now: #ff9a3c;
 
   /* What a search found in a list: a yellow seen through, as it lies on the
      ground of either appearance. */
   --color-search-found: rgb(255 212 0 / 45%);
 
-  /* Text selected on a page of the PDF, as in common PDF viewers: a blue seen
-     through, on the paper whatever the appearance. */
-  --color-pdf-selection: rgb(77 171 247 / 40%);
+  /* Text selected on a page of the PDF, as in common PDF viewers: the blue
+     that a blue of 77 171 247 at 40 % gives on the paper, whatever the
+     appearance; whole, so that where the boxes of two lines overlap it
+     stays as light (TextLayer.svelte). */
+  --color-pdf-selection: #b8ddfc;
 }
 
 :root[data-theme='dark'] {
@@ -305,6 +313,7 @@
   --color-shadow: rgb(0 0 0 / 50%);
   --color-focus: #8ab4f8;
   --color-pdf-ground: #2e3440;
+  --color-mark-yellow-fill: #ffd95a;
   --color-timeline: #21252d;
   --color-timeline-item: #343a46;
   --color-drag-accent: #128d45;

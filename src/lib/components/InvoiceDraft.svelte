@@ -478,6 +478,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
     return row === undefined ? [] : marksOf(row);
   };
+
+  // The row of the form the pointer is on, by its key, and the folded row
+  // that has the focus: they mark in the PDF every value read within them,
+  // their rows within included, as a field marks its own.
+  let pointedRow = $state<string>();
+  let focusedRow = $state<string>();
+  // The folded row with the focus as the view of the PDF names what it
+  // frames, so that it brings the first of them into sight as a field does;
+  // apart from the keys of the places.
+  const focusedRowKey = $derived(focusedRow === undefined ? undefined : `row ${focusedRow}`);
+
+  // | The row                          | Marks                                 |
+  // | -------------------------------- | ------------------------------------- |
+  // | holds values read, at any depth  | each of them, in the order of the form |
+  // | holds only values typed or       | none: they are not on the page        |
+  // | worked out                       |                                       |
+  // | is not in the draft (any more)   | none                                  |
+  // | open, with the focus             | none: its fields mark their own       |
+  function rowMarks(key: string | undefined, folded = false): PageLocation[] {
+    const row =
+      key === undefined
+        ? undefined
+        : everySection(formSections(draft?.slots ?? [])).find((each) => sectionKey(each) === key);
+    if (row === undefined || (folded && rowOpen(row))) {
+      return [];
+    }
+    return placesOf(row).flatMap(marksOf);
+  }
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
   // The problems of the draft as the menus of the status bar, one for each
@@ -676,6 +704,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     filter = NO_FILTER;
     visiblePage = undefined;
     pointedKey = undefined;
+    pointedRow = undefined;
+    focusedRow = undefined;
     stepPointed = undefined;
     focusedKey = undefined;
     fieldFocused = undefined;
@@ -833,6 +863,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ------------- | --------------------------------------- | ------------------ |
   // | Ctrl+Shift+L  | shows fields, also folded               | the form opened,   |
   // |               |                                         | the filters opened |
+  // | Ctrl+F        | the PDF shown, the pointer or the focus | the search of the  |
+  // |               | on it                                   | PDF opened         |
   // | Ctrl+F        | shows fields, also folded               | the form opened,   |
   // |               |                                         | the search opened, |
   // |               |                                         | the focus in it    |
@@ -842,17 +874,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Ctrl+Shift+L  | a dialog is open                        | nothing            |
   // | any other     | any                                     | nothing            |
   function onkeydown(event: KeyboardEvent): void {
-    if (covered || document.querySelector(OPEN_DIALOG) !== null) {
+    // A key a part took already, as the view of the PDF its own Ctrl and F.
+    if (covered || event.defaultPrevented || document.querySelector(OPEN_DIALOG) !== null) {
       return;
     }
     const action = actionOfKey(FORM_ACTIONS, event);
     if (action === 'filter' && filterMenu !== undefined) {
       event.preventDefault();
       void openFilters();
+    } else if (action === 'search' && pdfAsked()) {
+      event.preventDefault();
+      void pdfView?.openSearch();
     } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
       event.preventDefault();
       void openSearch();
     }
+  }
+
+  // | The PDF shown, the focus             | Ctrl and F searches          |
+  // | ------------------------------------ | ---------------------------- |
+  // | in the PDF                           | the PDF                      |
+  // | in the form                          | the form, wherever the pointer is |
+  // | elsewhere, the pointer on the PDF    | the PDF                      |
+  // | elsewhere, the pointer elsewhere     | the form                     |
+  // | the PDF hidden                       | the form                     |
+  function pdfAsked(): boolean {
+    if (pdfView === undefined || pdfView === null || pdfPane === undefined) {
+      return false;
+    }
+    const focus = document.activeElement;
+    if (pdfPane.contains(focus)) {
+      return true;
+    }
+    return formPane?.contains(focus) !== true && pdfPane.matches(':hover');
   }
 
   // Opens the list of the filters, the form opened first where it is folded,
@@ -1717,6 +1771,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let stepPointed = $state<number>();
   // The bar of the history, stopped before a change from outside.
   let historyBar = $state<{ stop: () => void }>();
+  // The view of the PDF, whose search Ctrl and F opens where it is meant.
+  // None while the PDF is hidden: the view went with it.
+  let pdfView = $state<{ openSearch: () => Promise<void> } | null>();
 
   // | The step                       | Its hint says                            |
   // | ------------------------------ | ---------------------------------------- |
@@ -1778,13 +1835,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The key the PDF marks the values of: the field under the pointer, else
   // the step under the pointer or the focus in the bar of the history.
-  const markedKey = $derived.by(() => {
+  // | Under the pointer or the focus           | Marked as pointed at              |
+  // | ----------------------------------------- | --------------------------------- |
+  // | a field                                   | its values read                   |
+  // | else the row itself, folded or open       | every value read within it        |
+  // | else a step in the bar of the history     | the values read of its field      |
+  const pointedMarks = $derived.by((): PageLocation[] => {
     if (pointedKey !== undefined) {
-      return pointedKey;
+      return marksAt(pointedKey);
+    }
+    if (pointedRow !== undefined) {
+      return rowMarks(pointedRow);
     }
     const step = draft?.history.steps.find((each) => each.id === stepPointed);
-    return step === undefined ? undefined : stepKey(step);
+    return step === undefined ? [] : marksAt(stepKey(step));
   });
+
+  // The values of the field being edited are framed; those of a folded row
+  // with the focus as well.
+  const focusedMarks = $derived(
+    focusedKey === undefined ? rowMarks(focusedRow, true) : marksAt(focusedKey),
+  );
 
   // Sets the marker of the history. What is typed at the places of the steps
   // it passes is dropped: their values are others now.
@@ -2913,6 +2984,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
         worksIn = section.path;
       }
     }}
+    onpoint={(on: boolean) => {
+      const key = sectionKey(section);
+      if (on) {
+        pointedRow = key;
+      } else if (pointedRow === key) {
+        pointedRow = undefined;
+      }
+    }}
+    onfocusrow={(on: boolean) => {
+      const key = sectionKey(section);
+      if (on) {
+        focusedRow = key;
+      } else if (focusedRow === key) {
+        focusedRow = undefined;
+      }
+    }}
   >
     <!-- The places and the rows within keep the order the core gave the
          places: a row stands where its first place came. -->
@@ -3035,13 +3122,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {:else}
           {#key draftId}
             <PdfView
+              bind:this={pdfView}
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
               text={(page: number) => pageText(draftId, page)}
               {say}
-              pointed={settings.shown.markFillShown ? marksAt(markedKey) : []}
-              focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
-              {focusedKey}
+              pointed={settings.shown.markFillShown ? pointedMarks : []}
+              focused={settings.shown.markFrameShown ? focusedMarks : []}
+              focusedKey={focusedKey ?? (focusedMarks.length > 0 ? focusedRowKey : undefined)}
               onpage={(page: number) => {
                 visiblePage = page;
               }}
@@ -3188,6 +3276,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <FieldArea
               onpointleft={() => {
                 pointedKey = undefined;
+                pointedRow = undefined;
               }}
               onfocusleft={leaveFields}
             >

@@ -18,6 +18,9 @@ import {
   scrollFor,
   scrollToShow,
   TOOLBAR,
+  findInPages,
+  nextHit,
+  panned,
   viewActionOfKey,
   VIEW_ACTIONS,
   ZOOM_CHOICES,
@@ -188,6 +191,12 @@ describe('viewActionOfKey', () => {
     [press('-', true), 'smaller'],
     [press('0', true), 'width'],
     [press('0', true, false, true), undefined],
+    [press('h'), 'hand'],
+    [press('H'), 'hand'],
+    [press('H', false, true), undefined],
+    [press('h', true), undefined],
+    [press('v'), 'select'],
+    [press('V'), 'select'],
     [press('a', true), 'selectAll'],
     [press('A', true), 'selectAll'],
     [press('A', true, true), undefined],
@@ -206,8 +215,86 @@ describe('viewActionOfKey', () => {
 
   it('gives every key to one action only', () => {
     const bindings = Object.values(VIEW_ACTIONS).flatMap((action) => action.keys);
-    const names = bindings.map((binding) => `${String(binding.command)}${binding.key}`);
+    const names = bindings.map(
+      (binding) => `${String(binding.command)}${String(binding.withShift)}${binding.key}`,
+    );
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('findInPages', () => {
+  const word = (text: string, left: number, top = 0) => ({
+    text,
+    left,
+    top,
+    width: 10 * text.length,
+    height: 10,
+  });
+  const page = (...lines: (readonly ReturnType<typeof word>[])[]) => ({
+    lines: lines.map((words) => ({ words: [...words], endsBlock: false })),
+  });
+  const PAGES = [
+    page([word('Invoice', 0), word('RE-1', 100)], [word('Total', 0, 20), word('invoice', 100, 20)]),
+    null,
+    undefined,
+    page([word('aaa', 0)]),
+  ];
+
+  it('finds nothing for nothing', () => {
+    expect(findInPages(PAGES, '  ')).toEqual([]);
+  });
+
+  it('finds a word wherever it stands, in any case, in the order of reading', () => {
+    const hits = findInPages(PAGES, 'INVOICE');
+    expect(hits.map((hit) => [hit.page, hit.boxes[0]?.left, hit.boxes[0]?.top])).toEqual([
+      [0, 0, 0],
+      [0, 100, 20],
+    ]);
+  });
+
+  it('marks the part of a word it found', () => {
+    expect(findInPages(PAGES, 'voi')[0]?.boxes).toEqual([
+      { page: 0, left: 20, right: 50, top: 0, bottom: 10 },
+    ]);
+  });
+
+  it('names the words and letters it found, to be selected', () => {
+    expect(findInPages(PAGES, 'voice re')[0]?.parts).toEqual([
+      { word: 0, from: 2, to: 7 },
+      { word: 1, from: 0, to: 2 },
+    ]);
+  });
+
+  it('finds two words across the space and the line between them', () => {
+    expect(findInPages(PAGES, 'invoice   re').map((hit) => hit.boxes.length)).toEqual([2]);
+    expect(findInPages(PAGES, 're-1 total')[0]?.boxes.map((box) => box.top)).toEqual([0, 20]);
+  });
+
+  it('goes on after the end of a hit', () => {
+    expect(findInPages(PAGES, 'aa')).toHaveLength(1);
+  });
+});
+
+describe('nextHit', () => {
+  it.each([
+    [0, 3, false, 1],
+    [2, 3, false, 0],
+    [0, 3, true, 2],
+    [1, 3, true, 0],
+    [0, 0, false, undefined],
+  ])('from %d of %d, back %s, goes to %s', (at, count, back, to) => {
+    expect(nextHit(at, count, back)).toBe(to);
+  });
+});
+
+describe('panned', () => {
+  const start = { x: 100, y: 100, left: 50, top: 200 };
+  it.each([
+    [100, 100, 50, 200],
+    [80, 60, 70, 240],
+    [130, 150, 20, 150],
+  ])('with the pointer at %d, %d scrolls to %d, %d', (x, y, left, top) => {
+    expect(panned(start, x, y)).toEqual({ left, top });
   });
 });
 

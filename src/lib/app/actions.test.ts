@@ -152,7 +152,7 @@ describe('the tables of the window', () => {
     );
   });
 
-  it('give every key to one action only, but for the zoom, which the PDF has for itself', () => {
+  it('give every key to one action only, but for the zoom and the search, which the PDF has for itself', () => {
     // A key with Shift demanded is another key than the same without.
     const namesOf = (actions: readonly ActionDefinition[]): string[] =>
       actions
@@ -168,7 +168,7 @@ describe('the tables of the window', () => {
     expect(new Set(ofPdf).size).toBe(ofPdf.length);
     const { zoomOut, zoomReset, zoomIn } = APP_ACTIONS;
     expect(ofWindow.filter((name) => ofPdf.includes(name)).sort()).toEqual(
-      namesOf([zoomOut, zoomReset, zoomIn]).sort(),
+      namesOf([zoomOut, zoomReset, zoomIn, FORM_ACTIONS.search]).sort(),
     );
   });
 });

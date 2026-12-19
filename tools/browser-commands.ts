@@ -97,6 +97,28 @@ export const pointerMove: BrowserCommand<[selector: string, to: ElementPoint]> =
   await context.page.mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
 };
 
+/**
+ * Drags with the middle button from `from` to `to` within the first
+ * element `selector` finds, as one moves the pages of a PDF; the button is
+ * let go whatever fails on the way.
+ */
+export const middleDrag: BrowserCommand<
+  [selector: string, from: ElementPoint, to: ElementPoint]
+> = async (context, selector, from, to) => {
+  const box = await context.iframe.locator(selector).first().boundingBox();
+  if (box === null) {
+    throw new Error(`nothing to drag over: ${selector}`);
+  }
+  const { mouse } = context.page;
+  await mouse.move(box.x + from.x, box.y + from.y);
+  try {
+    await mouse.down({ button: 'middle' });
+    await mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
+  } finally {
+    await mouse.up({ button: 'middle' });
+  }
+};
+
 /** Lets go of the button and the key a [`pointerDrag`] left held. */
 export const pointerRelease: BrowserCommand = async (context) => {
   await letGo(context.page);
@@ -113,6 +135,7 @@ declare module 'vitest/browser' {
       held?: boolean,
     ) => Promise<void>;
     pointerMove: (selector: string, to: ElementPoint) => Promise<void>;
+    middleDrag: (selector: string, from: ElementPoint, to: ElementPoint) => Promise<void>;
     pointerRelease: () => Promise<void>;
   }
 }

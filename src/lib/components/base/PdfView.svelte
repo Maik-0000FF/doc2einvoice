@@ -91,11 +91,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     anchorAt,
     draggedPieces,
     drawnWidth,
+    findInPages,
     FIRST_ZOOM,
     markBox,
+    nextHit,
     nextStep,
     pageAt,
     pageOfTyped,
+    panned,
     partWithin,
     scaleOf,
     scrollFor,
@@ -107,9 +110,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ZOOM_CHOICES,
     zoomText,
   } from './pdf-view.ts';
+  import { MAIN_BUTTON, MIDDLE_BUTTON, NO_BUTTON_HELD } from './pointer.ts';
+  import SearchField from './SearchField.svelte';
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
-  import { LAYER_CLASS, selectAllWords } from './text-layer.ts';
+  import { LAYER_CLASS, selectAllWords, WORD_CLASS } from './text-layer.ts';
   import TextLayer from './TextLayer.svelte';
   import { pageTextEntries, type TextEdit } from './text-menu.ts';
   import { copyText } from '#lib/ipc/clipboard.ts';
@@ -119,8 +124,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type {
     Anchor,
     DraggedPiece,
+    FoundHit,
     PageBox,
     PageMark,
+    PanStart,
     PageSize,
     ToolbarItem,
     ViewAction,
@@ -230,6 +237,179 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // How often all the text was asked to be selected, or that was given up:
   // only the last ask selects.
   let selectingAll = 0;
+
+  // The tool of the pointer: the hand moves the pages, else text is
+  // selected. The space bar held gives the hand for as long as it is held;
+  // the middle button always moves the pages. While the pages are moved:
+  // where they stood and the pointer was as it began.
+  let hand = $state(false);
+  let spaceHeld = $state(false);
+  let moving = $state<PanStart & { readonly pointer: number }>();
+  const handOn = $derived(hand || spaceHeld);
+
+  // The search over the pages: whether its row is open, what it looks for,
+  // what it found on the pages whose words are there, and the hit at hand.
+  let finding = $state(false);
+  let query = $state('');
+  let hitAt = $state(0);
+  let findField = $state<{ focus: () => void }>();
+  const hits = $derived(finding ? findInPages(texts, query) : []);
+  const foundSaid = $derived(
+    query.trim() === ''
+      ? undefined
+      : hits.length === 0
+        ? say('draft.pdf.foundNone')
+        : say('draft.pdf.foundAt', { at: hitAt + 1, count: hits.length }),
+  );
+
+  /**
+   * Opens the row of the search with the focus in it, as common PDF readers
+   * do; the words of every page are asked for, so that all of them are
+   * searched.
+   */
+  export async function openSearch(): Promise<void> {
+    finding = true;
+    await tick();
+    findField?.focus();
+    await Promise.all(pages.map((_, index) => loadText(index)));
+  }
+
+  function closeSearch(): void {
+    finding = false;
+    query = '';
+    scroller?.focus();
+  }
+
+  // A new text looked for starts at its first hit.
+  let soughtLast = '';
+  $effect(() => {
+    if (query !== soughtLast) {
+      soughtLast = query;
+      hitAt = 0;
+      untrack(showHit);
+    }
+  });
+
+  // Hits that come only once the words of their pages are there, after the
+  // text was typed: the first is brought into sight as it comes.
+  let hadHits = false;
+  $effect(() => {
+    const found = hits.length > 0;
+    if (found && !hadHits) {
+      untrack(showHit);
+    }
+    hadHits = found;
+  });
+
+  function stepHit(back: boolean): void {
+    const to = nextHit(hitAt, hits.length, back);
+    if (to !== undefined) {
+      hitAt = to;
+      showHit();
+    }
+  }
+
+  // Brings the hit at hand into sight.
+  function showHit(): void {
+    const box = hits[hitAt]?.boxes[0];
+    const page = box === undefined ? undefined : boxes()[box.page];
+    if (box === undefined || page === undefined || scroller === undefined) {
+      return;
+    }
+    const target = scrollToShow(markBox(box, scale, page), {
+      left: scroller.scrollLeft,
+      top: scroller.scrollTop,
+      width: scroller.clientWidth,
+      height: scroller.clientHeight,
+    });
+    if (target !== undefined) {
+      scroller.scrollTo({ ...target, behavior: 'instant' });
+    }
+  }
+
+  // The hit at hand is selected as text as the pointer comes onto the pages,
+  // so that it can be dragged into a field or copied at once; not while the
+  // field is typed in, which a selection would take the keys from. Each hit
+  // once: a selection the user makes then is not taken away again.
+  let offered: FoundHit | undefined;
+
+  function offerHit(event: PointerEvent): void {
+    const hit = hits[hitAt];
+    if (!finding || handOn || event.buttons !== NO_BUTTON_HELD || hit === offered) {
+      return;
+    }
+    offered = hit;
+    selectHit();
+  }
+
+  //
+  // | The hit                               | Selected                        |
+  // | ------------------------------------- | ------------------------------- |
+  // | on a page whose words are laid        | from its first letter to its    |
+  // |                                       | last, across words and lines    |
+  // | on a page whose words are not laid,   | nothing: what was selected stays |
+  // | or none                               |                                 |
+  function selectHit(): void {
+    const hit = hits[hitAt];
+    const first = hit?.parts[0];
+    const last = hit?.parts.at(-1);
+    const words =
+      hit === undefined
+        ? []
+        : [...(pageElements[hit.page]?.querySelectorAll(`.${WORD_CLASS}`) ?? [])];
+    const at = (part: { word: number; from: number } | undefined, offset: number) => {
+      const node = part === undefined ? undefined : words[part.word]?.firstChild;
+      const text = node?.textContent ?? '';
+      const word =
+        hit === undefined || part === undefined
+          ? ''
+          : (texts[hit.page]?.lines.flatMap((line) => line.words)[part.word]?.text ?? '');
+      const start = text.indexOf(word);
+      return node === undefined || node === null || start < 0
+        ? undefined
+        : { node, offset: start + offset };
+    };
+    const from = at(first, first?.from ?? 0);
+    const to = at(last, last?.to ?? 0);
+    const selection = window.getSelection();
+    if (from === undefined || to === undefined || selection === null) {
+      return;
+    }
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  // | Key in the field of the search      | Does                              |
+  // | ----------------------------------- | --------------------------------- |
+  // | Enter, F3, Ctrl+G                   | the next hit, round at the end    |
+  // | Shift with any of them              | the hit before, round at the start |
+  // | Escape, the field empty             | closes the row (a text in it is   |
+  // |                                     | emptied first, by the field)      |
+  // | Ctrl+F                              | stays in the field                |
+  function findKey(event: KeyboardEvent): void {
+    if (event.key === KEY.Escape) {
+      event.preventDefault();
+      closeSearch();
+      return;
+    }
+    const action =
+      event.key === KEY.Enter
+        ? event.shiftKey
+          ? 'previousHit'
+          : 'nextHit'
+        : viewActionOfKey(event);
+    if (action === 'nextHit' || action === 'previousHit') {
+      event.preventDefault();
+      stepHit(action === 'previousHit');
+    } else if (action === 'search') {
+      // Asked again, the search stays where it is.
+      event.preventDefault();
+      findField?.focus();
+    }
+  }
   // The address each page was last asked for: an image that arrives for an
   // older ask is not shown over the one asked for since.
   const asked: (string | undefined)[] = [];
@@ -506,6 +686,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const here = pageAtTop();
     const last = pages.length - 1;
     const actions: Record<ViewAction, () => void> = {
+      hand: () => {
+        hand = true;
+      },
+      select: () => {
+        hand = false;
+      },
       smaller: () => void zoomTo(nextStep(scale, false)),
       larger: () => void zoomTo(nextStep(scale, true)),
       width: () => void zoomTo('width'),
@@ -522,6 +708,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
         goTo(last);
       },
       selectAll: () => void selectAll(),
+      search: () => void openSearch(),
+      nextHit: () => {
+        stepHit(false);
+      },
+      previousHit: () => {
+        stepHit(true);
+      },
     };
     actions[action]();
   }
@@ -530,10 +723,62 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (event.key === GIVE_UP_KEY) {
       leaveSelection();
     }
+    // The space bar held is the hand, and does not page the view.
+    if (event.key === KEY.Space && !(event.ctrlKey || event.metaKey || event.altKey)) {
+      event.preventDefault();
+      spaceHeld = true;
+      return;
+    }
     const action = viewActionOfKey(event);
     if (action !== undefined) {
       event.preventDefault();
       act(action);
+    }
+  }
+
+  function onkeyup(event: KeyboardEvent): void {
+    if (event.key === KEY.Space) {
+      spaceHeld = false;
+    }
+  }
+
+  // | Pressed on the pages                 | Then                             |
+  // | ------------------------------------ | -------------------------------- |
+  // | the middle button                    | the pages follow the pointer     |
+  // | the main button, the hand on         | the same                         |
+  // | the main button, selecting           | text is selected, as before      |
+  // | any other button                     | nothing of the hand              |
+  function grabPages(event: PointerEvent): void {
+    leaveSelection();
+    const byHand = event.button === MAIN_BUTTON && handOn;
+    if (scroller === undefined || !(event.button === MIDDLE_BUTTON || byHand)) {
+      return;
+    }
+    // No selection, no dragging of what is selected, no scrolling of the
+    // system by the middle button.
+    event.preventDefault();
+    scroller.setPointerCapture(event.pointerId);
+    moving = {
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: scroller.scrollLeft,
+      top: scroller.scrollTop,
+    };
+  }
+
+  function movePages(event: PointerEvent): void {
+    if (moving === undefined || scroller === undefined || event.pointerId !== moving.pointer) {
+      return;
+    }
+    const to = panned(moving, event.clientX, event.clientY);
+    scroller.scrollLeft = to.left;
+    scroller.scrollTop = to.top;
+  }
+
+  function letGoOfPages(event: PointerEvent): void {
+    if (moving?.pointer === event.pointerId) {
+      moving = undefined;
     }
   }
 
@@ -747,12 +992,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if entry.kind === 'action'}
     {@const button = VIEW_ACTIONS[entry.action].button}
     {#if button !== undefined}
+      <!-- The hand is a switch: pressed again it goes back to selecting. -->
       <Button
         icon={button.icon}
         label={say(button.label)}
         hint={hintOf(VIEW_ACTIONS[entry.action], say, MAC_OS)}
+        pressed={entry.action === 'hand' ? hand : entry.action === 'search' ? finding : undefined}
         onclick={() => {
-          act(entry.action);
+          // The hand and the search are switches: pressed again, they go.
+          if (entry.action === 'search' && finding) {
+            closeSearch();
+          } else {
+            act(entry.action === 'hand' && hand ? 'select' : entry.action);
+          }
         }}
       />
     {/if}
@@ -807,6 +1059,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {:else}
     {@render head(tools)}
   {/if}
+  {#if finding}
+    <!-- The row of the search below the head, as the form has its own. -->
+    <div class="pdf-view__find">
+      <SearchField
+        bind:this={findField}
+        {say}
+        bind:value={query}
+        label={say('draft.pdf.search')}
+        aside={foundSaid}
+        onkeydown={findKey}
+      />
+      {#each ['previousHit', 'nextHit'] as const as way (way)}
+        {@const button = VIEW_ACTIONS[way].button}
+        {#if button !== undefined}
+          <Button
+            size="small"
+            icon={button.icon}
+            label={say(button.label)}
+            hint={hintOf(VIEW_ACTIONS[way], say, MAC_OS)}
+            disabled={hits.length < 2}
+            onclick={() => {
+              stepHit(way === 'previousHit');
+            }}
+          />
+        {/if}
+      {/each}
+    </div>
+  {/if}
   <div class="pdf-view__body">
     <!-- The pages take the keys of the view; the toolbar stands outside, so its
        fields keep their own. -->
@@ -822,10 +1102,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={scroller}
       bind:clientWidth={innerWidth}
       bind:clientHeight={innerHeight}
+      data-hand={handOn ? '' : undefined}
+      data-moving={moving === undefined ? undefined : ''}
       {onkeydown}
+      {onkeyup}
       {onwheel}
+      onblur={() => {
+        spaceHeld = false;
+      }}
       onscroll={followScroll}
-      onpointerdown={leaveSelection}
+      onpointerdown={grabPages}
+      onpointermove={(event: PointerEvent) => {
+        movePages(event);
+        offerHit(event);
+      }}
+      onpointerup={letGoOfPages}
+      onpointercancel={letGoOfPages}
+      onauxclick={(event: MouseEvent) => {
+        // The middle button pastes on Linux, and opens links elsewhere.
+        if (event.button === MIDDLE_BUTTON) {
+          event.preventDefault();
+        }
+      }}
       ondragstart={showDragged}
       oncontextmenu={openTextMenu}
     >
@@ -859,16 +1157,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 bind:this={menuPoint}
               ></div>
             {/if}
+            <!-- What the search found: every hit, the one at hand stronger. -->
+            {#each hits as hit, at (at)}
+              {#if hit.page === index}
+                {#each hit.boxes as found, part (part)}
+                  {@const box = markBox(found, scale, { left: 0, top: 0 })}
+                  <div
+                    class="pdf-view__mark pdf-view__mark--found"
+                    class:pdf-view__mark--found-now={at === hitAt}
+                    style:--mark-left="{box.left}px"
+                    style:--mark-top="{box.top}px"
+                    style:--mark-width="{box.width}px"
+                    style:--mark-height="{box.height}px"
+                    aria-hidden="true"
+                  ></div>
+                {/each}
+              {/if}
+            {/each}
             {#each MARK_KINDS as kind (kind)}
               <!-- The marks of a row never change order. -->
               {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (markKey(mark, position))}
                 {@const box = markBox(mark, scale, { left: 0, top: 0 })}
                 <div
                   class="pdf-view__mark pdf-view__mark--{kind}"
-                  style:left="{box.left}px"
-                  style:top="{box.top}px"
-                  style:width="{box.width}px"
-                  style:height="{box.height}px"
+                  style:--mark-left="{box.left}px"
+                  style:--mark-top="{box.top}px"
+                  style:--mark-width="{box.width}px"
+                  style:--mark-height="{box.height}px"
                   aria-hidden="true"
                 ></div>
               {/each}
@@ -959,6 +1274,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The pages and what is said over them. */
+  .pdf-view__find {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--pdf-view-find-gap);
+    padding: var(--pdf-view-find-padding);
+  }
+
+  .pdf-view__find > :global(:first-child) {
+    flex: 1;
+    min-width: 0;
+  }
+
   .pdf-view__body {
     position: relative;
     display: flex;
@@ -1011,6 +1339,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     background: var(--color-pdf-ground);
   }
 
+  /* With the hand the pointer is an open hand over the pages, and text is
+     not selected; a closed one while they are moved, by any button. */
+  .pdf-view__scroller[data-hand] {
+    cursor: grab;
+  }
+
+  .pdf-view__scroller[data-hand] :global(.text-layer) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .pdf-view__scroller[data-hand] :global(.text-layer__word) {
+    cursor: inherit;
+  }
+
+  .pdf-view__scroller[data-moving],
+  .pdf-view__scroller[data-moving] :global(.text-layer__word) {
+    cursor: grabbing;
+  }
+
   /* At least as wide as the view, and as wide as the widest page beyond it:
      narrower pages stand in the middle, wider ones scroll from their left. */
   .pdf-view__pages {
@@ -1054,17 +1402,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .pdf-view__mark {
     forced-color-adjust: none;
     position: absolute;
+    top: calc(var(--mark-top) - var(--pdf-mark-reach));
+    left: calc(var(--mark-left) - var(--pdf-mark-reach));
     box-sizing: border-box;
+    width: calc(var(--mark-width) + 2 * var(--pdf-mark-reach));
+    height: calc(var(--mark-height) + 2 * var(--pdf-mark-reach));
     border-radius: var(--pdf-mark-radius);
     pointer-events: none;
   }
 
-  /* As ink on the paper: the print under it stays as dark. Its rim stands at
-     once and leads the eye, then it fills. */
+  /* As ink on the paper: of the highlighter and what lies below, the darker
+     shows, so the print under it stays as dark, and where two marks overlap
+     the colour stays the same. Its rim stands at once and leads the eye,
+     then it fills. */
   .pdf-view__mark--pointed {
     background: var(--color-pdf-mark-fill);
     box-shadow: inset 0 0 0 var(--pdf-mark-rim) var(--color-pdf-mark-fill);
-    mix-blend-mode: multiply;
+    mix-blend-mode: darken;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -1077,6 +1431,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     from {
       background: transparent;
     }
+  }
+
+  /* What the search found, as the draft draws it: the yellow of the
+     highlighter, the hit at hand in orange; of them and the print the darker
+     shows. */
+  .pdf-view__mark--found {
+    background: var(--pdf-found-fill);
+    mix-blend-mode: darken;
+  }
+
+  .pdf-view__mark--found-now {
+    background: var(--pdf-found-now-fill);
   }
 
   .pdf-view__mark--focused {
