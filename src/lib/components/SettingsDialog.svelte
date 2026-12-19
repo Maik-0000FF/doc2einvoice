@@ -115,6 +115,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         'paneFolded',
         'originsShown',
         'differencesShown',
+        'historyBarShown',
         'enterKey',
       ],
     },
@@ -556,6 +557,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 () => settings.shown.differencesShown,
                 (differencesShown: boolean) => {
                   settings.show({ differencesShown });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="history" title={i18n.t('app.groupHistory')}>
+        <SettingsRow
+          label={i18n.t('app.historyBar')}
+          hint={i18n.t('settings.historyBarHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.show')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.historyBarShown,
+                (historyBarShown: boolean) => {
+                  settings.show({ historyBarShown });
                 }
               }
             />

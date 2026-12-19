@@ -82,6 +82,16 @@ originsShown: boolean,
  */
 differencesShown: boolean, 
 /**
+ * Whether the history of a draft is shown in its bar below the form and
+ * the PDF.
+ */
+historyBarShown: boolean, 
+/**
+ * Whether the transport of the bar of the history shows its button that
+ * plays the history.
+ */
+historyPlayShown: boolean, 
+/**
  * What Enter does in a field of the form: by default it takes the
  * value and leaves the focus where it is.
  */

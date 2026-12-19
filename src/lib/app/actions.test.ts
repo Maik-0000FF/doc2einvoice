@@ -46,6 +46,7 @@ const ALL_READY: AppActionStates = {
   saveAs: READY,
   saveAll: READY,
   togglePdf: READY,
+  historyBar: READY,
   markFill: READY,
   markFrame: READY,
   origins: READY,
@@ -70,6 +71,7 @@ const READING: AppActionStates = { ...ALL_READY, open: { available: true, runnin
 const NO_DRAFT: AppActionStates = {
   ...ALL_READY,
   togglePdf: { available: false, running: false },
+  historyBar: { available: false, running: false },
   save: { available: false, running: false },
   saveAs: { available: false, running: false },
   saveAll: { available: false, running: false },
@@ -150,7 +152,7 @@ describe('the tables of the window', () => {
     );
   });
 
-  it('give every key to one action only, but for the zoom, which the PDF has for itself', () => {
+  it('give every key to one action only, but for the zoom and the search, which the PDF has for itself', () => {
     // A key with Shift demanded is another key than the same without.
     const namesOf = (actions: readonly ActionDefinition[]): string[] =>
       actions
@@ -166,7 +168,7 @@ describe('the tables of the window', () => {
     expect(new Set(ofPdf).size).toBe(ofPdf.length);
     const { zoomOut, zoomReset, zoomIn } = APP_ACTIONS;
     expect(ofWindow.filter((name) => ofPdf.includes(name)).sort()).toEqual(
-      namesOf([zoomOut, zoomReset, zoomIn]).sort(),
+      namesOf([zoomOut, zoomReset, zoomIn, FORM_ACTIONS.search]).sort(),
     );
   });
 });
@@ -197,6 +199,7 @@ describe('the switches of the view', () => {
 
   it('is off again after it was pressed, with every other setting as it was', () => {
     const switches: readonly ViewSwitch[] = [
+      'historyBar',
       'markFill',
       'markFrame',
       'origins',

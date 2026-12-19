@@ -33,7 +33,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
   <strong class="hint-card__name" aria-hidden="true">{name}</strong>
   <span class="hint-card__description" {id}>
-    <span class="hint-card__text">{text}</span>
+    <!-- A card with nothing to say beyond its name, as a step of the
+         history that changed no value, keeps no empty row for it. -->
+    {#if text !== ''}
+      <span class="hint-card__text">{text}</span>
+    {/if}
     {#if keys !== undefined}
       <span class="hint-card__keys"><Key {keys} /></span>
     {/if}
@@ -47,7 +51,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--tooltip-card-gap-block) var(--tooltip-card-gap-inline);
     min-width: var(--tooltip-card-width);
-    white-space: normal;
+    /* A text of several lines keeps them. */
+    white-space: pre-line;
   }
 
   /* The keys take a column of their own, where there are any. */

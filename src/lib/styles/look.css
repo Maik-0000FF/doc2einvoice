@@ -108,6 +108,16 @@
   --color-focus: #2678da;
   /* The ground the pages of a PDF lie on (PdfView.svelte). */
   --color-pdf-ground: #e4e7ec;
+  /* The yellow highlighter on the paper, as the draft has it in each
+     appearance; the other colours of the marks stand with both below. */
+  --color-mark-yellow-fill: #ffe58a;
+  /* The history of a draft, as the model draws its timeline: the ground the
+     hole of the marker is filled with, and that of a step. */
+  --color-timeline: #e8ebf0;
+  --color-timeline-item: #ffffff;
+  /* A step of the history being dragged, and where it would go: the accent
+     of sketching in the model, apart from that of the marker. */
+  --color-drag-accent: #057f45;
 
   /* The bundled typefaces (fonts.css) first; the rest only if one fails to
      load. */
@@ -160,6 +170,34 @@
   --look-shadow-raised: 0 14px 36px var(--color-shadow);
   /* The shadow of a sheet of paper. */
   --look-shadow-page: 0 2px 8px var(--color-shadow);
+  /* The bar of the history of a draft, as the model measures its timeline:
+     44 high, a step 28 square every 32, 16 before the first and after the
+     last; the marker 12 wide, 5 off the edges, with a ring of 10 and lines
+     of 2; between two steps it is grabbed in the gap of 4, at the ends in
+     18; a dot of 2 stands 3 below the last step made; a step not made is
+     drawn at 42 %, one left out struck through with a line of 1.5; the
+     history plays a step each half second. */
+  --look-history-height: 44px;
+  --look-history-step: 28px;
+  --look-history-pitch: 32px;
+  --look-history-gutter: 16px;
+  --look-history-marker: 12px;
+  --look-history-inset: 5px;
+  --look-history-ring: 10px;
+  --look-history-line: 2px;
+  --look-history-grab: 4px;
+  --look-history-grab-end: 18px;
+  --look-history-dot: 2px;
+  --look-history-dot-gap: 3px;
+  --look-history-struck: 1.5px;
+  --look-history-faint: 0.42;
+  --look-history-play: 500ms;
+  /* A drag of the marker near an edge rolls the steps, as the model does:
+     in a band of 24, up to 600 pixels a second, a frame counted at most as
+     a tenth of a second. */
+  --look-history-edge-band: 24px;
+  --look-history-edge-speed: 600;
+  --look-history-edge-frame-most: 100ms;
 }
 
 /* Colours that are the same in both appearances, set once for both. */
@@ -174,6 +212,8 @@
   /* Where a pane dragged would stand, as the model previews it: the accent
      at 12 % over what lies below. */
   --color-drop-ground: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  /* A step of the history being dragged: the accent of dragging, faint. */
+  --color-drag-accent-soft: color-mix(in srgb, var(--color-drag-accent) 16%, transparent);
   --color-danger-ground: color-mix(
     in srgb,
     var(--color-danger) var(--tone-ground-share),
@@ -191,9 +231,10 @@
      highlighter, light enough to read black print in, which is drawn into
      the paper as ink is, and as a frame, strong enough to stand out from
      the paper. They lie on the paper, so they do not change with the
-     appearance either. */
-  --color-mark-yellow-fill: #ffe58a;
-  --color-mark-yellow-frame: #a07800;
+     appearance either, but for the yellow highlighter, which the draft
+     makes a little stronger in the dark appearance (set with each). */
+  /* A gold near the yellow of the highlighter, still 3:1 against the paper. */
+  --color-mark-yellow-frame: #b88a00;
   --color-mark-green-fill: #b5e8bd;
   --color-mark-green-frame: #2b8a3e;
   --color-mark-blue-fill: #b3dafc;
@@ -208,14 +249,18 @@
      settings chose (marks.ts sets them on the root). */
   --color-pdf-mark-fill: var(--color-mark-yellow-fill);
   --color-pdf-mark-frame: var(--color-mark-orange-frame);
+  /* The hit of a search at hand on the paper, as the draft marks it. */
+  --color-pdf-found-now: #ff9a3c;
 
   /* What a search found in a list: a yellow seen through, as it lies on the
      ground of either appearance. */
   --color-search-found: rgb(255 212 0 / 45%);
 
-  /* Text selected on a page of the PDF, as in common PDF viewers: a blue seen
-     through, on the paper whatever the appearance. */
-  --color-pdf-selection: rgb(77 171 247 / 40%);
+  /* Text selected on a page of the PDF, as in common PDF viewers: the blue
+     that a blue of 77 171 247 at 40 % gives on the paper, whatever the
+     appearance; whole, so that where the boxes of two lines overlap it
+     stays as light (TextLayer.svelte). */
+  --color-pdf-selection: #b8ddfc;
 }
 
 :root[data-theme='dark'] {
@@ -270,4 +315,8 @@
   --color-shadow: rgb(0 0 0 / 50%);
   --color-focus: #8ab4f8;
   --color-pdf-ground: #2e3440;
+  --color-mark-yellow-fill: #ffd95a;
+  --color-timeline: #21252d;
+  --color-timeline-item: #343a46;
+  --color-drag-accent: #128d45;
 }

@@ -11,7 +11,6 @@
 //! which is known here, and the interface only draws.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, FormPart, GROUPS,
@@ -29,7 +28,7 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, GroupAt, NamedGroup, NamedPlace, Slot, Standing};
-use super::history::{Did, Listed, Step, redoable, undoable};
+use super::history::{Did, History, Step};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
@@ -248,12 +247,8 @@ pub struct InvoiceDraft {
     pub pages_drawable: bool,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
-    /// The changes that can be undone, the newest first: the first is undone
-    /// next. No more than the list of the interface names
-    /// ([`STEPS_LISTED`]); older ones follow as these are undone.
-    pub undo: Vec<StepView>,
-    /// The changes that can be done again, the one undone last first.
-    pub redo: Vec<StepView>,
+    /// The history of the draft: its steps in their order and the marker.
+    pub history: HistoryView,
     /// The name of the draft file it was saved to or opened from last,
     /// without its directory; none while it was never saved.
     pub saved_name: Option<String>,
@@ -321,7 +316,8 @@ impl ValuedDemands {
     fn of(held: &Held, offered: &[Slot]) -> Self {
         let entries = &held.draft.entries;
         let added: Vec<&Slot> = held.added.iter().collect();
-        let by_law = demanded_by_law_once_cleared(entries, &added, held.tax_law);
+        let by_law =
+            demanded_by_law_once_cleared(entries, &added, held.tax_law, held.law_kept.as_deref());
         let mut staying = demanded_once_cleared(entries, &added, held.profile);
         staying.extend(by_law.keys().cloned());
         let by_conversion = asked_by_the_conversion_once_cleared(entries, &added);
@@ -356,6 +352,7 @@ impl Asked {
                 judged.check(),
                 seller_country(&held.draft.entries),
                 held.tax_law_unread.as_deref().and_then(country_code),
+                held.law_kept.as_deref(),
             ),
         }
     }
@@ -546,8 +543,7 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
-            undo: listed(&undoable(held, STEPS_LISTED), &numbering),
-            redo: listed(&redoable(held, STEPS_LISTED), &numbering),
+            history: HistoryView::of(&held.history, &numbering),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -615,14 +611,37 @@ fn identify_steps(path: &mut [GroupStep], ids: impl FnOnce(&[Occurrence]) -> Vec
     }
 }
 
-/// How many changes the interface lists to be undone or done again: more
-/// than one looks through in a list.
-const STEPS_LISTED: usize = 100;
+/// The history of a draft as the interface shows it in its bar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HistoryView {
+    /// The steps in their order.
+    pub steps: Vec<StepView>,
+    /// Where the marker stands: the number of steps before it, which are
+    /// made; those after it are not.
+    #[ts(type = "number")]
+    pub marker: usize,
+    /// Whether an action on the history can be taken back.
+    pub can_back: bool,
+    /// Whether an action taken back can be done again.
+    pub can_on: bool,
+}
 
-/// The steps of a list as the interface is told of them.
-fn listed(steps: &[Listed<'_>], numbering: &Numbering) -> Vec<StepView> {
-    let views = steps.iter().map(StepView::of);
-    views.map(|step| step.identified(numbering)).collect()
+impl HistoryView {
+    fn of(history: &History, numbering: &Numbering) -> Self {
+        let (can_back, can_on) = history.can_go();
+        Self {
+            steps: history
+                .steps()
+                .iter()
+                .map(|step| StepView::of(step, history.has_failed(step.id)).identified(numbering))
+                .collect(),
+            marker: history.marker(),
+            can_back,
+            can_on,
+        }
+    }
 }
 
 /// A change of a draft, as the interface names it and leads to it.
@@ -630,13 +649,9 @@ fn listed(steps: &[Listed<'_>], numbering: &Numbering) -> Vec<StepView> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct StepView {
-    /// What names the change when it is undone or done again by choice.
+    /// What names the step in its history.
     #[ts(type = "number")]
     pub id: u64,
-    /// The other changes of the list that go with it, as they rest on each
-    /// other: chosen, it takes them along.
-    #[ts(type = "number[]")]
-    pub with: Vec<u64>,
     /// What was done.
     pub kind: StepKind,
     /// The place it was done at: the one changed, the first of those added
@@ -654,6 +669,15 @@ pub struct StepView {
     /// The value set, as a draft writes it: it tells two changes of one field
     /// apart. None for a change of another kind.
     pub value: Option<String>,
+    /// The value that stood at the place before, as the steps before it
+    /// left it the last time it was made; none where none stood.
+    pub value_before: Option<String>,
+    /// Whether it is left out of the draft though it stands before the
+    /// marker.
+    pub suppressed: bool,
+    /// Whether it could not be made where it stands: its place does not
+    /// exist there.
+    pub failed: bool,
 }
 
 /// What a change of a draft did.
@@ -705,26 +729,30 @@ impl StepView {
     /// |                               |                | them stand in        |          |
     /// | a group discarded             | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
-    fn of(listed: &Listed<'_>) -> Self {
+    fn of(step: &Step, failed: bool) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
-            id: listed.step.id,
-            with: listed.with.clone(),
+            id: step.id,
             kind,
             place: Some(PlaceAt::of(slot)),
             path: path_of(slot.term, &slot.within),
             term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
-            value: listed.step.value().map(str::to_owned),
+            value: step.value().map(str::to_owned),
+            value_before: step.value_before().map(str::to_owned),
+            suppressed: step.suppressed,
+            failed,
         };
         let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
-            id: listed.step.id,
-            with: listed.with.clone(),
+            id: step.id,
             kind,
             place: None,
             path,
             term: None,
             value: None,
+            value_before: None,
+            suppressed: step.suppressed,
+            failed,
         };
-        match &listed.step.did {
+        match &step.did {
             Did::Set(slot) => at(StepKind::Set, slot, true),
             Did::Emptied(slot) => at(StepKind::Emptied, slot, true),
             Did::Removed(slot) => at(StepKind::Removed, slot, true),
@@ -1386,38 +1414,34 @@ pub enum SaveFailure {
     Internal,
 }
 
-/// A change that was undone or done again, with those that went along.
+/// A change that was taken back or done again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MovedView {
-    /// The change asked for, by name; `with` names those that went along.
+    /// The change, by name.
     pub step: StepView,
-    /// Every place they changed, each once: what is typed there and not taken
+    /// Every place it changed, each once: what is typed there and not taken
     /// stands for a value that is another one now.
     pub places: Vec<PlaceAt>,
 }
 
 impl MovedView {
-    /// The steps that were undone or done again, the one asked for last, as
-    /// the interface is told of them; nothing where there were none.
+    /// The step of a change that was taken back or done again, as the
+    /// interface is told of it.
     #[must_use]
-    pub fn of(steps: &[Arc<Step>], numbering: &Numbering) -> Option<Self> {
-        let (step, along) = steps.split_last()?;
-        let places: BTreeSet<&Slot> = steps.iter().flat_map(|step| step.places()).collect();
-        let step = StepView::of(&Listed {
-            step,
-            with: along.iter().map(|step| step.id).collect(),
-        });
+    pub fn of(step: &Step, numbering: &Numbering) -> Self {
+        let places: BTreeSet<Slot> = step.places(numbering).into_iter().collect();
+        let step = StepView::of(step, false);
         let places = places.into_iter().map(|slot| {
-            let mut place = PlaceAt::of(slot);
+            let mut place = PlaceAt::of(&slot);
             place.identify(numbering);
             place
         });
-        Some(Self {
+        Self {
             step: step.identified(numbering),
             places: places.collect(),
-        })
+        }
     }
 }
 
@@ -1690,6 +1714,7 @@ impl Default for TaxLawView {
             LawCheck::NoCountry,
             None,
             None,
+            None,
         )
     }
 }
@@ -1701,6 +1726,7 @@ impl TaxLawView {
         check: LawCheck,
         seller: Option<&str>,
         kept: Option<&str>,
+        law_kept: Option<&str>,
     ) -> Self {
         Self {
             choice: choice.into(),
@@ -1708,7 +1734,7 @@ impl TaxLawView {
             seller: seller.map(str::to_owned),
             kept: kept.map(str::to_owned),
             check: check.into(),
-            automatic: law_check(TaxLawChoice::Automatic, detected).into(),
+            automatic: law_check(TaxLawChoice::Automatic, detected, law_kept).into(),
             countries: listed_countries()
                 .into_iter()
                 .map(|(country, held)| TaxCountryView {
@@ -1873,6 +1899,12 @@ pub enum LawCheckView {
         /// The code of the country.
         country: String,
     },
+    /// Chosen automatically, nothing names a country now, and the law of
+    /// the country found last is checked on.
+    Kept {
+        /// The code of the country.
+        country: String,
+    },
 }
 
 impl From<LawCheck> for LawCheckView {
@@ -1889,6 +1921,9 @@ impl From<LawCheck> for LawCheckView {
             },
             LawCheck::NotHeld(country) => Self::NotHeld {
                 country: country.to_owned(),
+            },
+            LawCheck::Kept(law) => Self::Kept {
+                country: law.country.to_owned(),
             },
         }
     }
@@ -2369,8 +2404,9 @@ mod tests {
         COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry,
         FormPart, GROUPS, ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence,
         Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS,
-        UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
-        code_list, example_of, form_rank, repeatable_groups, scheme_of,
+        Term, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
+        code_list, example_of, form_rank, repeatable_groups, scheme_countries, scheme_of,
+        term_by_number, vat_exemption_country,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -2754,12 +2790,14 @@ mod tests {
             ),
             Some(false)
         );
+        // The country its prefix names was found as the draft was read: its
+        // law is checked on once the identifier goes, and demands it.
         assert_eq!(
             stays(
                 vec![vat, entry(bt::SELLER_IDENTIFIER, &[], "S-1")],
                 bt::SELLER_VAT_IDENTIFIER
             ),
-            Some(false)
+            Some(true)
         );
         // An empty place stays where the rules or the address keep it, so that
         // deleting it would bring it back at once; one added and asked for by
@@ -2817,7 +2855,7 @@ mod tests {
         let lacking: Vec<u16> = legal_places(
             &entries,
             &[],
-            law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
+            law_check(TaxLawChoice::Country("DE"), &Detected::Nothing, None),
         )
         .iter()
         .map(|place| place.slot.term)
@@ -3560,6 +3598,7 @@ mod tests {
                         serde_json::json!({
                             "list": scheme_list_name(scheme.list),
                             "required": scheme.required,
+                            "country": scheme.country.and_then(term_by_number).map(Term::id),
                         }),
                     )
                 })
@@ -3575,14 +3614,50 @@ mod tests {
         )
     }
 
-    /// The file that lists the codes the interface names, by the name of
-    /// their list: the kinds of invoice the standard allows, the VAT
-    /// categories, the days VAT becomes chargeable on, the reasons for an
-    /// allowance, and the common units, subjects of notes, means of payment,
-    /// reasons for a charge and reasons for an exemption. The interface keeps a name for each
-    /// in every language, and its tests hold the names to this file, so that
-    /// a code the model gains or loses does not go unnoticed.
-    const NAMED_CODES_FILE: &str = "named-codes.json";
+    /// The file that names the countries codes belong to, by list and code,
+    /// for the interface to offer the codes of the country at hand first: the
+    /// schemes of both lists of schemes, and the reasons for an exemption from
+    /// VAT the law of one country names. A code of no country is not in it.
+    const CODE_COUNTRIES_FILE: &str = "code-countries.json";
+
+    #[test]
+    fn the_countries_of_the_codes_are_written_for_the_interface() -> io::Result<()> {
+        let schemes = |codes: &[&str]| -> serde_json::Map<String, serde_json::Value> {
+            codes
+                .iter()
+                .filter(|code| !scheme_countries(code).is_empty())
+                .map(|code| {
+                    (
+                        (*code).to_owned(),
+                        serde_json::json!(scheme_countries(code)),
+                    )
+                })
+                .collect()
+        };
+        let exemptions: serde_json::Map<String, serde_json::Value> = VAT_EXEMPTION_REASON_CODES
+            .iter()
+            .filter_map(|code| {
+                vat_exemption_country(code)
+                    .map(|country| ((*code).to_owned(), serde_json::json!([country])))
+            })
+            .collect();
+        write_json(
+            CODE_COUNTRIES_FILE,
+            &serde_json::json!({
+                scheme_list_name(SchemeList::ElectronicAddress): schemes(&EAS_CODES),
+                scheme_list_name(SchemeList::Identifier): schemes(&ICD_CODES),
+                list_name(CodeList::VatExemptionReason): exemptions,
+            }),
+        )
+    }
+
+    /// The file that lists the codes the help of a field lists and a field
+    /// offers before all others, by the name of their list: the kinds of
+    /// invoice the standard allows, the VAT categories, the days VAT becomes
+    /// chargeable on, the reasons for an allowance, and the common units,
+    /// subjects of notes, means of payment, reasons for a charge and reasons
+    /// for an exemption.
+    const LISTED_CODES_FILE: &str = "listed-codes.json";
 
     /// The file that lists the codes the help of a field shows with the
     /// names the system gives them in the language of the interface: the
@@ -3590,8 +3665,8 @@ mod tests {
     /// other code is valid as well.
     const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
 
-    /// The codes the interface names, by the name of their list.
-    fn named_codes() -> [(CodeList, Vec<&'static str>); 9] {
+    /// The codes the help of a field lists, by the name of their list.
+    fn listed_codes() -> [(CodeList, Vec<&'static str>); 9] {
         [
             (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
             (
@@ -3646,8 +3721,8 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_the_interface_names_are_written_for_it() -> io::Result<()> {
-        write_lists(NAMED_CODES_FILE, named_codes())
+    fn the_codes_the_help_lists_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(LISTED_CODES_FILE, listed_codes())
     }
 
     #[test]
@@ -4068,8 +4143,8 @@ mod tests {
     /// deleted: the field shown takes the value typed and stays the same one.
     #[test]
     fn a_field_demanded_in_a_group_without_an_occurrence_takes_its_value() {
-        use crate::drafting::edit::{NamedGroup, NamedPlace, apply_at, discard_at};
-        use crate::drafting::history::{Did, recorded_as};
+        use crate::drafting::edit::{NamedGroup, NamedPlace};
+        use crate::drafting::history::{Input, record};
 
         let judged =
             |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
@@ -4108,9 +4183,7 @@ mod tests {
                 // Its fields go, whatever demands them: the group is taken
                 // out as where the means of payment was another one then.
                 let code = held.draft.entries.pop();
-                let outcome = recorded_as(&mut held, |held| {
-                    discard_at(held, &group).map(Did::Discarded)
-                });
+                let outcome = record(&mut held, Input::Discard(group));
                 assert_eq!(outcome, Ok(()));
                 held.draft.entries.extend(code);
             }
@@ -4121,9 +4194,13 @@ mod tests {
             assert_eq!(shown.read, None);
             assert_eq!(view.kept.len(), usize::from(deleted));
 
-            let outcome = recorded_as(&mut held, |held| {
-                apply_at(held, &place(&shown), iban.clone()).map(Did::Set)
-            });
+            let outcome = record(
+                &mut held,
+                Input::Change {
+                    place: place(&shown),
+                    change: iban.clone(),
+                },
+            );
             assert_eq!(outcome, Ok(()));
             let filled = account(&judged(&held));
             assert_eq!(filled.entries.len(), 1);

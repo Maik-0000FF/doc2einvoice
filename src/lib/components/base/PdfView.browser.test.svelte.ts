@@ -724,3 +724,93 @@ describe('the text of the pages of the view', () => {
     }
   });
 });
+
+// | Dragged over the pages               | The pages                     |
+// | ------------------------------------ | ----------------------------- |
+// | with the hand chosen by H            | follow the pointer            |
+// | while the space bar is held          | follow the pointer            |
+// | with the middle button               | follow the pointer            |
+describe('PdfView moved by the hand, in a browser', () => {
+  const UP = { from: { x: 250, y: 300 }, to: { x: 250, y: 150 } };
+
+  it('moves the pages with the hand chosen by H', async () => {
+    const pages = await showMany((page) => Promise.resolve(textOf(page)));
+    pages.focus();
+    await userEvent.keyboard('h');
+    await commands.pointerDrag('.pdf-view__scroller', UP.from, [UP.to]);
+    await expect.poll(() => pages.scrollTop).toBeGreaterThan(100);
+    expect(selectedText()).toBe('');
+  });
+
+  it('moves the pages while the space bar is held', async () => {
+    const pages = await showMany((page) => Promise.resolve(textOf(page)));
+    pages.focus();
+    await userEvent.keyboard('{Space>}');
+    await commands.pointerDrag('.pdf-view__scroller', UP.from, [UP.to]);
+    await userEvent.keyboard('{/Space}');
+    await expect.poll(() => pages.scrollTop).toBeGreaterThan(100);
+  });
+
+  it('moves the pages with the middle button', async () => {
+    const pages = await showMany((page) => Promise.resolve(textOf(page)));
+    await commands.middleDrag('.pdf-view__scroller', UP.from, UP.to);
+    await expect.poll(() => pages.scrollTop).toBeGreaterThan(100);
+  });
+});
+
+// | The search                              | Then                                 |
+// | --------------------------------------- | ------------------------------------ |
+// | opened by its button, a word typed      | the hit marked; the field keeps the  |
+// |                                         | focus and the keys                   |
+// | the pointer onto the pages              | the hit selected as text             |
+// | the hit dragged into a field            | it arrives there as typed            |
+describe('PdfView searched, in a browser', () => {
+  it('selects the hit at hand, which can be dragged into a field at once', async () => {
+    await show(true);
+    const holder = document.createElement('div');
+    document.body.append(holder);
+    const field = mount(TextField, {
+      target: holder,
+      props: {
+        say: String,
+        label: 'Invoice number',
+        value: '',
+        taken: 'Taken',
+        oncommit: () => Promise.resolve(true),
+      },
+    });
+    try {
+      document.querySelector<HTMLButtonElement>('button[aria-label="draft.pdf.search"]')?.click();
+      await tick();
+      const find = document.querySelector<HTMLInputElement>('.pdf-view__find input');
+      if (find === null) {
+        throw new Error('no field of the search');
+      }
+      await expect.poll(() => document.activeElement).toBe(find);
+      await userEvent.type(find, '4711');
+      expect(document.activeElement).toBe(find);
+      expect(document.querySelectorAll('.pdf-view__mark--found-now')).toHaveLength(1);
+      expect(selectedText()).toBe('');
+      const input = holder.querySelector('input');
+      const layer = document.querySelector<HTMLElement>('.text-layer');
+      if (input === null || layer === null) {
+        throw new Error('the test lacks its field');
+      }
+      const origin = layer.getBoundingClientRect();
+      const within = (box: DOMRect) => ({
+        x: box.left + box.width / 2 - origin.left,
+        y: box.top + box.height / 2 - origin.top,
+      });
+      // The pointer comes onto the pages: the hit is selected.
+      await commands.pointerMove('.text-layer', within(word('4711').getBoundingClientRect()));
+      await expect.poll(() => selectedText()).toBe('4711');
+      await commands.pointerDrag('.text-layer', within(word('4711').getBoundingClientRect()), [
+        within(input.getBoundingClientRect()),
+      ]);
+      await expect.poll(() => input.value).toBe('4711');
+    } finally {
+      await unmount(field);
+      holder.remove();
+    }
+  });
+});

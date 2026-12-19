@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// How a change of a draft is named where it is undone or done again: by what
-// it concerns and what was done, such as "Invoice number changed"; and the
-// lists of the changes such a one is chosen from.
+// How a change of a draft is named where it is taken back or done again and
+// in its history: by what it concerns and what was done, such as "Invoice
+// number changed".
 
 import type { MenuEntry } from '#lib/components/base/menu.ts';
 import { LETTERS } from '#lib/i18n/format.ts';
-import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { StepKind } from '#lib/ipc/bindings/StepKind.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
@@ -68,27 +68,100 @@ export function stepSubject(step: StepView, names: StepNames): string {
   });
 }
 
-/** A change as a list names it. */
+/**
+ * The text that says how many of the changes of the history are applied:
+ * one change is named in the singular.
+ *
+ * | Changes in the history | Text            |
+ * | ---------------------- | --------------- |
+ * | one                    | in the singular |
+ * | none, or more than one | in the plural   |
+ */
+export function markerAtKey(count: number): MessageKey {
+  return count === 1 ? 'draft.history.markerAtOne' : 'draft.history.markerAt';
+}
+
+/** Whether there is an action to take back, and one to do again. */
+export type HistoryState = Readonly<Record<HistoryWay, boolean>>;
+
+/** A change as the lists of undoing and doing again name it. */
 export interface StepEntry {
   readonly id: number;
   readonly name: string;
   /** The value it set, as its field shows it; none for a change of another kind. */
   readonly value: string | undefined;
-  /** The changes that go with it when it is chosen. */
-  readonly takes: readonly number[];
 }
 
-/** The changes that can be undone and done again, the next one first. */
+/**
+ * The changes each list offers, the newest first: those made, to be taken
+ * back one by one, and those taken back so, to be made again.
+ */
 export type HistoryLists = Readonly<Record<HistoryWay, readonly StepEntry[]>>;
 
-/** The heading of each list: it says that a change is chosen alone. */
+/** What an entry of such a list stands for: the last action, or a change alone. */
+export type HistoryChoice = 'last' | number;
+
+const LAST_LABELS: Readonly<Record<HistoryWay, MessageKey>> = {
+  undo: 'app.undoLast',
+  redo: 'app.redoLast',
+};
+
 const HEADINGS: Readonly<Record<HistoryWay, MessageKey>> = {
   undo: 'app.undoList',
   redo: 'app.redoList',
 };
 
 /**
- * A value as a list shows it beside the change that set it.
+ * The entries of the list of one way: the last action first, as its key
+ * takes it, then the changes under a heading that says that one is taken
+ * alone.
+ *
+ * | The list                        | Its entries                             |
+ * | ------------------------------- | --------------------------------------- |
+ * | an action to go, changes        | the last action, its keys; the heading; |
+ * |                                 | each change, its value beside it        |
+ * | no action to go, changes        | the same, the last action disabled      |
+ * | an action to go, no change      | the last action alone                   |
+ * | neither                         | none: nothing to open                   |
+ */
+export function historyEntries(
+  way: HistoryWay,
+  last: { readonly can: boolean; readonly keys: string | undefined },
+  steps: readonly StepEntry[],
+  say: (key: MessageKey) => string,
+): MenuEntry<HistoryChoice>[] {
+  if (!last.can && steps.length === 0) {
+    return [];
+  }
+  return [
+    {
+      kind: 'item',
+      id: 'last',
+      label: say(LAST_LABELS[way]),
+      keys: last.keys,
+      disabled: !last.can,
+    },
+    ...(steps.length === 0
+      ? []
+      : [
+          { kind: 'heading', label: say(HEADINGS[way]) } as const,
+          ...steps.map(
+            (step) =>
+              ({
+                kind: 'item',
+                id: step.id,
+                label: step.name,
+                note: step.value === undefined ? undefined : shortValue(step.value),
+                disabled: false,
+              }) as const,
+          ),
+        ]),
+  ];
+}
+
+/**
+ * A value as the hint of a step of the history shows it, before and after
+ * the change.
  *
  * | The value                              | Shown                             |
  * | -------------------------------------- | --------------------------------- |
@@ -102,55 +175,4 @@ export function shortValue(value: string): string {
   return characters.length <= VALUE_SHOWN
     ? line
     : characters.slice(0, VALUE_SHOWN).join('').trimEnd() + CUT;
-}
-
-/**
- * The entries of the list of one way, under a heading that says that a change
- * is chosen alone.
- *
- * | The change                         | Its entry                             |
- * | ---------------------------------- | ------------------------------------- |
- * | goes alone, set a value            | its name, the value beside it         |
- * | goes alone, of another kind        | its name                              |
- * | takes one or more along            | its name with their number, and they  |
- * |                                    | are marked while it is at hand        |
- * | none                               | no entry at all: nothing to open      |
- */
-export function historyEntries(
-  way: HistoryWay,
-  steps: readonly StepEntry[],
-  say: (key: MessageKey, values?: MessageValues) => string,
-): MenuEntry<number>[] {
-  if (steps.length === 0) {
-    return [];
-  }
-  return [
-    { kind: 'heading', label: say(HEADINGS[way]) },
-    ...steps.map(
-      (step) =>
-        ({
-          kind: 'item',
-          id: step.id,
-          label: withOthers(step.name, step.takes.length, say),
-          note: step.value === undefined ? undefined : shortValue(step.value),
-          takes: step.takes,
-          disabled: false,
-        }) as const,
-    ),
-  ];
-}
-
-/** The name of a change with how many others go with it, where any do. */
-export function withOthers(
-  name: string,
-  others: number,
-  say: (key: MessageKey, values?: MessageValues) => string,
-): string {
-  if (others === 0) {
-    return name;
-  }
-  return say(others === 1 ? 'draft.step.withOne' : 'draft.step.withMore', {
-    step: name,
-    count: others,
-  });
 }

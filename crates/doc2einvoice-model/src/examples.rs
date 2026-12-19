@@ -198,44 +198,69 @@ pub enum SchemeList {
     Identifier,
 }
 
-/// The scheme a value of a business term names: from which list, and
-/// whether it has to name one.
+/// The scheme a value of a business term names: from which list, whether it
+/// has to name one, and the country whose schemes fit it first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SchemeOf {
     /// The list the scheme is taken from.
     pub list: SchemeList,
     /// The value has to name a scheme (rules BR-62, BR-63 and BR-64).
     pub required: bool,
+    /// The business term of the country of the party or place the value
+    /// identifies, whose schemes the interface offers first; none where it
+    /// has no country of its own, as the payee and an item.
+    pub country: Option<u16>,
 }
 
 /// The scheme of a value of the business term, where the standard lets it
 /// name one from a list the model knows.
 ///
-/// | Term                                              | Scheme                  |
-/// |---------------------------------------------------|-------------------------|
-/// | BT-34, BT-49 (electronic addresses)               | EAS, required           |
-/// | BT-157 (item standard identifier)                 | ICD, required           |
-/// | BT-29, BT-30, BT-46, BT-47, BT-60, BT-61, BT-71   | ICD, optional           |
-/// | BT-18, BT-128 (UNTDID 1153), BT-158 (UNTDID 7143) | none: a list the model  |
-/// |                                                   | does not know           |
-/// | any other term                                    | none                    |
+/// | Term                                              | Scheme        | Country  |
+/// |---------------------------------------------------|---------------|----------|
+/// | BT-34 (seller's electronic address)               | EAS, required | BT-40    |
+/// | BT-49 (buyer's electronic address)                | EAS, required | BT-55    |
+/// | BT-29, BT-30 (seller's identifiers)               | ICD, optional | BT-40    |
+/// | BT-46, BT-47 (buyer's identifiers)                | ICD, optional | BT-55    |
+/// | BT-71 (identifier of the place of delivery)       | ICD, optional | BT-80    |
+/// | BT-60, BT-61 (payee's identifiers)                | ICD, optional | none: the payee names no country |
+/// | BT-157 (item standard identifier)                 | ICD, required | none: an item has no country |
+/// | BT-18, BT-128 (UNTDID 1153), BT-158 (UNTDID 7143) | none: a list the model does not know | |
+/// | any other term                                    | none          |          |
 #[must_use]
 pub const fn scheme_of(term: u16) -> Option<SchemeOf> {
-    let (list, required) = match term {
-        bt::SELLER_ELECTRONIC_ADDRESS | bt::BUYER_ELECTRONIC_ADDRESS => {
-            (SchemeList::ElectronicAddress, true)
+    let (list, required, country) = match term {
+        bt::SELLER_ELECTRONIC_ADDRESS => (
+            SchemeList::ElectronicAddress,
+            true,
+            Some(bt::SELLER_COUNTRY_CODE),
+        ),
+        bt::BUYER_ELECTRONIC_ADDRESS => (
+            SchemeList::ElectronicAddress,
+            true,
+            Some(bt::BUYER_COUNTRY_CODE),
+        ),
+        bt::ITEM_STANDARD_IDENTIFIER => (SchemeList::Identifier, true, None),
+        bt::SELLER_IDENTIFIER | bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER => {
+            (SchemeList::Identifier, false, Some(bt::SELLER_COUNTRY_CODE))
         }
-        bt::ITEM_STANDARD_IDENTIFIER => (SchemeList::Identifier, true),
-        bt::SELLER_IDENTIFIER
-        | bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER
-        | bt::BUYER_IDENTIFIER
-        | bt::BUYER_LEGAL_REGISTRATION_IDENTIFIER
-        | bt::PAYEE_IDENTIFIER
-        | bt::PAYEE_LEGAL_REGISTRATION_IDENTIFIER
-        | bt::DELIVER_TO_LOCATION_IDENTIFIER => (SchemeList::Identifier, false),
+        bt::BUYER_IDENTIFIER | bt::BUYER_LEGAL_REGISTRATION_IDENTIFIER => {
+            (SchemeList::Identifier, false, Some(bt::BUYER_COUNTRY_CODE))
+        }
+        bt::DELIVER_TO_LOCATION_IDENTIFIER => (
+            SchemeList::Identifier,
+            false,
+            Some(bt::DELIVER_TO_COUNTRY_CODE),
+        ),
+        bt::PAYEE_IDENTIFIER | bt::PAYEE_LEGAL_REGISTRATION_IDENTIFIER => {
+            (SchemeList::Identifier, false, None)
+        }
         _ => return None,
     };
-    Some(SchemeOf { list, required })
+    Some(SchemeOf {
+        list,
+        required,
+        country,
+    })
 }
 
 /// An example of a value of the business term, in the form a draft writes

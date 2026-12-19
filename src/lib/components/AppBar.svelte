@@ -40,7 +40,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/components/base/actions.ts';
   import type { HintParts } from '#lib/components/base/hint.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
-  import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
+  import {
+    type HistoryChoice,
+    historyEntries,
+    type HistoryLists,
+    type HistoryWay,
+  } from '#lib/draft/steps.ts';
   import type { MenuEntry, MenuItem, MenuSearch } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
@@ -82,10 +87,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     menus: RibbonMenus;
     onmenu: (choice: RibbonChoice) => void;
-    /** The changes of the draft seen that can be undone and done again, the next one first. */
+    /**
+     * The changes of the draft seen that can be taken back and done again
+     * one by one, the newest first.
+     */
     history?: HistoryLists | undefined;
-    /** A change was chosen in one of those lists: it alone goes, with those it takes along. */
-    onhistory?: ((way: HistoryWay, step: number) => void) | undefined;
+    /** An entry was chosen in one of those lists: the last action, or a change alone. */
+    onhistory?: ((way: HistoryWay, choice: HistoryChoice) => void) | undefined;
     /**
      * The documents open, in the order of their tabs, each by its key, its
      * name, whether it is seen, and whether it has changes that are not
@@ -201,9 +209,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return entry === 'undo' || entry === 'redo';
   }
 
-  /** Whether the button of an action can be used: a list of changes needs one to list. */
+  /** Whether the button of an action can be used: a list has something to offer. */
   function usable(action: AppAction): boolean {
-    return canStart(states[action]) && (!isHistoryWay(action) || history[action].length > 0);
+    return canStart(states[action]) || (isHistoryWay(action) && history[action].length > 0);
   }
 
   // An item of the ribbon in the list of its group, in a narrow window as in
@@ -390,13 +398,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
 {/snippet}
 
-<!-- The button always opens the list, also of one change alone: what is undone
-     is seen before it is chosen. The key undoes the last at once, as the hint
-     says. With nothing to undo it is the same button, disabled: it keeps the
-     focus when the last change was chosen from its list. -->
+<!-- The button opens the list: the last action first, as its key takes it,
+     then the changes, each taken back or done again alone. With nothing in
+     it the button is disabled, and keeps the focus where its list closed. -->
 {#snippet historyControl(way: HistoryWay, standIn: HTMLElement | undefined)}
-  {@const steps = history[way]}
-  {@const [next] = steps}
+  {@const entries = historyEntries(
+    way,
+    { can: canStart(states[way]), keys: keysOf(APP_ACTIONS[way], say, MAC_OS) },
+    history[way],
+    say,
+  )}
   <Menu
     bind:this={ribbonMenus[way]}
     label={labelOf(way)}
@@ -404,15 +415,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout="stacked"
     hint={cardOf(
       APP_ACTIONS[way],
-      next === undefined
-        ? insteadOf(way)
-        : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', { step: next.name }),
+      usable(way) ? say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose') : insteadOf(way),
     )}
     disabled={!usable(way)}
     labels={roomBeside(way)}
-    entries={next === undefined ? [] : historyEntries(way, steps, say)}
+    {entries}
     {standIn}
-    onchoose={(step: number) => onhistory?.(way, step)}
+    onchoose={(choice: HistoryChoice) => onhistory?.(way, choice)}
   />
 {/snippet}
 

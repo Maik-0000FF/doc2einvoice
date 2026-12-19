@@ -9,7 +9,7 @@
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
-import namedCodes from '#lib/ipc/bindings/named-codes.json';
+import listedCodes from '#lib/ipc/bindings/listed-codes.json';
 import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
 import allCodes from '#lib/ipc/bindings/all-codes.json';
 import xrechnungRecommended from '#lib/ipc/bindings/xrechnung-recommended-codes.json';
@@ -428,6 +428,8 @@ function chosenMessage(
  * | none: values differ | automatic  | they differ     | that they differ, and where; choose one |
  * | none: not held      | automatic  | `AT`            | that it is not supported, named      |
  * | none: not held      | `AT`       | anything        | the same                             |
+ * | `DE`, kept          | automatic  | nothing now     | none found any more, `DE` found last  |
+ * |                     |            |                 | checked on; choose another           |
  */
 export function taxLawMessage(
   law: TaxLawView,
@@ -455,6 +457,11 @@ export function taxLawMessage(
       };
     case 'notHeld':
       return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
+    case 'kept':
+      return {
+        name: 'draft.taxLaw.kept',
+        values: { country: countryName(check.country), menu: menuName },
+      };
   }
 }
 
@@ -540,6 +547,24 @@ export function lawToMend(law: TaxLawView): boolean {
 }
 
 /**
+ * The country whose tax law a draft falls under, as far as it is known: the
+ * one checked, or chosen though its law is not held; else the seller's.
+ *
+ * | Check                            | Country               |
+ * | -------------------------------- | --------------------- |
+ * | the law of `FR`                  | `FR`                  |
+ * | the law of `DE`, kept            | `DE`                  |
+ * | chosen, law of `ES` not held     | `ES`                  |
+ * | none, seller in `DE`             | `DE`                  |
+ * | none, no seller's country        | none                  |
+ */
+export function taxLawCountry(law: TaxLawView): string | undefined {
+  return law.check.kind === 'checked' || law.check.kind === 'notHeld' || law.check.kind === 'kept'
+    ? law.check.country
+    : (law.seller ?? undefined);
+}
+
+/**
  * The law the choice of a draft checks, taken from the choice itself, so that
  * a choice the core has not answered yet is shown as it will be: no check,
  * the country chosen, or what the core says automatic checks.
@@ -583,6 +608,8 @@ function automaticName(
       return { name: AUTOMATIC_NAMES.notACountry };
     case 'differs':
       return { name: AUTOMATIC_NAMES.differs };
+    case 'kept':
+      return countryName(check.country);
     case 'noCountry':
     case 'unchecked':
       return { name: AUTOMATIC_NAMES.noCountry };
@@ -621,6 +648,7 @@ export function taxLawNames(
  * | automatic  | `AT`              | none    | Not supported |
  * | automatic  | nothing           | none    | Not detected  |
  * | automatic  | values that differ | none   | Ambiguous     |
+ * | automatic  | nothing, `DE` found last | `DE` | Germany: the status bar says it was found last |
  * | automatic  | no code (`XX`)    | none    | No country code |
  * | `DE`       | anything          | `DE`    | Germany       |
  * | unchecked  | anything          | none    | Don't check   |
@@ -845,10 +873,11 @@ export const DATA_TYPE_KEYS: Readonly<Record<DataTypeKind, MessageKey>> = {
 };
 
 /**
- * The codes the interface names, by their list, in the order of the list, as
- * the core writes them.
+ * The codes the help of a field lists and a field offers before all others,
+ * by their list, in the order the core writes them.
  */
-export const NAMED_CODES: Readonly<Record<NamedCodeList, readonly string[]>> = namedCodes;
+export const LISTED_CODES: Readonly<Partial<Record<NamedCodeList, readonly string[]>>> =
+  listedCodes;
 
 /**
  * The list whose codes the interface names, if the business term takes
@@ -917,7 +946,7 @@ export function codesInOrder(
   list: NamedCodeList,
   profile: ProfileKind,
 ): { readonly code: string; readonly recommended: boolean }[] {
-  const all = NAMED_CODES[list];
+  const all = LISTED_CODES[list] ?? [];
   const recommended = profile === 'xrechnung' ? (XRECHNUNG_RECOMMENDED[list] ?? []) : [];
   return [
     ...recommended.map((code) => ({ code, recommended: true })),
@@ -959,12 +988,12 @@ export function codeListOf(identifier: string): string | undefined {
 /**
  * The codes a coded field suggests, in the order it offers them: those the
  * help lists first (as the help orders and marks them), then every other
- * code the standard allows, named where a name is known.
+ * code the standard allows, each with its name, in the order of their names.
  *
  * | Term                 | Suggests                                            |
  * | -------------------- | --------------------------------------------------- |
- * | a unit (`BT-130`)    | the common units by name, then the other codes      |
- * | a country (`BT-40`)  | the member states, then every other country, named |
+ * | a unit (`BT-130`)    | the common units, then the others by name           |
+ * | a country (`BT-40`)  | the member states, then every other country by name |
  * | an invoice type      | every type; under XRechnung the recommended first    |
  * | not coded (`BT-1`)   | nothing                                             |
  */
@@ -976,18 +1005,18 @@ export function suggestionsOf(
     readonly note?: string | undefined;
   }[],
   nameOf: (list: string, code: string) => string | undefined,
+  compare: (a: string, b: string) => number,
 ): { code: string; name?: string | undefined; note?: string | undefined }[] {
   const list = codeListOf(identifier);
   if (list === undefined || !Object.hasOwn(ALL_CODES, list)) {
     return [];
   }
   const listed = new Set(first.map((entry) => entry.code));
-  return [
-    ...first,
-    ...(ALL_CODES[list] ?? [])
-      .filter((code) => !listed.has(code))
-      .map((code) => ({ code, name: nameOf(list, code) })),
-  ];
+  const rest = (ALL_CODES[list] ?? [])
+    .filter((code) => !listed.has(code))
+    .map((code) => ({ code, name: nameOf(list, code) }));
+  rest.sort((a, b) => compare(a.name ?? a.code, b.name ?? b.code));
+  return [...first, ...rest];
 }
 
 /** Whether the system names the codes of a list, as it names countries and currencies. */

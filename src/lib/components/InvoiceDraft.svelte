@@ -54,7 +54,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/additions.ts';
   import { additionHits, type HitNames } from '#lib/draft/addition-search.ts';
   import { everySection, findIn, type RowChoice, rowEntries } from '#lib/draft/rows.ts';
-  import { iconOf } from '#lib/draft/section-icons.ts';
+  import { iconOf, stepIcon } from '#lib/draft/section-icons.ts';
   import { briefOf, MISSING_NAMED } from '#lib/draft/brief.ts';
   import {
     keepsRead,
@@ -62,11 +62,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     removalNotes,
   } from '#lib/draft/questions.ts';
   import {
+    type HistoryChoice,
+    type HistoryLists,
     type HistoryWay,
+    markerAtKey,
+    type StepEntry as ListedStep,
+    shortValue,
     STEP_KEYS,
-    type StepEntry,
     stepSubject,
-    withOthers,
   } from '#lib/draft/steps.ts';
   import {
     type FormSection,
@@ -100,7 +103,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     removable,
     withoutProblem,
     withoutRefusals,
+    belongsTo,
+    CODE_COUNTRIES,
+    codesInCountryOrder,
     COMMON_SCHEMES,
+    countryOfTerm,
+    PROFILE_SCHEMES,
+    USUAL_COUNTRY_SCHEMES,
     SCHEME_CODES,
     schemeOf,
     schemeOfTerm,
@@ -141,6 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     FOUND_KEYS,
     lawOfChoice,
     lawToMend,
+    taxLawCountry,
     taxLawEntries,
     type TaxLawMenu,
     taxLawName,
@@ -185,6 +195,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { PlaceAt } from '#lib/ipc/bindings/PlaceAt.ts';
   import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
+  import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
   import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -194,8 +205,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
-  import { COUNTRY_LIST, isGroupIdentifier } from '#lib/i18n/translate.ts';
-  import type { MessageKey } from '#lib/i18n/translate.ts';
+  import { COUNTRY_LIST, isGroupIdentifier, isNamedCodeList } from '#lib/i18n/translate.ts';
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
@@ -208,9 +218,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     restoreDraftValue,
     setDraftProfile,
     setDraftTaxLaw,
-    redoDraftChange,
+    historyBack,
+    historyOn,
+    historyClear,
+    historyDelete,
+    historyDependents,
+    historyReorder,
+    historyRevise,
+    historySeek,
+    historySuppress,
+    historyTakeAlone,
     setDraftValue,
-    undoDraftChange,
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
@@ -244,6 +262,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldPosition,
     focusFieldAt,
     focusMarkedField,
+    showMarkedField,
     nextFieldOf,
     REQUIRED_MARK,
   } from './base/fields.ts';
@@ -257,6 +276,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SearchField from './base/SearchField.svelte';
   import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
   import Dock from './base/Dock.svelte';
+  import HistoryBar from './base/HistoryBar.svelte';
+  import type { HistoryStepShown } from './base/history-bar.ts';
   import {
     DOCK_EDGES,
     FOLD_ICON,
@@ -468,6 +489,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
     return row === undefined ? [] : marksOf(row);
   };
+
+  // The row of the form the pointer is on, by its key, and the folded row
+  // that has the focus: they mark in the PDF every value read within them,
+  // their rows within included, as a field marks its own.
+  let pointedRow = $state<string>();
+  let focusedRow = $state<string>();
+  // The folded row with the focus as the view of the PDF names what it
+  // frames, so that it brings the first of them into sight as a field does;
+  // apart from the keys of the places.
+  const focusedRowKey = $derived(focusedRow === undefined ? undefined : `row ${focusedRow}`);
+
+  // | The row                          | Marks                                 |
+  // | -------------------------------- | ------------------------------------- |
+  // | holds values read, at any depth  | each of them, in the order of the form |
+  // | holds only values typed or       | none: they are not on the page        |
+  // | worked out                       |                                       |
+  // | is not in the draft (any more)   | none                                  |
+  // | open, with the focus             | none: its fields mark their own       |
+  function rowMarks(key: string | undefined, folded = false): PageLocation[] {
+    const row =
+      key === undefined
+        ? undefined
+        : everySection(formSections(draft?.slots ?? [])).find((each) => sectionKey(each) === key);
+    if (row === undefined || (folded && rowOpen(row))) {
+      return [];
+    }
+    return placesOf(row).flatMap(marksOf);
+  }
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
   // The problems of the draft as the menus of the status bar, one for each
@@ -666,6 +715,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     filter = NO_FILTER;
     visiblePage = undefined;
     pointedKey = undefined;
+    pointedRow = undefined;
+    focusedRow = undefined;
+    stepPointed = undefined;
     focusedKey = undefined;
     fieldFocused = undefined;
     placeFocused = false;
@@ -822,6 +874,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ------------- | --------------------------------------- | ------------------ |
   // | Ctrl+Shift+L  | shows fields, also folded               | the form opened,   |
   // |               |                                         | the filters opened |
+  // | Ctrl+F        | the PDF shown, the pointer or the focus | the search of the  |
+  // |               | on it                                   | PDF opened         |
   // | Ctrl+F        | shows fields, also folded               | the form opened,   |
   // |               |                                         | the search opened, |
   // |               |                                         | the focus in it    |
@@ -831,17 +885,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Ctrl+Shift+L  | a dialog is open                        | nothing            |
   // | any other     | any                                     | nothing            |
   function onkeydown(event: KeyboardEvent): void {
-    if (covered || document.querySelector(OPEN_DIALOG) !== null) {
+    // A key a part took already, as the view of the PDF its own Ctrl and F.
+    if (covered || event.defaultPrevented || document.querySelector(OPEN_DIALOG) !== null) {
       return;
     }
     const action = actionOfKey(FORM_ACTIONS, event);
     if (action === 'filter' && filterMenu !== undefined) {
       event.preventDefault();
       void openFilters();
+    } else if (action === 'search' && pdfAsked()) {
+      event.preventDefault();
+      void pdfView?.openSearch();
     } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
       event.preventDefault();
       void openSearch();
     }
+  }
+
+  // | The PDF shown, the focus             | Ctrl and F searches          |
+  // | ------------------------------------ | ---------------------------- |
+  // | in the PDF                           | the PDF                      |
+  // | in the form                          | the form, wherever the pointer is |
+  // | elsewhere, the pointer on the PDF    | the PDF                      |
+  // | elsewhere, the pointer elsewhere     | the form                     |
+  // | the PDF hidden                       | the form                     |
+  function pdfAsked(): boolean {
+    if (pdfView === undefined || pdfView === null || pdfPane === undefined) {
+      return false;
+    }
+    const focus = document.activeElement;
+    if (pdfPane.contains(focus)) {
+      return true;
+    }
+    return formPane?.contains(focus) !== true && pdfPane.matches(':hover');
   }
 
   // Opens the list of the filters, the form opened first where it is folded,
@@ -1545,7 +1621,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       );
       // Where it stands only the core knows: a new occurrence has an
       // identifier from then on, and one deleted meanwhile moved it up.
-      const newest = outcome.kind === 'changed' ? outcome.draft.undo[0] : undefined;
+      // The new step stands just before the marker.
+      const history = outcome.kind === 'changed' ? outcome.draft.history : undefined;
+      const newest = history?.steps[history.marker - 1];
       added = newest?.kind === 'added' ? newest.place : undefined;
       return outcome;
     });
@@ -1554,37 +1632,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /**
-   * Undoes a change of the draft and leads to what it concerned: the one
-   * named, with those resting on it, or the last one.
-   */
-  export function undo(step?: number): Promise<void> {
-    return goInHistory('undo', step === undefined ? [] : [step]);
+  /** Takes the last action on the history back, and leads to the change it took back. */
+  export function undo(): Promise<void> {
+    return goInHistory('undo');
   }
 
-  /** Does a change undone again and leads to what it concerns: the one named, or the last. */
-  export function redo(step?: number): Promise<void> {
-    return goInHistory('redo', step === undefined ? [] : [step]);
+  /** Does the last action taken back again, and leads to the change it did. */
+  export function redo(): Promise<void> {
+    return goInHistory('redo');
   }
 
   // What going back or on in the history sends, what it then says, and the
   // way that takes it back.
   const HISTORY = {
-    undo: { send: undoDraftChange, said: 'draft.undone', back: 'redo' },
-    redo: { send: redoDraftChange, said: 'draft.redone', back: 'undo' },
+    undo: { send: historyBack, said: 'draft.undone', back: 'redo' },
+    redo: { send: historyOn, said: 'draft.redone', back: 'undo' },
   } as const;
 
-  // What was just undone or done again, as the window tells it for a moment;
-  // none once another draft took the place of this one.
-  let told:
-    | { readonly message: ToastMessage; readonly step: number; readonly back: HistoryWay }
-    | undefined;
+  // What was just taken back or done again, as the window tells it for a
+  // moment, with the revision of the draft it was told for; none once
+  // another draft took the place of this one.
+  let told: { readonly message: ToastMessage; readonly revision: number } | undefined;
 
-  // The notice goes as soon as the draft no longer has the change where its
-  // button would take it back, as after a new change.
+  // The notice goes as soon as the draft changed otherwise: its button would
+  // then take back another action.
   $effect(() => {
     const now = draft;
-    if (told !== undefined && now?.[told.back].some((each) => each.id === told?.step) !== true) {
+    if (told !== undefined && now?.revision !== told.revision) {
       toast.dismiss(told.message);
       told = undefined;
     }
@@ -1596,8 +1670,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // may still be on their way when it is asked, so that what the draft shown
   // names next may be another one by then, or none.
   //
-  // Those chosen go together, as one answer of the core: the notice takes
-  // back all that went by naming it, as others may have been made since.
   // Where another tab or the start page covers the draft by the time of the
   // answer, it is only said: neither the notice nor the focus belongs there.
   //
@@ -1610,16 +1682,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | heading                        |
   // | an occurrence that went again               | the section around it          |
   // | the standard or the tax law                 | the ribbon shows the choice    |
-  async function goInHistory(
-    way: HistoryWay,
-    chosen: readonly number[],
-    notifies = true,
-  ): Promise<void> {
+  async function goInHistory(way: HistoryWay, notifies = true): Promise<void> {
     const { send, said, back } = HISTORY[way];
     let moved: MovedView | undefined;
     let fieldsBefore: readonly string[] = [];
     const took = await change(WHOLE_DRAFT, async (draftId) => {
-      const outcome = await send(draftId, chosen);
+      const outcome = await send(draftId);
       moved = outcome.kind === 'changed' ? outcome.moved : undefined;
       fieldsBefore = fieldMarks(formPane);
       return outcome;
@@ -1634,7 +1702,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       step.place === null
         ? -1
         : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
-    const text = i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) });
+    const text = i18n.t(said, { step: stepName(step) });
     if (covered) {
       announce(text);
       return;
@@ -1648,11 +1716,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           run: () => {
             // No further notice then: whoever used it has decided, and one
             // offering the opposite each time would never end.
-            void goInHistory(back, [step.id, ...step.with], false);
+            void goInHistory(back, false);
           },
         },
       };
-      told = { message, step: step.id, back };
+      told = { message, revision: draft?.revision ?? 0 };
       toast.tell(message);
     } else {
       announce(text);
@@ -1703,16 +1771,422 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return path.length === 0 ? undefined : all[0];
   }
 
-  // A change as the list of the ribbon names it, its value as its field
-  // shows one.
-  function stepEntry(step: StepView): StepEntry {
+  // The key of the place a step changed; none for a change of a group whole
+  // and of the whole draft.
+  function stepKey(step: StepView): string | undefined {
+    return step.place === null ? undefined : placeKey(step.place.number, step.place.within);
+  }
+
+  // The step under the pointer or the focus in the bar of the history: its
+  // values are marked in the PDF, as those of a field are.
+  let stepPointed = $state<number>();
+  // The bar of the history, stopped before a change from outside.
+  let historyBar = $state<{ stop: () => void }>();
+  // The view of the PDF, whose search Ctrl and F opens where it is meant.
+  // None while the PDF is hidden: the view went with it.
+  let pdfView = $state<{ openSearch: () => Promise<void> } | null>();
+
+  // | The step                       | Its hint says                            |
+  // | ------------------------------ | ---------------------------------------- |
+  // | sets, empties, restores a field | the value before and after              |
+  // | behind the marker              | that it is not applied                   |
+  // | left out                       | that it is not applied                   |
+  // | failed                         | that its place does not exist            |
+  function stepHint(step: StepView, made: boolean): HistoryStepShown['hint'] {
     const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
-    return {
-      id: step.id,
-      name: stepName(step),
-      value: step.value === null ? undefined : form.show(step.value),
-      takes: step.with,
+    const shownValue = (value: string | null) =>
+      value === null ? i18n.t('draft.history.valueNone') : shortValue(form.show(value));
+    const lines = [
+      step.term === null || (step.value === null && step.valueBefore === null)
+        ? undefined
+        : i18n.t('draft.history.value', {
+            before: shownValue(step.valueBefore),
+            after: shownValue(step.value),
+          }),
+      made ? undefined : i18n.t('draft.history.rolledBack'),
+      made && step.suppressed ? i18n.t('draft.history.suppressed') : undefined,
+      step.failed ? i18n.t('draft.history.failed') : undefined,
+      i18n.t('draft.history.stepHint'),
+    ].filter((line) => line !== undefined);
+    return { name: stepName(step), icon: stepIcon(step), text: lines.join('\n') };
+  }
+
+  // The texts of the bar of the history, in the language shown.
+  const historyTexts = $derived({
+    title: i18n.t('draft.history.title'),
+    first: i18n.t('draft.history.first'),
+    back: i18n.t('draft.history.back'),
+    play: i18n.t('draft.history.play'),
+    playFromStart: i18n.t('draft.history.playFromStart'),
+    stop: i18n.t('draft.history.stop'),
+    forward: i18n.t('draft.history.forward'),
+    last: i18n.t('draft.history.last'),
+    markerHint: i18n.t('draft.history.markerHint'),
+    stepsMenu: i18n.t('draft.history.stepsMenu'),
+    controlsMenu: i18n.t('draft.history.controlsMenu'),
+    markerAt: (at: number, count: number) => i18n.t(markerAtKey(count), { at, count }),
+  });
+
+  // The changes the lists of undoing and doing again offer, the newest
+  // first: those made, and those taken back one by one.
+  function historyListsOf(history: HistoryView): HistoryLists {
+    const entry = (step: StepView): ListedStep => {
+      const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
+      return {
+        id: step.id,
+        name: stepName(step),
+        value: step.value === null ? undefined : form.show(step.value),
+      };
     };
+    const made = history.steps.slice(0, history.marker);
+    return {
+      undo: made
+        .filter((step) => !step.suppressed)
+        .reverse()
+        .map(entry),
+      redo: made
+        .filter((step) => step.suppressed)
+        .reverse()
+        .map(entry),
+    };
+  }
+
+  /**
+   * Takes one change back alone, with those that rest on it, or applies one
+   * taken back so again, with those it rests on: one action, which its
+   * notice, and Ctrl+Z, take back.
+   * The last action is taken back or done again as the key does it.
+   */
+  export async function chooseInHistory(way: HistoryWay, choice: HistoryChoice): Promise<void> {
+    if (choice === 'last') {
+      await goInHistory(way);
+      return;
+    }
+    const step = draft?.history.steps.find((each) => each.id === choice);
+    if (step === undefined) {
+      return;
+    }
+    // What goes or comes along the core finds, in turn with the changes
+    // before, on the draft as they left it.
+    const took = await change(WHOLE_DRAFT, (draftId) =>
+      historyTakeAlone(draftId, choice, way === 'undo'),
+    );
+    if (!took) {
+      return;
+    }
+    const text = i18n.t(way === 'undo' ? 'draft.undone' : 'draft.redone', { step: stepName(step) });
+    if (covered) {
+      announce(text);
+      return;
+    }
+    toast.tell({
+      text,
+      action: {
+        label: i18n.t(way === 'undo' ? 'app.redo' : 'app.undo'),
+        icon: APP_ACTIONS[way === 'undo' ? 'redo' : 'undo'].button?.icon,
+        run: () => {
+          void goInHistory(way === 'undo' ? 'redo' : 'undo', false);
+        },
+      },
+    });
+  }
+
+  // What the menu of the steps chosen offers, in the order of the model.
+  //
+  // | Entry                         | Offered                                   |
+  // | ----------------------------- | ----------------------------------------- |
+  // | Edit change                   | one step, of a field                      |
+  // | Suppress, or take it back     | always; for several by their number; back |
+  // |                               | where all of them are suppressed          |
+  // | Roll history marker here      | one step                                  |
+  // | Show in form                  | one step                                  |
+  // | Delete                        | always; for several by their number       |
+  // | Delete the changes after the  | one step at or behind the marker, where   |
+  // | marker                        | more than it would go                     |
+  type StepEntry =
+    'edit' | 'suppress' | 'unsuppress' | 'markerHere' | 'show' | 'delete' | 'deleteAfter';
+  function stepMenu(chosen: readonly number[]): MenuEntry<StepEntry>[] {
+    const history = draft?.history;
+    if (history === undefined) {
+      return [];
+    }
+    const steps = history.steps.filter((step) => chosen.includes(step.id));
+    const count = steps.length;
+    const [one] = count === 1 ? steps : [];
+    const at = one === undefined ? -1 : history.steps.indexOf(one);
+    const after = at >= history.marker ? history.steps.slice(at) : [];
+    const back = steps.every((step) => step.suppressed);
+    const item = (id: StepEntry, label: string, disabled = false): MenuEntry<StepEntry> => ({
+      kind: 'item',
+      id,
+      label,
+      disabled,
+    });
+    const suppress = back ? 'unsuppress' : 'suppress';
+    return [
+      ...(one === undefined
+        ? []
+        : [item('edit', i18n.t('draft.history.edit'), stepKey(one) === undefined)]),
+      item(
+        suppress,
+        one === undefined
+          ? i18n.t(back ? 'draft.history.unsuppressMany' : 'draft.history.suppressMany', { count })
+          : i18n.t(back ? 'draft.history.unsuppress' : 'draft.history.suppress'),
+      ),
+      ...(one === undefined
+        ? []
+        : [
+            item('markerHere', i18n.t('draft.history.markerHere')),
+            item('show', i18n.t('draft.history.showInForm')),
+          ]),
+      { kind: 'separator' },
+      item(
+        'delete',
+        one === undefined
+          ? i18n.t('draft.history.deleteMany', { count })
+          : i18n.t('draft.history.delete'),
+      ),
+      ...(after.length > 1
+        ? [item('deleteAfter', i18n.t('draft.history.deleteAfter', { count: after.length }))]
+        : []),
+    ];
+  }
+
+  function chooseStepEntry(entry: StepEntry, chosen: readonly number[]): void {
+    const history = draft?.history;
+    const [first] = chosen;
+    if (history === undefined || first === undefined) {
+      return;
+    }
+    const at = history.steps.findIndex((step) => step.id === first);
+    switch (entry) {
+      case 'edit':
+        void editStep(first);
+        return;
+      case 'suppress':
+      case 'unsuppress':
+        void change(WHOLE_DRAFT, (draftId) =>
+          historySuppress(draftId, chosen, entry === 'suppress'),
+        );
+        return;
+      case 'markerHere':
+        void seekHistory(at + 1, false);
+        return;
+      case 'show':
+        void showStep(first);
+        return;
+      case 'delete':
+        void deleteSteps(chosen);
+        return;
+      case 'deleteAfter':
+        void deleteSteps(history.steps.slice(at).map((step) => step.id));
+        return;
+    }
+  }
+
+  // | Steps to delete                      | Done                              |
+  // | ------------------------------------ | --------------------------------- |
+  // | none rests on them                   | deleted at once: one action       |
+  // | others rest on them                  | asked first, naming those; on Yes |
+  // |                                      | all go as one action              |
+  async function deleteSteps(ids: readonly number[]): Promise<void> {
+    const sentFor = draft?.id;
+    if (sentFor === undefined || ids.length === 0) {
+      return;
+    }
+    // In turn with the changes before, on the draft as they left it.
+    const along = await sendInTurn(() => historyDependents(sentFor, ids));
+    if (along.length === 0) {
+      await change(WHOLE_DRAFT, (draftId) => historyDelete(draftId, ids));
+      return;
+    }
+    const named = (draft?.history.steps ?? []).filter((step) => along.includes(step.id));
+    asked = {
+      draft: sentFor,
+      title: i18n.t('draft.history.deleteTitle'),
+      notes: [
+        { text: i18n.t('draft.history.deleteAlso'), warns: true },
+        ...named.map((step) => ({ text: stepName(step), warns: false })),
+      ],
+      facts: [],
+      key: WHOLE_DRAFT,
+      send: () => historyDelete(sentFor, [...ids, ...along]),
+    };
+  }
+
+  // What the menu of the transport offers, as the model has it there.
+  type ControlEntry = 'playButton' | 'clear';
+  function controlMenu(): MenuEntry<ControlEntry>[] {
+    return [
+      {
+        kind: 'item',
+        id: 'playButton',
+        label: i18n.t(
+          settings.shown.historyPlayShown ? 'draft.history.hidePlay' : 'draft.history.showPlay',
+        ),
+        disabled: false,
+      },
+      { kind: 'separator' },
+      {
+        kind: 'item',
+        id: 'clear',
+        label: i18n.t('draft.history.clear'),
+        disabled: (draft?.history.steps.length ?? 0) === 0,
+      },
+    ];
+  }
+
+  function chooseControl(entry: ControlEntry): void {
+    if (entry === 'playButton') {
+      keepArrangement({ historyPlayShown: !settings.shown.historyPlayShown });
+    } else {
+      void change(WHOLE_DRAFT, (draftId) => historyClear(draftId));
+    }
+  }
+
+  // The step being edited, while the focus is in its field: the marker
+  // stands behind it meanwhile, as the model does it.
+  let revising = $state<{ readonly id: number; readonly key: string; reached: boolean }>();
+
+  // | A step edited                        | Then                              |
+  // | ------------------------------------ | --------------------------------- |
+  // | of a field                           | the marker behind it, its field   |
+  // |                                      | with the focus; what is typed     |
+  // |                                      | there takes the place of its value |
+  // | the focus leaves the field           | the marker back where it stood    |
+  // | it stands behind the marker then     | told so, with a button that moves |
+  // |                                      | the marker past it                |
+  // | of no field                          | nothing                           |
+  async function editStep(id: number): Promise<void> {
+    const step = draft?.history.steps.find((each) => each.id === id);
+    const key = step === undefined ? undefined : stepKey(step);
+    if (key === undefined) {
+      return;
+    }
+    await endRevising();
+    await change(WHOLE_DRAFT, (draftId) => historyRevise(draftId, id));
+    revising = { id, key, reached: false };
+    if (!(await showField(key))) {
+      await endRevising();
+    }
+  }
+
+  async function endRevising(): Promise<void> {
+    const ended = revising;
+    if (ended === undefined) {
+      return;
+    }
+    revising = undefined;
+    await change(WHOLE_DRAFT, (draftId) => historyRevise(draftId, null), { fromHistory: true });
+    const history = draft?.history;
+    const at = history?.steps.findIndex((step) => step.id === ended.id) ?? -1;
+    const step = history?.steps[at];
+    if (history === undefined || step === undefined || at < history.marker) {
+      return;
+    }
+    toast.tell({
+      text: i18n.t('draft.history.editedRolledBack', { name: stepName(step) }),
+      action: {
+        label: i18n.t('draft.history.markerPast'),
+        run: () => {
+          void seekHistory(at + 1, false);
+        },
+      },
+    });
+  }
+
+  // The field of the step being edited lost the focus, once it had it: the
+  // editing ends.
+  $effect(() => {
+    const key = fieldFocused;
+    untrack(() => {
+      if (revising === undefined) {
+        return;
+      }
+      if (key === revising.key) {
+        revising.reached = true;
+      } else if (revising.reached) {
+        void endRevising();
+      }
+    });
+  });
+
+  // The steps as the bar shows them; one is lit while the field it changed
+  // is under the pointer or has the focus.
+  const historySteps = $derived.by((): HistoryStepShown[] => {
+    const history = draft?.history;
+    if (history === undefined) {
+      return [];
+    }
+    return history.steps.map((step, at) => {
+      const key = stepKey(step);
+      return {
+        id: step.id,
+        icon: stepIcon(step),
+        hint: stepHint(step, at < history.marker),
+        struck: step.suppressed,
+        failed: step.failed,
+        lit: key !== undefined && (key === pointedKey || key === focusedKey),
+      };
+    });
+  });
+
+  // The key the PDF marks the values of: the field under the pointer, else
+  // the step under the pointer or the focus in the bar of the history.
+  // | Under the pointer or the focus           | Marked as pointed at              |
+  // | ----------------------------------------- | --------------------------------- |
+  // | a field                                   | its values read                   |
+  // | else the row itself, folded or open       | every value read within it        |
+  // | else a step in the bar of the history     | the values read of its field      |
+  const pointedMarks = $derived.by((): PageLocation[] => {
+    if (pointedKey !== undefined) {
+      return marksAt(pointedKey);
+    }
+    if (pointedRow !== undefined) {
+      return rowMarks(pointedRow);
+    }
+    const step = draft?.history.steps.find((each) => each.id === stepPointed);
+    return step === undefined ? [] : marksAt(stepKey(step));
+  });
+
+  // The values of the field being edited are framed; those of a folded row
+  // with the focus as well.
+  const focusedMarks = $derived(
+    focusedKey === undefined ? rowMarks(focusedRow, true) : marksAt(focusedKey),
+  );
+
+  // Sets the marker of the history. What is typed at the places of the steps
+  // it passes is dropped: their values are others now.
+  async function seekHistory(slot: number, moving: boolean): Promise<void> {
+    const from = draft?.history.marker ?? 0;
+    const passed = draft?.history.steps.slice(Math.min(from, slot), Math.max(from, slot)) ?? [];
+    await change(WHOLE_DRAFT, (draftId) => historySeek(draftId, slot, moving), {
+      fromHistory: true,
+    });
+    forgetTyping(passed.map(stepKey).filter((key) => key !== undefined));
+  }
+
+  // Shows the field a step changed, opened and in view, and leaves the focus
+  // in the bar; a change of a group whole shows its section.
+  async function showStep(id: number): Promise<void> {
+    const step = draft?.history.steps.find((each) => each.id === id);
+    if (step === undefined) {
+      return;
+    }
+    const key = stepKey(step);
+    const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
+    if (key !== undefined && path !== undefined) {
+      fieldChosen = key;
+      openAlong(path);
+      await tick();
+      if (showMarkedField(formPane, key)) {
+        return;
+      }
+    }
+    const section = sectionAlong(step.path);
+    if (section !== undefined) {
+      await showSection(section);
+    }
   }
 
   // A change of the draft by name, in the language shown.
@@ -1770,7 +2244,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             lawNotice: lawNotice(draft),
             lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
-            history: { undo: draft.undo.map(stepEntry), redo: draft.redo.map(stepEntry) },
+            history: { undo: draft.history.canBack, redo: draft.history.canOn },
+            historyLists: historyListsOf(draft.history),
           };
   });
 
@@ -2129,13 +2604,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Changes are sent in turn, so their answers arrive in order; the draft of
   // a lower revision is still not shown over a higher one, as a second guard.
   // `key` names the place the change is made at, or the whole draft.
+  // A change from outside the bar of the history stops its playing first, so
+  // that no step it plays comes after the change; the bar's own do not.
   // Returns whether the core took the change for the draft still shown.
   async function change(
     key: string,
     send: (draft: number) => Promise<EditOutcome>,
+    { fromHistory = false }: { fromHistory?: boolean } = {},
   ): Promise<boolean> {
     if (shown === undefined) {
       return false;
+    }
+    if (!fromHistory) {
+      historyBar?.stop();
     }
     const sentFor = shown.draft.id;
     let update: (current: Shown) => Shown;
@@ -2160,28 +2641,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return schemesChosen.get(keyOf(slot)) ?? schemeOf(slot);
   }
 
-  /** The schemes a place offers, the common ones first and named, then the others by their code. */
-  function schemeOptions(slot: DraftSlot): { value: string; label: string }[] {
+  /**
+   * The schemes a place offers, each named: those its profile has it name
+   * above all, then those of the country of the party or place, then the
+   * common ones, then the others by name.
+   */
+  function schemeOptions(slot: DraftSlot): { value: string; label: string; short: string }[] {
     const scheme = slot.term === null ? undefined : schemeOfTerm(slot.term.identifier);
     if (scheme === undefined) {
       return [];
     }
-    const common = COMMON_SCHEMES[scheme.list];
-    const named = common.map((code) => ({
-      value: code,
-      short: code,
-      label: i18n.t('draft.scheme.named', {
-        code,
-        name: i18n.t(`draft.scheme.${scheme.list}.${code}` as MessageKey),
-      }),
-    }));
-    const others = SCHEME_CODES[scheme.list]
-      .filter((code) => !common.includes(code))
-      .map((code) => ({ value: code, label: code }));
+    const nameOf = (code: string) => i18n.codeName(scheme.list, code) ?? code;
+    const country =
+      scheme.country === null || draft === undefined
+        ? undefined
+        : countryOfTerm(draft, scheme.country);
+    const first =
+      draft === undefined
+        ? []
+        : (PROFILE_SCHEMES[draft.profile][slot.term?.identifier ?? ''] ?? []);
+    const codes = [
+      ...first,
+      ...codesInCountryOrder(
+        scheme.list,
+        SCHEME_CODES[scheme.list],
+        COMMON_SCHEMES[scheme.list],
+        country,
+        country === undefined || !Object.hasOwn(USUAL_COUNTRY_SCHEMES, country)
+          ? []
+          : (USUAL_COUNTRY_SCHEMES[country]?.[scheme.list] ?? []),
+        (a, b) => i18n.compareNames(nameOf(a), nameOf(b)),
+      ).filter((code) => !first.includes(code)),
+    ];
     return [
       { value: '', label: i18n.t('draft.scheme.none'), short: i18n.t('draft.scheme.noneShort') },
-      ...named,
-      ...others,
+      ...codes.map((code) => ({
+        value: code,
+        short: code,
+        label: i18n.t('draft.scheme.named', { code, name: nameOf(code) }),
+      })),
     ];
   }
 
@@ -2332,13 +2830,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }));
     }
     const list = namedCodeListOf(identifier);
-    return list === undefined || draft === undefined
-      ? []
-      : codesInOrder(list, draft.profile).map(({ code, recommended }) => ({
-          code,
-          name: i18n.codeName(list, code) ?? code,
-          note: recommended ? i18n.t('draft.code.recommended') : undefined,
-        }));
+    if (list === undefined || draft === undefined) {
+      return [];
+    }
+    // The codes of the country whose tax law the draft falls under come
+    // first, where codes of the list belong to countries.
+    const country = Object.hasOwn(CODE_COUNTRIES, list) ? taxLawCountry(draft.taxLaw) : undefined;
+    const ofCountry =
+      country === undefined
+        ? []
+        : (ALL_CODES[list] ?? []).filter((code) => belongsTo(list, code, country));
+    return [
+      ...ofCountry.map((code) => ({ code, recommended: false })),
+      ...codesInOrder(list, draft.profile).filter(({ code }) => !ofCountry.includes(code)),
+    ].map(({ code, recommended }) => ({
+      code,
+      name: i18n.codeName(list, code) ?? code,
+      note: recommended ? i18n.t('draft.code.recommended') : undefined,
+    }));
   }
 
   // The codes a coded place suggests while the user types: those its help
@@ -2356,7 +2865,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return undefined;
     }
     const { identifier } = slot.term;
-    const key = `${identifier} ${draft.profile} ${i18n.locale}`;
+    const key = `${identifier} ${draft.profile} ${i18n.locale} ${taxLawCountry(draft.taxLaw) ?? ''}`;
     if (!suggestionsMade.has(key)) {
       suggestionsMade.set(key, makeSuggestions(identifier));
     }
@@ -2364,8 +2873,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function makeSuggestions(identifier: string): ComponentProps<typeof TextField>['suggestions'] {
-    const entries = suggestionsOf(identifier, codesOf(identifier), (list, code) =>
-      isSystemNamedList(list) ? i18n.systemCodeName(list, code) : undefined,
+    const entries = suggestionsOf(
+      identifier,
+      codesOf(identifier),
+      (list, code) =>
+        isSystemNamedList(list)
+          ? i18n.systemCodeName(list, code)
+          : isNamedCodeList(list)
+            ? i18n.codeName(list, code)
+            : undefined,
+      i18n.compareNames,
     );
     return entries.length === 0
       ? undefined
@@ -2766,6 +3283,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
         worksIn = section.path;
       }
     }}
+    onpoint={(on: boolean) => {
+      const key = sectionKey(section);
+      if (on) {
+        pointedRow = key;
+      } else if (pointedRow === key) {
+        pointedRow = undefined;
+      }
+    }}
+    onfocusrow={(on: boolean) => {
+      const key = sectionKey(section);
+      if (on) {
+        focusedRow = key;
+      } else if (focusedRow === key) {
+        focusedRow = undefined;
+      }
+    }}
   >
     <!-- The places and the rows within keep the order the core gave the
          places: a row stands where its first place came. -->
@@ -2888,13 +3421,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {:else}
           {#key draftId}
             <PdfView
+              bind:this={pdfView}
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
               text={(page: number) => pageText(draftId, page)}
               {say}
-              pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
-              focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
-              {focusedKey}
+              pointed={settings.shown.markFillShown ? pointedMarks : []}
+              focused={settings.shown.markFrameShown ? focusedMarks : []}
+              focusedKey={focusedKey ?? (focusedMarks.length > 0 ? focusedRowKey : undefined)}
               onpage={(page: number) => {
                 visiblePage = page;
               }}
@@ -3041,6 +3575,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <FieldArea
               onpointleft={() => {
                 pointedKey = undefined;
+                pointedRow = undefined;
               }}
               onfocusleft={leaveFields}
             >
@@ -3088,6 +3623,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
           keepArrangement({ paneFolded: SETTING_OF_FOLD[kept] });
         }}
       />
+      {#if settings.shown.historyBarShown}
+        <HistoryBar
+          bind:this={historyBar}
+          steps={historySteps}
+          marker={draft.history.marker}
+          texts={historyTexts}
+          onseek={seekHistory}
+          onshow={(id: number) => void showStep(id)}
+          onpoint={(id: number | undefined) => {
+            stepPointed = id;
+          }}
+          playShown={settings.shown.historyPlayShown}
+          menu={stepMenu}
+          onchoose={(entry: string, chosen: readonly number[]) => {
+            chooseStepEntry(entry as StepEntry, chosen);
+          }}
+          ondelete={(chosen: readonly number[]) => void deleteSteps(chosen)}
+          onedit={(id: number) => void editStep(id)}
+          onreorder={(id: number, slot: number, before: boolean) => {
+            void change(WHOLE_DRAFT, (draftId) => historyReorder(draftId, id, slot, before));
+          }}
+          controls={controlMenu}
+          oncontrol={(entry: string) => {
+            chooseControl(entry as ControlEntry);
+          }}
+        />
+      {/if}
     </div>
   {/if}
 </section>
@@ -3116,10 +3678,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: var(--draft-alone-min-height);
   }
 
+  /* The bar of the history below takes its room on top of those heights, so
+     that the form keeps what it needs. */
+  .draft--open:has(:global(.history-bar)) {
+    min-height: calc(var(--draft-min-height) + var(--draft-history-room));
+  }
+
+  .draft--open:has(> .draft__frame:first-child):has(:global(.history-bar)) {
+    min-height: calc(var(--draft-alone-min-height) + var(--draft-history-room));
+  }
+
+  /* The panes, and below them the bar of the history across the whole width,
+     as far from them as they are from each other. */
   .draft__frame {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    row-gap: var(--draft-history-gap);
     flex: 1;
     width: 100%;
     min-height: 0;

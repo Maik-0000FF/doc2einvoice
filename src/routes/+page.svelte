@@ -71,7 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition, Additions } from '#lib/draft/additions.ts';
-  import type { HistoryWay } from '#lib/draft/steps.ts';
+  import type { HistoryChoice, HistoryWay } from '#lib/draft/steps.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
@@ -129,8 +129,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
     togglePdf: () => void;
-    undo: (step?: number) => Promise<void>;
-    redo: (step?: number) => Promise<void>;
+    undo: () => Promise<void>;
+    redo: () => Promise<void>;
+    chooseInHistory: (way: HistoryWay, choice: HistoryChoice) => Promise<void>;
     chooseStandard: (profile: ProfileKind) => void;
     chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -480,10 +481,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** The button that undoes or does again: usable while there is a change to. */
   function historyState(way: HistoryWay): AppActionState {
-    const steps = activeDraft?.status?.history[way] ?? [];
+    const can = activeDraft?.status?.history[way] ?? false;
     const seen = draftShowing && !startShown;
     return {
-      available: seen && steps.length > 0,
+      available: seen && can,
       running: false,
       reason: seen ? NOTHING_LEFT[way] : NO_DRAFT,
     };
@@ -531,6 +532,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
+    historyBar: viewSwitchState('historyBar'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
     origins: viewSwitchState('origins'),
@@ -955,6 +957,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'standardXRechnung':
         shownDraft()?.chooseStandard('xrechnung');
         return;
+      case 'historyBar':
       case 'markFill':
       case 'markFrame':
       case 'origins':
@@ -1005,9 +1008,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrecent={openRecent}
       menus={ribbonMenus}
       onmenu={chooseInRibbon}
-      history={barStatus?.history}
-      onhistory={(way: HistoryWay, step: number) => {
-        void shownDraft()?.[way](step);
+      history={activeDraft?.status?.historyLists}
+      onhistory={(way: HistoryWay, choice: HistoryChoice) => {
+        void shownDraft()?.chooseInHistory(way, choice);
       }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,

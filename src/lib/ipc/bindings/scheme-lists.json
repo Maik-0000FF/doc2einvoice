@@ -1,41 +1,51 @@
 {
   "BT-157": {
+    "country": null,
     "list": "identifier",
     "required": true
   },
   "BT-29": {
+    "country": "BT-40",
     "list": "identifier",
     "required": false
   },
   "BT-30": {
+    "country": "BT-40",
     "list": "identifier",
     "required": false
   },
   "BT-34": {
+    "country": "BT-40",
     "list": "electronicAddress",
     "required": true
   },
   "BT-46": {
+    "country": "BT-55",
     "list": "identifier",
     "required": false
   },
   "BT-47": {
+    "country": "BT-55",
     "list": "identifier",
     "required": false
   },
   "BT-49": {
+    "country": "BT-55",
     "list": "electronicAddress",
     "required": true
   },
   "BT-60": {
+    "country": null,
     "list": "identifier",
     "required": false
   },
   "BT-61": {
+    "country": null,
     "list": "identifier",
     "required": false
   },
   "BT-71": {
+    "country": "BT-80",
     "list": "identifier",
     "required": false
   }

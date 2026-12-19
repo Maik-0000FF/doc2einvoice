@@ -25,6 +25,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PdfView from './PdfView.svelte';
 
+import type { PageText } from '#lib/ipc/bindings/PageText.ts';
+
 import type { PageMark } from './pdf-view.ts';
 import { selectIn } from './select-testing.ts';
 
@@ -83,7 +85,7 @@ let marks: Marks;
 // The pages the view reported as shown.
 let reported: number[] = [];
 
-async function show(): Promise<void> {
+async function show(text?: (page: number) => Promise<PageText | null>): Promise<void> {
   reported = [];
   target = document.createElement('div');
   document.body.append(target);
@@ -94,6 +96,7 @@ async function show(): Promise<void> {
       pages: Array.from({ length: PAGES }, () => PAGE),
       source: (page: number, pixels: number) => `page/${String(page)}/${String(pixels)}`,
       say: (key: string) => key,
+      text,
       get pointed() {
         return marks.pointed;
       },
@@ -310,6 +313,123 @@ describe('PdfView', () => {
   });
 });
 
+// | The pointer on the pages                  | The pages                      |
+// | ----------------------------------------- | ------------------------------ |
+// | the main button dragged, selecting        | stay: text is selected         |
+// | the main button dragged, the hand on      | follow the pointer             |
+// | the middle button dragged, any tool       | follow the pointer             |
+// | the main button, the space bar held       | follow the pointer             |
+describe('PdfView and the hand', () => {
+  const drag = (pages: HTMLElement, button: number, by: number): PointerEvent => {
+    const down = new PointerEvent('pointerdown', {
+      button,
+      clientX: 100,
+      clientY: 100,
+      pointerId: 1,
+      cancelable: true,
+      bubbles: true,
+    });
+    pages.setPointerCapture = () => undefined;
+    pages.dispatchEvent(down);
+    const at = { clientX: 100 - by, clientY: 100 - by, pointerId: 1, bubbles: true };
+    pages.dispatchEvent(new PointerEvent('pointermove', at));
+    pages.dispatchEvent(new PointerEvent('pointerup', at));
+    flushSync();
+    return down;
+  };
+  const handButton = (): HTMLButtonElement =>
+    element('button[aria-label="draft.pdf.hand"]', HTMLButtonElement);
+
+  it('selects text by default, and moves the pages with the hand switched on', () => {
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    expect(drag(pages, 0, 30).defaultPrevented).toBe(false);
+    expect(pages.scrollTop).toBe(0);
+    handButton().click();
+    flushSync();
+    expect(handButton().getAttribute('aria-pressed')).toBe('true');
+    expect(pages.hasAttribute('data-hand')).toBe(true);
+    expect(drag(pages, 0, 30).defaultPrevented).toBe(true);
+    expect(pages.scrollTop).toBe(30);
+    handButton().click();
+    flushSync();
+    expect(pages.hasAttribute('data-hand')).toBe(false);
+  });
+
+  it('moves the pages with the middle button whatever the tool', () => {
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    expect(drag(pages, 1, 20).defaultPrevented).toBe(true);
+    expect(pages.scrollTop).toBe(20);
+  });
+
+  it('chooses the tools by H and V, and gives the hand while the space bar is held', () => {
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    press(pages, 'h');
+    expect(handButton().getAttribute('aria-pressed')).toBe('true');
+    press(pages, 'v');
+    expect(handButton().getAttribute('aria-pressed')).toBe('false');
+    press(pages, ' ');
+    expect(pages.hasAttribute('data-hand')).toBe(true);
+    pages.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+    flushSync();
+    expect(pages.hasAttribute('data-hand')).toBe(false);
+  });
+});
+
+// | The search                                 | The row of the search              |
+// | ------------------------------------------ | ---------------------------------- |
+// | its button, or Ctrl+F in the pages         | opens, the focus in its field      |
+// | a text no page holds                       | says it found nothing              |
+// | Escape in its empty field                  | closes, the focus back on the pages |
+describe('PdfView searched', () => {
+  it('opens, says what it found, and closes by Escape', async () => {
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    press(pages, 'f', true);
+    await tick();
+    flushSync();
+    const field = element('.pdf-view__find input', HTMLInputElement);
+    expect(document.activeElement).toBe(field);
+    field.value = 'Total';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(target.querySelector('.pdf-view__find')?.textContent).toContain('draft.pdf.foundNone');
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    press(field, 'Escape');
+    expect(target.querySelector('.pdf-view__find')).toBeNull();
+    expect(document.activeElement).toBe(pages);
+  });
+
+  it('brings the first hit into sight when the words of its page come after the text typed', async () => {
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    target.remove();
+    let give: (text: PageText) => void = () => undefined;
+    const late = new Promise<PageText>((resolve) => {
+      give = resolve;
+    });
+    await show((page) => (page === 2 ? late : Promise.resolve({ lines: [] })));
+    press(element('.pdf-view__scroller', HTMLElement), 'f', true);
+    await tick();
+    const field = element('.pdf-view__find input', HTMLInputElement);
+    field.value = 'Total';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    scrolledTo = [];
+    give({
+      lines: [
+        { words: [{ text: 'Total', left: 10, top: 10, width: 30, height: 10 }], endsBlock: true },
+      ],
+    });
+    await late;
+    await tick();
+    flushSync();
+    expect(scrolledTo.length).toBeGreaterThan(0);
+    expect(scrolledTo.at(-1)).toBeGreaterThan(start(1));
+  });
+});
+
 describe('PdfView marking the places of a row', () => {
   /** A place on a page, in points: at this scale a point is a CSS pixel. */
   const place = (page: number): PageMark => ({ page, left: 10, top: 20, right: 50, bottom: 30 });
@@ -324,12 +444,11 @@ describe('PdfView marking the places of a row', () => {
     marks.pointed = [place(0)];
     await settle();
     const mark = element('.pdf-view__mark--pointed', HTMLElement);
-    expect([mark.style.left, mark.style.top, mark.style.width, mark.style.height]).toEqual([
-      '8px',
-      '18px',
-      '44px',
-      '16.5px',
-    ]);
+    // The place of the value; the style lets the mark reach a little beyond it.
+    const placed = ['--mark-left', '--mark-top', '--mark-width', '--mark-height'].map((name) =>
+      mark.style.getPropertyValue(name),
+    );
+    expect(placed).toEqual(['8px', '18px', '44px', '16.5px']);
     expect(scrolledTo).toEqual([]);
   });
 

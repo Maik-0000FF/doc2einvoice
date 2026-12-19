@@ -89,9 +89,9 @@ import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
+import type { HistoryChoice, HistoryWay } from '#lib/draft/steps.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
-import { fieldForm } from '#lib/draft/fields.ts';
 import { placeKey } from '#lib/draft/slots.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
@@ -161,8 +161,8 @@ const discarded: string[] = [];
 
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
-// The changes the core was asked to undo or do again, by their identifiers.
-const movedSteps: [string, readonly number[]][] = [];
+// How often the core was asked to take an action back, or to do one again.
+const movedSteps: string[] = [];
 
 // What the core answers to a place added; at once with `changed` unless a
 // test holds the answer back.
@@ -198,12 +198,38 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     addedTerms.push(...places.map((place) => place.number));
     return addAnswer();
   },
-  undoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
-    movedSteps.push(['undo', steps]);
+  historyBack: (): Promise<EditOutcome> => {
+    movedSteps.push('undo');
     return Promise.resolve(changed);
   },
-  redoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
-    movedSteps.push(['redo', steps]);
+  historyOn: (): Promise<EditOutcome> => {
+    movedSteps.push('redo');
+    return Promise.resolve(changed);
+  },
+  historySuppress: (
+    _draft: number,
+    steps: readonly number[],
+    suppressed: boolean,
+  ): Promise<EditOutcome> => {
+    movedSteps.push(`${suppressed ? 'suppress' : 'unsuppress'} ${steps.join(',')}`);
+    return Promise.resolve(changed);
+  },
+  historyTakeAlone: (_draft: number, step: number, back: boolean): Promise<EditOutcome> => {
+    movedSteps.push(`${back ? 'take back' : 'make again'} ${String(step)}`);
+    return Promise.resolve(changed);
+  },
+  historyDelete: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
+    movedSteps.push(`delete ${steps.join(',')}`);
+    return Promise.resolve(changed);
+  },
+  historyDependents: (_draft: number, steps: readonly number[]): Promise<number[]> =>
+    Promise.resolve(steps.includes(1) ? [2] : []),
+  historyRevise: (_draft: number, step: number | null): Promise<EditOutcome> => {
+    movedSteps.push(`revise ${String(step)}`);
+    return Promise.resolve(changed);
+  },
+  historySeek: (_draft: number, slot: number, moving: boolean): Promise<EditOutcome> => {
+    movedSteps.push(`seek ${String(slot)}${moving ? ' moving' : ''}`);
     return Promise.resolve(changed);
   },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
@@ -279,8 +305,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
     unsaved: false,
-    undo: [],
-    redo: [],
+    history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -307,6 +332,7 @@ let component:
       add: (places: Addition) => Promise<void>;
       close: () => void;
       undo: () => Promise<void>;
+      chooseInHistory: (way: HistoryWay, choice: HistoryChoice) => Promise<void>;
     }
   | undefined;
 // What the draft is mounted with once a file is read: the window mounts a
@@ -731,6 +757,22 @@ describe('InvoiceDraft and its filters', () => {
     }
   });
 
+  it('opens the search of the PDF with Ctrl+F where the focus is in it, not that of the form', async () => {
+    answers.push(drafted(42, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
+    pages?.focus();
+    pages?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await tick();
+    flushSync();
+    expect(target.querySelector('.pdf-view__find')).not.toBeNull();
+    expect(target.querySelector('.draft__search')).toBeNull();
+  });
+
   it('shows only the fields with a problem, and says how many of all', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
     prepare({ target });
@@ -837,6 +879,72 @@ describe('InvoiceDraft and the marks on the PDF', () => {
       expect(pointedMarks()).toBe(marks);
     },
   );
+});
+
+// | A row of the form                        | Marked on the pages                 |
+// | ---------------------------------------- | ----------------------------------- |
+// | pointed at, folded                       | every value read within it          |
+// | pointed at, open, on its title           | the same                            |
+// | folded, with the focus                   | every value read within it, framed  |
+// | open, with the focus                     | nothing framed: its fields mark     |
+// | a value typed within it                  | not marked: it is not on the page   |
+describe('InvoiceDraft and the marks of a row', () => {
+  const seller = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const within = (number: number, read: boolean): DraftSlot => ({
+    ...READ_NUMBER,
+    number,
+    term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+    path: [seller],
+    entries: READ_NUMBER.entries.map((entry) => ({
+      ...entry,
+      number,
+      origin: read ? entry.origin : 'user',
+      location: read && entry.location !== null ? { ...entry.location, top: number } : null,
+    })),
+  });
+  const marked = (kind: 'pointed' | 'focused'): number =>
+    target.querySelectorAll(`.pdf-view__mark--${kind}`).length;
+
+  async function draw(): Promise<HTMLElement> {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(118, 1, [within(27, true), within(28, true), within(29, false)]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    // Rows keep being open or not beyond one draft: each test starts folded.
+    const row = rowNamed('Seller');
+    setSectionOpen(row.getAttribute('data-row') ?? '', false);
+    flushSync();
+    return row;
+  }
+
+  it('marks every value read within a row pointed at, and lets go with the pointer', async () => {
+    const row = await draw();
+    const head = row.closest('.control-row-head');
+    head?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    expect(marked('pointed')).toBe(2);
+    row.click();
+    flushSync();
+    expect(marked('pointed')).toBe(2);
+    head?.dispatchEvent(new PointerEvent('pointerleave'));
+    flushSync();
+    expect(marked('pointed')).toBe(0);
+  });
+
+  it('frames every value read within a folded row with the focus, not within an open one', async () => {
+    const row = await draw();
+    // The view of the PDF brings the first of them into sight, as for a field.
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollTo');
+    row.focus();
+    flushSync();
+    await tick();
+    expect(marked('focused')).toBe(2);
+    expect(scrolled).toHaveBeenCalled();
+    row.click();
+    flushSync();
+    expect(marked('focused')).toBe(0);
+  });
 });
 
 describe('InvoiceDraft and its status', () => {
@@ -1823,9 +1931,9 @@ describe('InvoiceDraft and the scheme of a value', () => {
     return optionsOf(control);
   }
 
-  async function drawWith(slot: DraftSlot): Promise<void> {
+  async function drawWith(slot: DraftSlot, ...others: DraftSlot[]): Promise<void> {
     settings.start(DEFAULT_SETTINGS);
-    answers.push(drafted(99, 1, [slot]));
+    answers.push(drafted(99, 1, [slot, ...others]));
     prepare({ target });
     flushSync();
     await readNext();
@@ -1835,14 +1943,47 @@ describe('InvoiceDraft and the scheme of a value', () => {
     await drawWith(ADDRESS);
     const shown = schemeOptions();
     const options = shown.map((option) => option.dataset['value']);
-    expect(options.slice(0, 3)).toEqual(['', 'EM', '0204']);
+    expect(options.slice(0, 4)).toEqual(['', 'EM', '0088', '0060']);
     expect(options).toContain('9930');
     expect(shown[1]?.textContent.trim()).toBe(
       i18n.t('draft.scheme.named', {
         code: 'EM',
-        name: i18n.t('draft.scheme.electronicAddress.EM'),
+        name: i18n.codeName('electronicAddress', 'EM') ?? '',
       }),
     );
+  });
+
+  it("offers the Leitweg-ID first for the buyer's address under XRechnung", async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const outcome = drafted(99, 1, [ADDRESS]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('a draft was expected');
+    }
+    answers.push({ ...outcome, draft: { ...outcome.draft, profile: 'xrechnung' } });
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const options = schemeOptions().map((option) => option.dataset['value']);
+    expect(options.slice(0, 3)).toEqual(['', '0204', 'EM']);
+    expect(options.filter((code) => code === '0204')).toHaveLength(1);
+  });
+
+  it("offers the usual schemes of the buyer's country first, then the common ones", async () => {
+    const country: DraftSlot = {
+      ...READ_NUMBER,
+      number: 55,
+      term: { identifier: 'BT-55', dataType: 'code' },
+      path: [BUYER],
+      entries: READ_NUMBER.entries.map((entry) => ({
+        ...entry,
+        number: 55,
+        term: { identifier: 'BT-55', dataType: 'code' },
+        text: 'DE',
+      })),
+    };
+    await drawWith(ADDRESS, country);
+    const options = schemeOptions().map((option) => option.dataset['value']);
+    expect(options.slice(0, 7)).toEqual(['', '0204', '9930', '0246', 'EM', '0088', '0060']);
   });
 
   it('frames the choice of a scheme still lacking, until one is chosen', async () => {
@@ -3110,7 +3251,7 @@ describe('InvoiceDraft and undoing', () => {
         draft: {
           ...now.draft,
           revision: undone === null ? 0 : 1,
-          redo: undone === null ? [] : [undone],
+          history: { ...now.draft.history, canOn: undone !== null },
         },
         ...(undone === null ? {} : { moved: movedOf(undone) }),
       };
@@ -3122,8 +3263,10 @@ describe('InvoiceDraft and undoing', () => {
     document.activeElement?.closest<HTMLElement>('[data-field]')?.dataset['field'];
   const step = (part: Partial<StepView>): StepView => ({
     id: 1,
-    with: [],
     value: null,
+    valueBefore: null,
+    suppressed: false,
+    failed: false,
     kind: 'set',
     place: null,
     path: [],
@@ -3152,7 +3295,8 @@ describe('InvoiceDraft and undoing', () => {
     settings.start(DEFAULT_SETTINGS);
     const before = drafted(111, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
-      answers.push({ kind: 'drafted', draft: { ...before.draft, undo: [undone] } });
+      const history = { steps: [undone], marker: 1, canBack: true, canOn: false };
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
     }
     prepare({ target });
     flushSync();
@@ -3161,7 +3305,7 @@ describe('InvoiceDraft and undoing', () => {
     if (now.kind === 'drafted') {
       changed = {
         kind: 'changed',
-        draft: { ...now.draft, revision: 1, redo: [undone] },
+        draft: { ...now.draft, revision: 1 },
         moved: movedOf(undone),
       };
     }
@@ -3192,7 +3336,8 @@ describe('InvoiceDraft and undoing', () => {
     await readNext();
     const now = drafted(113, 1, [READ_NUMBER, total]);
     if (now.kind === 'drafted') {
-      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, undo: [other] } };
+      const history = { steps: [other], marker: 1, canBack: true, canOn: false };
+      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, history } };
     }
     await component?.undo();
     flushSync();
@@ -3268,7 +3413,7 @@ describe('InvoiceDraft and undoing', () => {
     expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
   });
 
-  it('names the changes that can be undone and done again, with the values set', async () => {
+  it('tells whether an action can be taken back and one done again', async () => {
     let status: DraftStatus | undefined;
     settings.start(DEFAULT_SETTINGS);
     const named = drafted(112, 1, [READ_NUMBER]);
@@ -3277,16 +3422,7 @@ describe('InvoiceDraft and undoing', () => {
         kind: 'drafted',
         draft: {
           ...named.draft,
-          undo: [
-            step({
-              id: 4,
-              term: { identifier: 'BT-131', dataType: 'amount' },
-              path: [LINE],
-              value: '1234.5',
-            }),
-            step({ id: 2, kind: 'added', path: [LINE], with: [4] }),
-          ],
-          redo: [step({ kind: 'taxLaw' })],
+          history: { steps: [step({ id: 4 })], marker: 1, canBack: true, canOn: false },
         },
       });
     }
@@ -3303,16 +3439,7 @@ describe('InvoiceDraft and undoing', () => {
     });
     flushSync();
     await readNext();
-    expect(status?.history.undo).toEqual([
-      {
-        id: 4,
-        name: 'Invoice line net amount, Invoice line 2 changed',
-        value: fieldForm('amount', i18n.notation).show('1234.5'),
-        takes: [],
-      },
-      { id: 2, name: 'Invoice line 2 added', value: undefined, takes: [4] },
-    ]);
-    expect(status?.history.redo.map((each) => each.name)).toEqual(['Tax law changed']);
+    expect(status?.history).toEqual({ undo: true, redo: false });
   });
 
   it('tells for a moment what was undone, with a button that does it again and ends it', async () => {
@@ -3324,7 +3451,7 @@ describe('InvoiceDraft and undoing', () => {
     if (changed.kind === 'changed') {
       changed = {
         kind: 'changed',
-        draft: { ...changed.draft, revision: 2, undo: [undone], redo: [] },
+        draft: { ...changed.draft, revision: 2 },
         moved: movedOf(undone),
       };
     }
@@ -3339,15 +3466,138 @@ describe('InvoiceDraft and undoing', () => {
     expect(toast.shown).toBeUndefined();
   });
 
-  it('takes back what the notification names at once, with all that went along', async () => {
-    const undone = step({ id: 5, with: [9, 7], kind: 'added', path: [LINE] });
+  it('shows the steps of the draft in the bar of the history, and sets its marker', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(114, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [
+        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1' }),
+        step({ id: 2, kind: 'taxLaw' }),
+      ];
+      const history = { steps, marker: 1, canBack: true, canOn: true };
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const chips = [...target.querySelectorAll<HTMLElement>('[data-control="step"]')];
+    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+      `${i18n.termName('BT-112')} changed`,
+      'Tax law changed',
+    ]);
+    expect(chips.map((chip) => chip.hasAttribute('data-faint'))).toEqual([false, true]);
+    target.querySelector<HTMLButtonElement>('button[aria-label="Go to end"]')?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['seek 2']);
+  });
+
+  it('stops the history playing before a change is taken back, so that no step comes after', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(116, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [step({ id: 1, kind: 'taxLaw' }), step({ id: 2, kind: 'taxLaw' })];
+      const at = (marker: number) => ({ steps, marker, canBack: true, canOn: false });
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history: at(0) } });
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history: at(1) } };
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Play history"]')?.click();
+    await vi.advanceTimersToNextTimerAsync();
+    flushSync();
+    await component?.undo();
+    await vi.runAllTimersAsync();
+    expect(movedSteps).toEqual(['seek 1 moving', 'seek 1', 'undo']);
+  });
+
+  // A draft of two steps, the second resting on the first, both made.
+  async function twoSteps(marker = 2): Promise<void> {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(119, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [
+        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1' }),
+        step({ id: 2, kind: 'taxLaw' }),
+      ];
+      const history = { steps, marker, canBack: true, canOn: false };
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history } };
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+  }
+  const historyChip = (at: number): HTMLElement | undefined =>
+    [...target.querySelectorAll<HTMLElement>('[data-control="step"]')][at];
+
+  it('asks before a step is deleted that another rests on, and deletes both', async () => {
+    await twoSteps();
+    historyChip(0)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    await vi.waitFor(() => {
+      if (document.querySelector('dialog[open]') === null) {
+        throw new Error('no question yet');
+      }
+    });
+    expect(document.querySelector('dialog[open]')?.textContent).toContain('Tax law changed');
+    [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')]
+      .find((each) => each.textContent.trim() === i18n.t('draft.discard.confirm'))
+      ?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['delete 1,2']);
+  });
+
+  it('deletes a step at once where none rests on it', async () => {
+    await twoSteps();
+    historyChip(1)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(movedSteps).toEqual(['delete 2']);
+  });
+
+  it('takes one change back alone from the list, with those that rest on it', async () => {
+    await twoSteps();
+    await component?.chooseInHistory('undo', 1);
+    expect(movedSteps).toEqual(['take back 1']);
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` }),
+    );
+  });
+
+  it('edits a step behind the marker, then says it is not applied, with a way past it', async () => {
+    await twoSteps(0);
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual(['revise 1']);
+    const field = target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]');
+    expect(document.activeElement).toBe(field);
+    field?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual(['revise 1', 'revise null']);
+    expect(toast.shown?.action.label).toBe(i18n.t('draft.history.markerPast'));
+  });
+
+  it('leaves the bar of the history out where the settings hide it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, historyBarShown: false });
+    answers.push(drafted(115, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    expect(target.querySelector('.history-bar')).toBeNull();
+  });
+
+  it('does again what the notification names by its button', async () => {
+    const undone = step({ id: 5, kind: 'added', path: [LINE] });
     await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0)], undone);
     const { run } = toast.shown?.action ?? { run: () => undefined };
     movedSteps.length = 0;
     run();
     await vi.advanceTimersByTimeAsync(0);
     flushSync();
-    expect(movedSteps).toEqual([['redo', [5, 9, 7]]]);
+    expect(movedSteps).toEqual(['redo']);
   });
 
   it('only says what was undone where the draft is covered by then', async () => {
@@ -3370,7 +3620,7 @@ describe('InvoiceDraft and undoing', () => {
     if (now.kind === 'drafted') {
       changed = {
         kind: 'changed',
-        draft: { ...now.draft, revision: 1, redo: [undone] },
+        draft: { ...now.draft, revision: 1 },
         moved: movedOf(undone),
       };
     }

@@ -43,6 +43,7 @@ import {
   keptMessage,
   lawOfChoice,
   lawToMend,
+  taxLawCountry,
   representativeMessage,
   taxLawEntries,
   taxLawMessage,
@@ -246,8 +247,7 @@ describe('the texts of the conversion', () => {
       pages: [],
       pagesDrawable: true,
       unsaved: false,
-      undo: [],
-      redo: [],
+      history: { steps: [], marker: 0, canBack: false, canOn: false },
       savedName: null,
       readOnly: false,
       taxLaw: {
@@ -409,23 +409,31 @@ describe('codesInOrder', () => {
 // The tables of suggestionsOf and isSystemNamedList (summary.ts), row by row.
 describe('suggestionsOf', () => {
   const none = (): undefined => undefined;
+  const byText = (a: string, b: string): number => a.localeCompare(b);
 
   it('offers what the help lists first, then every other code, each once', () => {
     const first = [{ code: 'C62', name: 'Unit' }];
-    const found = suggestionsOf('BT-130', first, none);
+    const found = suggestionsOf('BT-130', first, none, byText);
     expect(found[0]).toEqual({ code: 'C62', name: 'Unit' });
     expect(found.filter((entry) => entry.code === 'C62')).toHaveLength(1);
     expect(found.length).toBeGreaterThan(2000);
   });
 
   it('names the other codes as it is told', () => {
-    const found = suggestionsOf('BT-40', [], (_list, code) => `name ${code}`);
+    const found = suggestionsOf('BT-40', [], (_list, code) => `name ${code}`, byText);
     expect(found.find((entry) => entry.code === 'DE')).toEqual({ code: 'DE', name: 'name DE' });
   });
 
   it('offers nothing for a term that takes no codes', () => {
-    expect(suggestionsOf('BT-1', [], none)).toEqual([]);
-    expect(suggestionsOf('toString', [], none)).toEqual([]);
+    expect(suggestionsOf('BT-1', [], none, byText)).toEqual([]);
+    expect(suggestionsOf('toString', [], none, byText)).toEqual([]);
+  });
+
+  it('orders the other codes by their name, a code without one by the code', () => {
+    const names: Readonly<Record<string, string>> = { DE: 'b', FR: 'a' };
+    const found = suggestionsOf('BT-40', [], (_list, code) => names[code], byText);
+    const at = (code: string) => found.findIndex((entry) => entry.code === code);
+    expect(at('FR')).toBeLessThan(at('DE'));
   });
 });
 
@@ -715,6 +723,18 @@ describe('the tax law of a draft', () => {
     expect(
       keptMessage(law(AUTOMATIC, found('AT'), notHeld, notHeld, null, 'AT'), name),
     ).toBeUndefined();
+  });
+
+  it('names the law of the country found last, checked on while the draft names none', () => {
+    const KEPT: TaxLawView['check'] = { kind: 'kept', country: 'DE' };
+    const kept = law(AUTOMATIC, { kind: 'nothing' }, KEPT);
+    expect(taxLawName(kept, name)).toBe('country DE');
+    expect(taxLawMessage(kept, name, MENU, FOUND)).toEqual({
+      name: 'draft.taxLaw.kept',
+      values: { country: 'country DE', menu: MENU },
+    });
+    expect(lawToMend(kept)).toBe(false);
+    expect(taxLawCountry(kept)).toBe('DE');
   });
 
   it('names the law chosen as the button shows it', () => {

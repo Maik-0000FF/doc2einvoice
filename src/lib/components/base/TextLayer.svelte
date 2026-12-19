@@ -129,6 +129,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     line-height: 1;
     -webkit-user-select: text;
     user-select: text;
+    /* Of the selection and the page below, the darker shows: the print stays
+       as dark, and where two selected words overlap the blue stays the same. */
+    mix-blend-mode: darken;
   }
 
   /* A space between two words: kept, as text standing alone between them
@@ -146,7 +149,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* A selection is seen in the colour of the program, never the one of the
-     system: the text stays unseen, the paper and its print show through. */
+     system: the text stays unseen, the print shows through (the layer is
+     blended with the page). */
   .text-layer ::selection {
     background: var(--color-pdf-selection);
     color: transparent;

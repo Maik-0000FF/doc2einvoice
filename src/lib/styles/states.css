@@ -40,6 +40,10 @@
  * |           | around it shows  | shows it                  |                             |                  |
  * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
  * |           |                  | of base.css               | ink of the text             |                  |
+ * | `step`    | ground `hover`,  | the ring of base.css      | lit (`data-lit`): as hover; | –                |
+ * |           | accent border    |                           | not made (`data-faint`):    |                  |
+ * |           |                  |                           | faint; failed keeps its     |                  |
+ * |           |                  |                           | ground and frame            |                  |
  *
  * Running (`aria-busy="true"`) goes before disabled: fully opaque, the
  * pointer shows it is busy. Hover, focus and on never look the same, so a
@@ -264,6 +268,32 @@
 [data-control='check']:focus-visible,
 :where(:root[data-keyboard]) [data-control='check']:focus {
   outline: var(--checkbox-focus-outline);
+}
+
+/* A step of the history under the pointer, or lit by what it made under the
+   pointer elsewhere: the ground of hover, framed in the accent, as the model
+   draws its chips; one that failed keeps the colours that say so. One not
+   made, behind the marker or left out, is drawn faint, as the model draws
+   it, whatever else it shows. */
+[data-control='step']:is(:hover, [data-lit]):not([data-failed]) {
+  border-color: var(--color-accent);
+  background: var(--color-hover);
+}
+
+/* A step chosen, as the model draws its chips: the ground of the accent,
+   framed in it; one being dragged in the accent of dragging. */
+[data-control='step'][aria-pressed='true']:not([data-failed]) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+[data-control='step'][data-dragged] {
+  border-color: var(--color-drag-accent);
+  background: var(--color-drag-accent-soft);
+}
+
+[data-control='step'][data-faint] {
+  opacity: var(--history-step-faint);
 }
 
 /* A colour chosen: a ring inside the field, around the colour, as the model

@@ -40,7 +40,7 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cdp, page, server, userEvent } from 'vitest/browser';
+import { cdp, commands, page, server, userEvent } from 'vitest/browser';
 
 import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
@@ -153,8 +153,7 @@ function draftOf(
     pages: [],
     pagesDrawable: true,
     unsaved,
-    undo: [],
-    redo: [],
+    history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName,
     readOnly: false,
     taxLaw: {
@@ -1342,11 +1341,35 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
     await measured();
+    // The focus in neither pane and the pointer on neither: the search is the
+    // form's (Ctrl+F with the pointer on the PDF is tested below).
+    await commands.pointerMove('.status-bar', { x: 4, y: 4 });
     await userEvent.keyboard('{Control>}f{/Control}');
     await measured();
     // Opened by the search, not by the user: how the next draft starts stays.
     expect(settings.shown.paneFolded).toBe('form');
     expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+  });
+
+  // | Ctrl+F, the focus             | the pointer         | Searches  |
+  // | ----------------------------- | ------------------- | --------- |
+  // | in a field of the form        | on the PDF          | the form  |
+  // | in neither pane               | on the PDF          | the PDF   |
+  it('search what has the focus with Ctrl+F, and the PDF under the pointer only without it', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    await commands.pointerMove('.pdf-view__scroller', { x: 40, y: 40 });
+    found('.draft__form-column input[data-field-value]').focus();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.draft__search')).not.toBeNull();
+    expect(document.querySelector('.pdf-view__find')).toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.pdf-view__find')).not.toBeNull();
   });
 
   it('show the PDF open again with Ctrl+B where it was folded as it went', async () => {
@@ -1722,14 +1745,15 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
 });
 
 describe('the heads of the columns of a draft', () => {
-  it('lie on the desk, as far from its edges as from each other', async () => {
+  it('lie on the desk, as far from its edges as from each other and the history', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
     const desk = document.querySelector('.desk')?.getBoundingClientRect();
-    const panes = [...document.querySelectorAll('.pane')].map((pane) =>
+    const panes = [...document.querySelectorAll('.pane:not(.history-bar)')].map((pane) =>
       pane.getBoundingClientRect(),
     );
+    const history = found('.history-bar').getBoundingClientRect();
     const gutter = Number.parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue('--split-gutter'),
     );
@@ -1739,7 +1763,10 @@ describe('the heads of the columns of a draft', () => {
       ...panes.slice(1).map((pane, at) => pane.left - (panes[at]?.right ?? 0)),
       (desk?.right ?? 0) - (panes.at(-1)?.right ?? 0),
       ...panes.map((pane) => pane.top - (desk?.top ?? 0)),
-      ...panes.map((pane) => (desk?.bottom ?? 0) - pane.bottom),
+      ...panes.map((pane) => history.top - pane.bottom),
+      history.left - (desk?.left ?? 0),
+      (desk?.right ?? 0) - history.right,
+      (desk?.bottom ?? 0) - history.bottom,
     ];
     for (const room of edges) {
       expect(Math.abs(room - gutter)).toBeLessThanOrEqual(SUBPIXEL);
