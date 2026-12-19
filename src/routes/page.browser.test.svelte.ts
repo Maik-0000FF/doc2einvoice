@@ -40,7 +40,7 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cdp, page, server, userEvent } from 'vitest/browser';
+import { cdp, page, server, userEvent, commands } from 'vitest/browser';
 
 import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
@@ -1341,6 +1341,9 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
     await measured();
+    // With the pointer on the PDF, Ctrl+F would search the PDF: it rests on
+    // the strip of the form.
+    await commands.pointerMove('.dock__strip', { x: 4, y: 4 });
     await userEvent.keyboard('{Control>}f{/Control}');
     await measured();
     // Opened by the search, not by the user: how the next draft starts stays.

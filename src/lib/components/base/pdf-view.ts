@@ -7,8 +7,13 @@
 
 import ChevronDown from '@lucide/svelte/icons/chevron-down';
 import ChevronUp from '@lucide/svelte/icons/chevron-up';
+import Hand from '@lucide/svelte/icons/hand';
+import Search from '@lucide/svelte/icons/search';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
+
+import { LETTERS } from '#lib/i18n/format.ts';
+import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { type ActionDefinition, actionOfKey, type KeyPress, type Say } from './actions.ts';
 import { KEY } from './keys.ts';
@@ -150,9 +155,126 @@ export function pageOfTyped(typed: string, count: number): number | undefined {
   return page >= 1 && page <= count ? page - 1 : undefined;
 }
 
+/**
+ * A place on a page where a search found what it looked for: one box a
+ * word, or a part of one; and the same as the words of the page, counted in
+ * the order of reading, with the letters found in each, so that the hit can
+ * be selected as text.
+ */
+export interface FoundHit {
+  readonly page: number;
+  readonly boxes: readonly PageMark[];
+  readonly parts: readonly { readonly word: number; readonly from: number; readonly to: number }[];
+}
+
+/**
+ * Where the words of the pages hold a text searched for, page by page in
+ * the order of reading. The words of a page are read as one text, a space
+ * between two words and between two lines, so that a search for two words
+ * finds them across a line break as well. Case does not count; spaces in
+ * the query count as one.
+ *
+ * | Query, pages                              | Found                               |
+ * | ----------------------------------------- | ----------------------------------- |
+ * | empty, or spaces only                     | nothing                             |
+ * | a word that stands twice on one page      | both, in their order                |
+ * | in another case than printed              | the same                            |
+ * | the middle of a word                      | that part of the box of the word    |
+ * | two words, the space between them         | one hit, a box in each word         |
+ * | two words, one ends a line, one begins    | the same                            |
+ * | a page without words, or not loaded yet   | nothing there                       |
+ * | overlapping, as "aa" in "aaa"             | the first, then on after its end    |
+ */
+export function findInPages(
+  pages: readonly (PageText | null | undefined)[],
+  query: string,
+): FoundHit[] {
+  const wanted = query.trim().replaceAll(/\s+/gu, ' ').toLowerCase();
+  if (wanted === '') {
+    return [];
+  }
+  return pages.flatMap((text, page) =>
+    text === null || text === undefined ? [] : hitsOnPage(text, page, wanted),
+  );
+}
+
+// The words of one page as one text in lower case, with where each word
+// starts in it; then each place the text holds the query, as boxes.
+function hitsOnPage(text: PageText, page: number, wanted: string): FoundHit[] {
+  const words = text.lines.flatMap((line) => line.words);
+  let joined = '';
+  const starts: number[] = [];
+  for (const word of words) {
+    if (joined !== '') {
+      joined += ' ';
+    }
+    starts.push(joined.length);
+    joined += lowered(word.text);
+  }
+  const hits: FoundHit[] = [];
+  for (let at = joined.indexOf(wanted); at >= 0; at = joined.indexOf(wanted, at + wanted.length)) {
+    const end = at + wanted.length;
+    const parts = words.flatMap((word, index) => {
+      const start = starts[index] ?? 0;
+      const length = lowered(word.text).length;
+      const from = Math.max(at, start) - start;
+      const to = Math.min(end, start + length) - start;
+      return to <= from || length === 0 ? [] : [{ word: index, from, to }];
+    });
+    const boxes = parts.flatMap(({ word: index, from, to }) => {
+      const word = words[index];
+      if (word === undefined) {
+        return [];
+      }
+      const length = lowered(word.text).length;
+      return [
+        {
+          page,
+          left: word.left + (word.width * from) / length,
+          right: word.left + (word.width * to) / length,
+          top: word.top,
+          bottom: word.top + word.height,
+        },
+      ];
+    });
+    hits.push({ page, boxes, parts });
+  }
+  return hits;
+}
+
+// A text in lower case, as long as it was: a letter whose lower case is
+// longer, as the dotted capital I, keeps its own, so that the places of the
+// words stay where they are.
+function lowered(text: string): string {
+  return Array.from(LETTERS.segment(text), ({ segment }) => {
+    const low = segment.toLowerCase();
+    return low.length === segment.length ? low : segment;
+  }).join('');
+}
+
+/** Which hit comes next from the one at hand, round at both ends; none of none. */
+export function nextHit(at: number, count: number, back: boolean): number | undefined {
+  if (count === 0) {
+    return undefined;
+  }
+  return (at + (back ? -1 : 1) + count) % count;
+}
+
 /** What the view can do: from its toolbar, from a key, or both. */
 export type ViewAction =
-  'smaller' | 'larger' | 'width' | 'previous' | 'next' | 'first' | 'last' | 'selectAll';
+  | 'hand'
+  | 'select'
+  | 'smaller'
+  | 'larger'
+  | 'width'
+  | 'previous'
+  | 'next'
+  | 'first'
+  | 'last'
+  | 'selectAll'
+  | 'search'
+  | 'nextHit'
+  | 'previousHit';
 
 /**
  * Every action of the view, once: the toolbar, the keys and the hints are all
@@ -160,6 +282,14 @@ export type ViewAction =
  * one place in `TOOLBAR`.
  */
 export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
+  // The two tools of the pointer, with the letters of a common PDF reader:
+  // the hand moves the pages, selecting is the default. Each letter as it is
+  // typed, and as the caps lock gives it.
+  hand: {
+    button: { icon: Hand, label: 'draft.pdf.hand', hint: 'draft.pdf.handHint' },
+    keys: [{ key: 'h' }, { key: 'H' }],
+  },
+  select: { keys: [{ key: 'v' }, { key: 'V' }] },
   smaller: {
     button: { icon: ZoomOut, label: 'draft.pdf.smaller', hint: 'draft.pdf.smallerHint' },
     keys: [{ key: '-', command: true }],
@@ -189,6 +319,27 @@ export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
       { key: 'A', command: true },
     ],
   },
+  // The search, with the keys of common PDF readers: Ctrl and F opens it;
+  // F3 and Ctrl and G go on, with Shift back (Enter in its field as well).
+  search: {
+    button: { icon: Search, label: 'draft.pdf.search', hint: 'draft.pdf.searchHint' },
+    keys: [
+      { key: 'f', command: true },
+      { key: 'F', command: true },
+    ],
+  },
+  nextHit: {
+    button: { icon: ChevronDown, label: 'draft.pdf.nextHit', hint: 'draft.pdf.nextHit' },
+    keys: [{ key: KEY.F3 }, { key: 'g', command: true }, { key: 'G', command: true }],
+  },
+  previousHit: {
+    button: { icon: ChevronUp, label: 'draft.pdf.previousHit', hint: 'draft.pdf.previousHit' },
+    keys: [
+      { key: KEY.F3, withShift: true },
+      { key: 'g', command: true, withShift: true },
+      { key: 'G', command: true, withShift: true },
+    ],
+  },
 };
 
 /** What stands in the toolbar: a button of an action, the choice of the zoom, or the page field. */
@@ -199,11 +350,37 @@ export type ToolbarItem =
 
 /** The toolbar, in groups from left to right. */
 export const TOOLBAR: readonly (readonly ToolbarItem[])[] = [
+  // The tool first, as common PDF readers set it left of the zoom.
+  [{ kind: 'action', action: 'hand' }],
   [{ kind: 'action', action: 'smaller' }, { kind: 'zoom' }, { kind: 'action', action: 'larger' }],
   [{ kind: 'action', action: 'previous' }, { kind: 'page' }, { kind: 'action', action: 'next' }],
+  // The search last, as common PDF readers set it at the end.
+  [{ kind: 'action', action: 'search' }],
 ];
 
 const PERCENT = 100;
+
+/** Where the pages stood and the pointer was as a move by the hand began. */
+export interface PanStart {
+  readonly x: number;
+  readonly y: number;
+  readonly left: number;
+  readonly top: number;
+}
+
+/**
+ * How far the pages are scrolled while the hand moves them: they follow the
+ * pointer, as paper pushed by a hand.
+ *
+ * | Began at (x, y, left, top) | The pointer now | Scrolled to (left, top) |
+ * | -------------------------- | --------------- | ----------------------- |
+ * | 100, 100, 50, 200          | 100, 100        | 50, 200                 |
+ * | 100, 100, 50, 200          | 80, 60          | 70, 240                 |
+ * | 100, 100, 50, 200          | 130, 150        | 20, 150                 |
+ */
+export function panned(start: PanStart, x: number, y: number): { left: number; top: number } {
+  return { left: start.left - (x - start.x), top: start.top - (y - start.y) };
+}
 
 /** The text of a choice of the zoom. */
 export function zoomText(zoom: Zoom, say: Say): string {
@@ -231,7 +408,16 @@ export function zoomText(zoom: Zoom, say: Say): string {
  * | -             | yes  | no    | no  | smaller                |
  * | 0             | yes  | no    | no  | width                  |
  * | 0             | yes  | no    | yes | none: AltGr writes `}` |
+ * | h, H (caps)   | no   | no    | no  | hand                   |
+ * | v, V (caps)   | no   | no    | no  | select                 |
+ * | H             | no   | yes   | no  | none                   |
+ * | h             | yes  | no    | no  | none                   |
  * | a             | yes  | no    | no  | selectAll              |
+ * | f, F          | yes  | no    | no  | search                 |
+ * | F3            | no   | no    | no  | nextHit                |
+ * | g, G          | yes  | no    | no  | nextHit                |
+ * | F3            | no   | yes   | no  | previousHit            |
+ * | G             | yes  | yes   | no  | previousHit            |
  * | A (caps lock) | yes  | no    | no  | selectAll              |
  * | A             | yes  | yes   | no  | none                   |
  * | a             | no   | no    | no  | none                   |

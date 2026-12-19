@@ -34,6 +34,7 @@ export const KEY = {
   PageDown: 'PageDown',
   // The function keys the program binds.
   F1: 'F1',
+  F3: 'F3',
   F10: 'F10',
   // What is held or switched along with others, every one the standard
   // names.

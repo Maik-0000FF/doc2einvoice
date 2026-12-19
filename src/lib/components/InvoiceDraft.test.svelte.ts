@@ -733,6 +733,22 @@ describe('InvoiceDraft and its filters', () => {
     }
   });
 
+  it('opens the search of the PDF with Ctrl+F where the focus is in it, not that of the form', async () => {
+    answers.push(drafted(42, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
+    pages?.focus();
+    pages?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await tick();
+    flushSync();
+    expect(target.querySelector('.pdf-view__find')).not.toBeNull();
+    expect(target.querySelector('.draft__search')).toBeNull();
+  });
+
   it('shows only the fields with a problem, and says how many of all', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
     prepare({ target });

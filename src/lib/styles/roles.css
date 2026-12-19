@@ -725,6 +725,14 @@
   --pdf-view-note-radius: var(--look-radius-sm);
   --pdf-view-scroller-padding: var(--look-space-8);
   --pdf-view-pages-gap: var(--look-space-6);
+  /* The row of the search below the head, as far in as that of the form;
+     the buttons to the hits close beside the field, as the draft has them. */
+  --pdf-view-find-padding: var(--draft-below-head-padding);
+  --pdf-view-find-gap: var(--look-space-4);
+  /* What the search found: the yellow of the highlighter, the hit at hand
+     in orange. */
+  --pdf-found-fill: var(--color-mark-yellow-fill);
+  --pdf-found-now-fill: var(--color-pdf-found-now);
   --pdf-view-failed-padding: var(--look-space-12);
   --pdf-view-failed-font-size: var(--look-font-size-label);
 

@@ -247,6 +247,8 @@
      settings chose (marks.ts sets them on the root). */
   --color-pdf-mark-fill: var(--color-mark-yellow-fill);
   --color-pdf-mark-frame: var(--color-mark-orange-frame);
+  /* The hit of a search at hand on the paper, as the draft marks it. */
+  --color-pdf-found-now: #ff9a3c;
 
   /* What a search found in a list: a yellow seen through, as it lies on the
      ground of either appearance. */

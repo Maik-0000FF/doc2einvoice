@@ -859,6 +859,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ------------- | --------------------------------------- | ------------------ |
   // | Ctrl+Shift+L  | shows fields, also folded               | the form opened,   |
   // |               |                                         | the filters opened |
+  // | Ctrl+F        | the PDF shown, the pointer or the focus | the search of the  |
+  // |               | on it                                   | PDF opened         |
   // | Ctrl+F        | shows fields, also folded               | the form opened,   |
   // |               |                                         | the search opened, |
   // |               |                                         | the focus in it    |
@@ -868,17 +870,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Ctrl+Shift+L  | a dialog is open                        | nothing            |
   // | any other     | any                                     | nothing            |
   function onkeydown(event: KeyboardEvent): void {
-    if (covered || document.querySelector(OPEN_DIALOG) !== null) {
+    // A key a part took already, as the view of the PDF its own Ctrl and F.
+    if (covered || event.defaultPrevented || document.querySelector(OPEN_DIALOG) !== null) {
       return;
     }
     const action = actionOfKey(FORM_ACTIONS, event);
     if (action === 'filter' && filterMenu !== undefined) {
       event.preventDefault();
       void openFilters();
+    } else if (action === 'search' && pdfAsked()) {
+      event.preventDefault();
+      void pdfView?.openSearch();
     } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
       event.preventDefault();
       void openSearch();
     }
+  }
+
+  // Whether Ctrl and F is meant for the PDF: the pointer is on it, or the
+  // focus in it, and it is shown.
+  function pdfAsked(): boolean {
+    return (
+      pdfView !== undefined &&
+      pdfView !== null &&
+      pdfPane !== undefined &&
+      (pdfPane.matches(':hover') || pdfPane.contains(document.activeElement))
+    );
   }
 
   // Opens the list of the filters, the form opened first where it is folded,
@@ -1743,6 +1760,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let stepPointed = $state<number>();
   // The bar of the history, stopped before a change from outside.
   let historyBar = $state<{ stop: () => void }>();
+  // The view of the PDF, whose search Ctrl and F opens where it is meant.
+  // None while the PDF is hidden: the view went with it.
+  let pdfView = $state<{ openSearch: () => Promise<void> } | null>();
 
   // | The step                       | Its hint says                            |
   // | ------------------------------ | ---------------------------------------- |
@@ -3091,6 +3111,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {:else}
           {#key draftId}
             <PdfView
+              bind:this={pdfView}
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
               text={(page: number) => pageText(draftId, page)}

@@ -8,6 +8,9 @@
 /** The main button, usually the left: it drags, pages and clicks. */
 export const MAIN_BUTTON = 0;
 
+/** The middle button, usually the wheel pressed: it moves the pages of a PDF. */
+export const MIDDLE_BUTTON = 1;
+
 /** The secondary button, usually the right: it asks for a context menu. */
 export const SECONDARY_BUTTON = 2;
 
