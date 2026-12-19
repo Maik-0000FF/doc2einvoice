@@ -83,11 +83,13 @@ export const DESCRIPTIONS: Readonly<
 export type NamedCodeList = keyof typeof codeNamesEn;
 
 /**
- * The names of the codes the interface names, by list and code, in every
- * language, written for this program. A language that lacks a list does not
- * compile; that every code of a list is named in every language, and none
- * the core does not know, is held by a test against the codes the core
- * writes (`named-codes.json`).
+ * The names of the codes, by list and code, in every language. The English
+ * ones are those of the list of the codes of EN 16931 the European
+ * Commission publishes, written by tools/update-code-names.sh; the others
+ * are translated from them. A language that lacks a list does not compile;
+ * that every code of a list is named in every language, and none the core
+ * does not know, is held by a test against the codes the core writes
+ * (`all-codes.json`, `scheme-codes.json`).
  */
 export const CODE_NAMES: Readonly<
   Record<Locale, Readonly<Record<NamedCodeList, Readonly<Record<string, string>>>>>
@@ -95,6 +97,11 @@ export const CODE_NAMES: Readonly<
   en: codeNamesEn,
   de: codeNamesDe,
 };
+
+/** Whether the interface names the codes of a list. */
+export function isNamedCodeList(list: string): list is NamedCodeList {
+  return Object.hasOwn(CODE_NAMES.en, list);
+}
 
 /** The name of a code of a list in the given language, if it has one. */
 export function codeName(locale: Locale, list: NamedCodeList, code: string): string | undefined {
@@ -169,56 +176,81 @@ const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>
   currency: 'currency',
 };
 
-// The countries of the standard the system has no name for, named by the
-// program: Northern Ireland, whose code `XI` the VAT rules of the European
-// Union brought in.
-const OWN_COUNTRY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
-  XI: 'country.XI',
+// The codes of the standard some systems have no name for, named by the
+// program where the system gives only the code back: Kosovo, whose code
+// `1A` the system refuses; Northern Ireland, whose code `XI` the VAT rules
+// of the European Union brought in; and two currencies newer than the names
+// some systems carry. The names follow those of the list of the codes of
+// the standard.
+const OWN_NAMES: Readonly<
+  Record<SystemNamedCodeList, Readonly<Partial<Record<string, MessageKey>>>>
+> = {
+  country: { '1A': 'country.1A', XI: 'country.XI' },
+  currency: { UYW: 'currency.UYW', VED: 'currency.VED' },
 };
 
 // The namers of the system, made once for each language and list: a field
 // that suggests every country names some 250 codes at a time.
 const namers = new Map<string, Intl.DisplayNames>();
 
+/** The name the system gives a code, or none where it gives only the code back. */
+function systemName(locale: Locale, list: SystemNamedCodeList, code: string): string | undefined {
+  const key = `${locale} ${list}`;
+  let namer = namers.get(key);
+  if (namer === undefined) {
+    namer = new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'none' });
+    namers.set(key, namer);
+  }
+  try {
+    const name = namer.of(code);
+    return name === undefined || name === code ? undefined : name;
+  } catch (error) {
+    // A code that is not of the form of the list, as `1A`.
+    if (error instanceof RangeError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 /**
  * The name of a country or a currency in the given language, as the system
- * names it, by its code. The names may differ a little from one system to
- * the next; a code the system does not know, or holds to be no code at all,
- * is shown as it is.
+ * names it, by its code; where the system gives only the code back, the
+ * name the program gives it, else the code. The names may differ a little
+ * from one system to the next.
  *
  * | List       | Code  | Name (German)  |
  * | ---------- | ----- | -------------- |
  * | `country`  | `DE`  | Deutschland    |
  * | `country`  | `GR`  | Griechenland   |
- * | `country`  | `XX`  | `XX`           |
- * | `country`  | `1A`  | `1A`: Kosovo in the standard, which the system refuses as a code |
- * | `country`  | `XI`  | Nordirland: a code of the standard the system does not know, named by the program |
+ * | `country`  | `1A`  | Kosovo: the system refuses the code, the program names it |
+ * | `country`  | `XI`  | Nordirland: the system does not know the code, the program names it |
+ * | `country`  | `XX`  | `XX`: no code of the standard, named by neither |
  * | `currency` | `EUR` | Euro           |
+ * | `currency` | `VED` | the name of the system where it has one, else that of the program |
  * | `currency` | `XXY` | `XXY`          |
  */
 export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: string): string {
-  const own =
-    list === COUNTRY_LIST && Object.hasOwn(OWN_COUNTRY_NAMES, code)
-      ? OWN_COUNTRY_NAMES[code]
-      : undefined;
-  if (own !== undefined) {
-    return translate(locale, own);
+  const system = systemName(locale, list, code);
+  if (system !== undefined) {
+    return system;
   }
-  const key = `${locale} ${list}`;
-  let namer = namers.get(key);
-  if (namer === undefined) {
-    namer = new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'code' });
-    namers.set(key, namer);
+  const own = OWN_NAMES[list];
+  const key = Object.hasOwn(own, code) ? own[code] : undefined;
+  return key === undefined ? code : translate(locale, key);
+}
+
+// The orders of names, made once for each language.
+const collators = new Map<Locale, Intl.Collator>();
+
+/** Compares two names as the given language sorts them. */
+export function compareNames(locale: Locale): (a: string, b: string) => number {
+  let collator = collators.get(locale);
+  if (collator === undefined) {
+    collator = new Intl.Collator([locale]);
+    collators.set(locale, collator);
   }
-  try {
-    return namer.of(code) ?? code;
-  } catch (error) {
-    // A code that is not of the form of the list, as `1A`: shown as it is.
-    if (error instanceof RangeError) {
-      return code;
-    }
-    throw error;
-  }
+  return collator.compare;
 }
 
 /** Whether an identifier is that of a business group, such as `BG-25`. */

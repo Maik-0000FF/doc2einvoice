@@ -1823,9 +1823,9 @@ describe('InvoiceDraft and the scheme of a value', () => {
     return optionsOf(control);
   }
 
-  async function drawWith(slot: DraftSlot): Promise<void> {
+  async function drawWith(slot: DraftSlot, ...others: DraftSlot[]): Promise<void> {
     settings.start(DEFAULT_SETTINGS);
-    answers.push(drafted(99, 1, [slot]));
+    answers.push(drafted(99, 1, [slot, ...others]));
     prepare({ target });
     flushSync();
     await readNext();
@@ -1835,14 +1835,47 @@ describe('InvoiceDraft and the scheme of a value', () => {
     await drawWith(ADDRESS);
     const shown = schemeOptions();
     const options = shown.map((option) => option.dataset['value']);
-    expect(options.slice(0, 3)).toEqual(['', 'EM', '0204']);
+    expect(options.slice(0, 4)).toEqual(['', 'EM', '0088', '0060']);
     expect(options).toContain('9930');
     expect(shown[1]?.textContent.trim()).toBe(
       i18n.t('draft.scheme.named', {
         code: 'EM',
-        name: i18n.t('draft.scheme.electronicAddress.EM'),
+        name: i18n.codeName('electronicAddress', 'EM') ?? '',
       }),
     );
+  });
+
+  it("offers the Leitweg-ID first for the buyer's address under XRechnung", async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const outcome = drafted(99, 1, [ADDRESS]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('a draft was expected');
+    }
+    answers.push({ ...outcome, draft: { ...outcome.draft, profile: 'xrechnung' } });
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const options = schemeOptions().map((option) => option.dataset['value']);
+    expect(options.slice(0, 3)).toEqual(['', '0204', 'EM']);
+    expect(options.filter((code) => code === '0204')).toHaveLength(1);
+  });
+
+  it("offers the schemes of the buyer's country first, then the common ones", async () => {
+    const country: DraftSlot = {
+      ...READ_NUMBER,
+      number: 55,
+      term: { identifier: 'BT-55', dataType: 'code' },
+      path: [BUYER],
+      entries: READ_NUMBER.entries.map((entry) => ({
+        ...entry,
+        number: 55,
+        term: { identifier: 'BT-55', dataType: 'code' },
+        text: 'DE',
+      })),
+    };
+    await drawWith(ADDRESS, country);
+    const options = schemeOptions().map((option) => option.dataset['value']);
+    expect(options.slice(0, 7)).toEqual(['', '0204', '0246', '9930', 'EM', '0088', '0060']);
   });
 
   it('frames the choice of a scheme still lacking, until one is chosen', async () => {

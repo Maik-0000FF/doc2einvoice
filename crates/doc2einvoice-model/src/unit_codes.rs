@@ -173,14 +173,15 @@ pub static UNIT_CODES: [&str; 2162] = [
     "XZY", "XZZ",
 ];
 
-/// The units invoices commonly use, each named in the interface and read
-/// from a page by the extraction: pieces and units, weights, lengths,
-/// areas, volumes, spans of time and energy. One list for both, so that a
-/// unit the extraction reads always has a name, and no unit is named that
-/// nothing reads. A unit is added here with its reason in the plan.
-pub static COMMON_UNIT_CODES: [&str; 20] = [
-    "H87", "C62", "GRM", "KGM", "TNE", "MMT", "CMT", "MTR", "KMT", "MTK", "MLT", "LTR", "MTQ",
-    "MIN", "HUR", "DAY", "WEE", "MON", "ANN", "KWH",
+/// The units invoices commonly use, most common first, which the interface
+/// offers before all others: pieces and units, a lump sum, spans of time,
+/// weights, lengths, areas, volumes, energy, a unit of service, sets and
+/// pairs, and the packages goods are counted in (Recommendation 21).
+pub static COMMON_UNIT_CODES: [&str; 40] = [
+    "H87", "C62", "LS", "HUR", "DAY", "MIN", "WEE", "MON", "ANN", "KGM", "GRM", "TNE", "MTR",
+    "CMT", "MMT", "KMT", "MTK", "MTQ", "LTR", "MLT", "KWH", "E48", "SET", "PR", "XPK", "XPA",
+    "XCT", "XBX", "XPX", "XBA", "XDR", "XSA", "XBG", "XRO", "XBO", "XCA", "XBJ", "XCR", "XTU",
+    "XBE",
 ];
 
 #[cfg(test)]

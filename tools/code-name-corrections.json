@@ -1,0 +1,277 @@
+{
+  "version": "18",
+  "corrections": [
+    {
+      "list": "vatCategory",
+      "code": "B",
+      "kind": "missing",
+      "official": null,
+      "corrected": "Transferred (VAT)",
+      "reason": "The rules of EN 16931 allow the code (BR-CL-17, BR-B-01), the list lacks it. The name is that of UNTDID 5305."
+    },
+    {
+      "list": "invoiceType",
+      "code": "502",
+      "kind": "typo",
+      "official": "Self billet factored Credit Note, Credit note type, Corrected",
+      "corrected": "Self billed factored Credit Note, Credit note type, Corrected",
+      "reason": "Misspelt \"billet\" for \"billed\"."
+    },
+    {
+      "list": "unit",
+      "code": "E97",
+      "kind": "typo",
+      "official": "millimetre per degree Celcius metre",
+      "corrected": "millimetre per degree Celsius metre",
+      "reason": "Misspelt \"Celcius\" for \"Celsius\"."
+    },
+    {
+      "list": "unit",
+      "code": "N83",
+      "kind": "typo",
+      "official": "metre per degree Celcius metre",
+      "corrected": "metre per degree Celsius metre",
+      "reason": "Misspelt \"Celcius\" for \"Celsius\"."
+    },
+    {
+      "list": "unit",
+      "code": "P99",
+      "kind": "typo",
+      "official": "mole per cubiv metre to the power sum of stoichiometric numbers",
+      "corrected": "mole per cubic metre to the power sum of stoichiometric numbers",
+      "reason": "Misspelt \"cubiv\" for \"cubic\"."
+    },
+    {
+      "list": "unit",
+      "code": "Q20",
+      "kind": "typo",
+      "official": "second per kilogramm",
+      "corrected": "second per kilogram",
+      "reason": "Misspelt \"kilogramm\" for \"kilogram\"."
+    },
+    {
+      "list": "unit",
+      "code": "MTZ",
+      "kind": "typo",
+      "official": "milihertz",
+      "corrected": "millihertz",
+      "reason": "Misspelt \"milihertz\" for \"millihertz\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0091",
+      "kind": "typo",
+      "official": "Cisco Sysytems / OSI Network",
+      "corrected": "Cisco Systems / OSI Network",
+      "reason": "Misspelt \"Sysytems\" for \"Systems\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0014",
+      "kind": "typo",
+      "official": "NIST/OSI Implememts' Workshop",
+      "corrected": "NIST/OSI Implementors' Workshop",
+      "reason": "Misspelt \"Implememts\" for \"Implementors\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0195",
+      "kind": "typo",
+      "official": "Singapore Nationwide E-lnvoice Framework",
+      "corrected": "Singapore Nationwide E-Invoice Framework",
+      "reason": "Misspelt \"E-lnvoice\" for \"E-Invoice\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0236",
+      "kind": "typo",
+      "official": "ToimipaikkalD",
+      "corrected": "ToimipaikkaID",
+      "reason": "Misspelt \"ToimipaikkalD\" for \"ToimipaikkaID\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0190",
+      "kind": "typo",
+      "official": "Organisatie Indentificatie Nummer (OIN)",
+      "corrected": "Organisatie Identificatie Nummer (OIN)",
+      "reason": "Misspelt \"Indentificatie\" for \"Identificatie\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0003",
+      "kind": "typo",
+      "official": "Codification Numerique des Etablissments Financiers En Belgique",
+      "corrected": "Codification Numerique des Etablissements Financiers En Belgique",
+      "reason": "Misspelt \"Etablissments\" for \"Etablissements\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0076",
+      "kind": "typo",
+      "official": "Sistema Italiano di Identificazione di ogetti gestito da UNINFO",
+      "corrected": "Sistema Italiano di Identificazione di oggetti gestito da UNINFO",
+      "reason": "Misspelt \"ogetti\" for \"oggetti\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0158",
+      "kind": "typo",
+      "official": "Identification number of economic subject (ICO) Act on State Statistics of 29 November 2'001, § 27",
+      "corrected": "Identification number of economic subject (ICO) Act on State Statistics of 29 November 2001, § 27",
+      "reason": "A stray apostrophe in the year 2001, which the same scheme in the list of electronic addresses writes without it."
+    },
+    {
+      "list": "electronicAddress",
+      "code": "EM",
+      "kind": "typo",
+      "official": "Electronic mail (SMPT)",
+      "corrected": "Electronic mail (SMTP)",
+      "reason": "Misspelt \"SMPT\" for \"SMTP\", the Simple Mail Transfer Protocol."
+    },
+    {
+      "list": "electronicAddress",
+      "code": "9938",
+      "kind": "typo",
+      "official": "Luxemburg VAT number",
+      "corrected": "Luxembourg VAT number",
+      "reason": "Misspelt \"Luxemburg\" for the English \"Luxembourg\"."
+    },
+    {
+      "list": "paymentMeans",
+      "code": "51",
+      "kind": "truncated",
+      "official": "FR, norme 6 97-Telereglement CFONB (French Organisation for",
+      "corrected": "FR, norme 6 97-Telereglement CFONB (French Organisation for Banking Standards) - Option A",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4461 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "paymentMeans",
+      "code": "63",
+      "kind": "truncated",
+      "official": "Promissory note signed by the debtor and endorsed by a",
+      "corrected": "Promissory note signed by the debtor and endorsed by a third party",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4461 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "paymentMeans",
+      "code": "65",
+      "kind": "truncated",
+      "official": "Promissory note signed by a bank and endorsed by another",
+      "corrected": "Promissory note signed by a bank and endorsed by another bank",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4461 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "paymentMeans",
+      "code": "67",
+      "kind": "truncated",
+      "official": "Promissory note signed by a third party and endorsed by a",
+      "corrected": "Promissory note signed by a third party and endorsed by a bank",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4461 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "paymentMeans",
+      "code": "76",
+      "kind": "truncated",
+      "official": "Bill drawn by the creditor on a bank and endorsed by a",
+      "corrected": "Bill drawn by the creditor on a bank and endorsed by a third party",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4461 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "paymentMeans",
+      "code": "78",
+      "kind": "truncated",
+      "official": "Bill drawn by creditor on third party, accepted and",
+      "corrected": "Bill drawn by creditor on third party, accepted and endorsed by bank",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4461 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "noteSubject",
+      "code": "ABF",
+      "kind": "truncated",
+      "official": "Instructions or information about standby documentary",
+      "corrected": "Instructions or information about standby documentary credit",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4451 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "noteSubject",
+      "code": "AET",
+      "kind": "truncated",
+      "official": "Instructions to the paying and/or accepting and/or",
+      "corrected": "Instructions to the paying and/or accepting and/or negotiating bank",
+      "reason": "Cut off before its end. The whole name is that of UNTDID 4451 in directory D.24A, the version the list is based on."
+    },
+    {
+      "list": "unit",
+      "code": "N70",
+      "kind": "typo",
+      "official": "quad (1015 BtuIT)",
+      "corrected": "quad (10¹⁵ BtuIT)",
+      "reason": "The exponent of 10 to the 15th lost its raised form and reads as the number 1015; a quad is 10¹⁵ British thermal units."
+    },
+    {
+      "list": "unit",
+      "code": "XOZ",
+      "kind": "typo",
+      "official": "Wheeled pallet with raised rim ( 81 x 60 x 16)",
+      "corrected": "Wheeled pallet with raised rim (81 x 60 x 16)",
+      "reason": "A stray space after the opening bracket."
+    },
+    {
+      "list": "identifier",
+      "code": "0145",
+      "kind": "typo",
+      "official": "DGCP (Direction Générale de la Comptabilité Publique)administrative accounting identification scheme",
+      "corrected": "DGCP (Direction Générale de la Comptabilité Publique) administrative accounting identification scheme",
+      "reason": "A missing space after the closing bracket."
+    },
+    {
+      "list": "identifier",
+      "code": "0148",
+      "kind": "typo",
+      "official": "ITU (International Telecommunications Union)Data Network Identification Codes (DNIC)",
+      "corrected": "ITU (International Telecommunications Union) Data Network Identification Codes (DNIC)",
+      "reason": "A missing space after the closing bracket."
+    },
+    {
+      "list": "identifier",
+      "code": "0183",
+      "kind": "typo",
+      "official": "Numéro d'identification suisse des enterprises (IDE), Swiss Unique Business Identification Number (UIDB)",
+      "corrected": "Numéro d'identification suisse des entreprises (IDE), Swiss Unique Business Identification Number (UIDB)",
+      "reason": "Misspelt \"enterprises\" for the French \"entreprises\"."
+    },
+    {
+      "list": "electronicAddress",
+      "code": "0183",
+      "kind": "typo",
+      "official": "Numéro d'identification suisse des enterprises (IDE), Swiss Unique Business Identification Number (UIDB)",
+      "corrected": "Numéro d'identification suisse des entreprises (IDE), Swiss Unique Business Identification Number (UIDB)",
+      "reason": "Misspelt \"enterprises\" for the French \"entreprises\"."
+    },
+    {
+      "list": "identifier",
+      "code": "0002",
+      "kind": "typo",
+      "official": "System Information et Repertoire des Entreprise et des Etablissements: SIRENE",
+      "corrected": "System Information et Repertoire des Entreprises et des Etablissements: SIRENE",
+      "reason": "The French plural \"Entreprises\" lacks its final s, as the name of the register SIRENE has it."
+    },
+    {
+      "list": "electronicAddress",
+      "code": "0002",
+      "kind": "typo",
+      "official": "System Information et Repertoire des Entreprise et des Etablissements: SIRENE",
+      "corrected": "System Information et Repertoire des Entreprises et des Etablissements: SIRENE",
+      "reason": "The French plural \"Entreprises\" lacks its final s, as the name of the register SIRENE has it."
+    },
+    {
+      "list": "electronicAddress",
+      "code": "9915",
+      "kind": "typo",
+      "official": "Österreichisches Verwaltungs bzw. Organisationskennzeichen",
+      "corrected": "Österreichisches Verwaltungs- bzw. Organisationskennzeichen",
+      "reason": "The German \"Verwaltungs-\" lacks the hyphen that stands for the word it shares with \"Organisationskennzeichen\"."
+    }
+  ]
+}

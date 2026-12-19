@@ -7,6 +7,7 @@ import { resolveNotation } from './notation.ts';
 import type { Locale } from './locale.ts';
 import {
   codeName,
+  compareNames,
   either,
   together,
   groupName,
@@ -88,6 +89,10 @@ export const i18n = {
   /** The name of a country or a currency by its code, as the system names it in the language. */
   systemCodeName(list: SystemNamedCodeList, code: string): string {
     return systemCodeName(locale, list, code);
+  },
+  /** Compares two names as the language sorts them. */
+  get compareNames(): (a: string, b: string) => number {
+    return compareNames(locale);
   },
   /** Names joined as alternatives, as "a, b or c". */
   either(names: readonly string[]): string {
