@@ -329,11 +329,15 @@ export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
     ],
   },
   nextHit: {
-    button: { icon: ChevronDown, label: 'draft.pdf.nextHit', hint: 'draft.pdf.nextHit' },
+    button: { icon: ChevronDown, label: 'draft.pdf.nextHit', hint: 'draft.pdf.nextHitHint' },
     keys: [{ key: KEY.F3 }, { key: 'g', command: true }, { key: 'G', command: true }],
   },
   previousHit: {
-    button: { icon: ChevronUp, label: 'draft.pdf.previousHit', hint: 'draft.pdf.previousHit' },
+    button: {
+      icon: ChevronUp,
+      label: 'draft.pdf.previousHit',
+      hint: 'draft.pdf.previousHitHint',
+    },
     keys: [
       { key: KEY.F3, withShift: true },
       { key: 'g', command: true, withShift: true },

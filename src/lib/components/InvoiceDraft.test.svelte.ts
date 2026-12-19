@@ -910,9 +910,13 @@ describe('InvoiceDraft and the marks of a row', () => {
 
   it('frames every value read within a folded row with the focus, not within an open one', async () => {
     const row = await draw();
+    // The view of the PDF brings the first of them into sight, as for a field.
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollTo');
     row.focus();
     flushSync();
+    await tick();
     expect(marked('focused')).toBe(2);
+    expect(scrolled).toHaveBeenCalled();
     row.click();
     flushSync();
     expect(marked('focused')).toBe(0);

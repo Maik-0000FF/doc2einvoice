@@ -25,6 +25,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PdfView from './PdfView.svelte';
 
+import type { PageText } from '#lib/ipc/bindings/PageText.ts';
+
 import type { PageMark } from './pdf-view.ts';
 import { selectIn } from './select-testing.ts';
 
@@ -83,7 +85,7 @@ let marks: Marks;
 // The pages the view reported as shown.
 let reported: number[] = [];
 
-async function show(): Promise<void> {
+async function show(text?: (page: number) => Promise<PageText | null>): Promise<void> {
   reported = [];
   target = document.createElement('div');
   document.body.append(target);
@@ -94,6 +96,7 @@ async function show(): Promise<void> {
       pages: Array.from({ length: PAGES }, () => PAGE),
       source: (page: number, pixels: number) => `page/${String(page)}/${String(pixels)}`,
       say: (key: string) => key,
+      text,
       get pointed() {
         return marks.pointed;
       },
@@ -395,6 +398,35 @@ describe('PdfView searched', () => {
     press(field, 'Escape');
     expect(target.querySelector('.pdf-view__find')).toBeNull();
     expect(document.activeElement).toBe(pages);
+  });
+
+  it('brings the first hit into sight when the words of its page come after the text typed', async () => {
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    target.remove();
+    let give: (text: PageText) => void = () => undefined;
+    const late = new Promise<PageText>((resolve) => {
+      give = resolve;
+    });
+    await show((page) => (page === 2 ? late : Promise.resolve({ lines: [] })));
+    press(element('.pdf-view__scroller', HTMLElement), 'f', true);
+    await tick();
+    const field = element('.pdf-view__find input', HTMLInputElement);
+    field.value = 'Total';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    scrolledTo = [];
+    give({
+      lines: [
+        { words: [{ text: 'Total', left: 10, top: 10, width: 30, height: 10 }], endsBlock: true },
+      ],
+    });
+    await late;
+    await tick();
+    flushSync();
+    expect(scrolledTo.length).toBeGreaterThan(0);
+    expect(scrolledTo.at(-1)).toBeGreaterThan(start(1));
   });
 });
 

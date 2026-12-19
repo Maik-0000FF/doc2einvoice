@@ -290,6 +290,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  // Hits that come only once the words of their pages are there, after the
+  // text was typed: the first is brought into sight as it comes.
+  let hadHits = false;
+  $effect(() => {
+    const found = hits.length > 0;
+    if (found && !hadHits) {
+      untrack(showHit);
+    }
+    hadHits = found;
+  });
+
   function stepHit(back: boolean): void {
     const to = nextHit(hitAt, hits.length, back);
     if (to !== undefined) {

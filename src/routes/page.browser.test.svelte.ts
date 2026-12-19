@@ -40,7 +40,7 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cdp, page, server, userEvent, commands } from 'vitest/browser';
+import { cdp, commands, page, server, userEvent } from 'vitest/browser';
 
 import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
@@ -1341,14 +1341,35 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
     await measured();
-    // With the pointer on the PDF, Ctrl+F would search the PDF: it rests on
-    // the strip of the form.
-    await commands.pointerMove('.dock__strip', { x: 4, y: 4 });
+    // The focus in neither pane and the pointer on neither: the search is the
+    // form's (Ctrl+F with the pointer on the PDF is tested below).
+    await commands.pointerMove('.status-bar', { x: 4, y: 4 });
     await userEvent.keyboard('{Control>}f{/Control}');
     await measured();
     // Opened by the search, not by the user: how the next draft starts stays.
     expect(settings.shown.paneFolded).toBe('form');
     expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+  });
+
+  // | Ctrl+F, the focus             | the pointer         | Searches  |
+  // | ----------------------------- | ------------------- | --------- |
+  // | in a field of the form        | on the PDF          | the form  |
+  // | in neither pane               | on the PDF          | the PDF   |
+  it('search what has the focus with Ctrl+F, and the PDF under the pointer only without it', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    await commands.pointerMove('.pdf-view__scroller', { x: 40, y: 40 });
+    found('.draft__form-column input[data-field-value]').focus();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.draft__search')).not.toBeNull();
+    expect(document.querySelector('.pdf-view__find')).toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.pdf-view__find')).not.toBeNull();
   });
 
   it('show the PDF open again with Ctrl+B where it was folded as it went', async () => {

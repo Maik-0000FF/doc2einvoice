@@ -484,6 +484,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // their rows within included, as a field marks its own.
   let pointedRow = $state<string>();
   let focusedRow = $state<string>();
+  // The folded row with the focus as the view of the PDF names what it
+  // frames, so that it brings the first of them into sight as a field does;
+  // apart from the keys of the places.
+  const focusedRowKey = $derived(focusedRow === undefined ? undefined : `row ${focusedRow}`);
 
   // | The row                          | Marks                                 |
   // | -------------------------------- | ------------------------------------- |
@@ -887,15 +891,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Whether Ctrl and F is meant for the PDF: the pointer is on it, or the
-  // focus in it, and it is shown.
+  // | The PDF shown, the focus             | Ctrl and F searches          |
+  // | ------------------------------------ | ---------------------------- |
+  // | in the PDF                           | the PDF                      |
+  // | in the form                          | the form, wherever the pointer is |
+  // | elsewhere, the pointer on the PDF    | the PDF                      |
+  // | elsewhere, the pointer elsewhere     | the form                     |
+  // | the PDF hidden                       | the form                     |
   function pdfAsked(): boolean {
-    return (
-      pdfView !== undefined &&
-      pdfView !== null &&
-      pdfPane !== undefined &&
-      (pdfPane.matches(':hover') || pdfPane.contains(document.activeElement))
-    );
+    if (pdfView === undefined || pdfView === null || pdfPane === undefined) {
+      return false;
+    }
+    const focus = document.activeElement;
+    if (pdfPane.contains(focus)) {
+      return true;
+    }
+    return formPane?.contains(focus) !== true && pdfPane.matches(':hover');
   }
 
   // Opens the list of the filters, the form opened first where it is folded,
@@ -3118,7 +3129,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               {say}
               pointed={settings.shown.markFillShown ? pointedMarks : []}
               focused={settings.shown.markFrameShown ? focusedMarks : []}
-              {focusedKey}
+              focusedKey={focusedKey ?? (focusedMarks.length > 0 ? focusedRowKey : undefined)}
               onpage={(page: number) => {
                 visiblePage = page;
               }}
