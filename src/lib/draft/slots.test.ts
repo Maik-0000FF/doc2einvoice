@@ -35,9 +35,11 @@ import {
   WHOLE_DRAFT,
   withoutProblem,
   withoutRefusals,
+  belongsTo,
   CODE_COUNTRIES,
   codesInCountryOrder,
   COMMON_SCHEMES,
+  USUAL_COUNTRY_SCHEMES,
   SCHEME_CODES,
   schemeOfTerm,
 } from './slots.ts';
@@ -466,9 +468,22 @@ describe('codesInCountryOrder', () => {
   const byCode = (a: string, b: string): number => a.localeCompare(b);
   const codes = ['EM', '9930', '0204', '0088', '9957', '0002'];
   const common = ['EM', '0088'];
+  const order = (
+    country: string | undefined,
+    usual: readonly string[] = [],
+    first: readonly string[] = common,
+  ): string[] => codesInCountryOrder('electronicAddress', codes, first, country, usual, byCode);
 
-  it('offers those of the country first, then the common ones, then the rest', () => {
-    expect(codesInCountryOrder('electronicAddress', codes, common, 'DE', byCode)).toEqual([
+  it('offers those of the country first by name, then the common ones, then the rest', () => {
+    expect(order('DE')).toEqual(['0204', '9930', 'EM', '0088', '0002', '9957']);
+  });
+
+  it('offers the usual ones of the country first, in their order', () => {
+    expect(order('DE', ['9930', '0204'])).toEqual(['9930', '0204', 'EM', '0088', '0002', '9957']);
+  });
+
+  it('leaves out a usual one that is not of the list or not of the country', () => {
+    expect(order('DE', ['ZZZZ', '9957', '9930'])).toEqual([
       '9930',
       '0204',
       'EM',
@@ -479,22 +494,27 @@ describe('codesInCountryOrder', () => {
   });
 
   it('offers the common ones first without a country, or with one no code has', () => {
-    const order = ['EM', '0088', '0002', '0204', '9930', '9957'];
-    expect(codesInCountryOrder('electronicAddress', codes, common, undefined, byCode)).toEqual(
-      order,
-    );
-    expect(codesInCountryOrder('electronicAddress', codes, common, 'XX', byCode)).toEqual(order);
+    const plain = ['EM', '0088', '0002', '0204', '9930', '9957'];
+    expect(order(undefined)).toEqual(plain);
+    expect(order('XX')).toEqual(plain);
   });
 
   it('offers a common code of the country once, among those of the country', () => {
-    expect(codesInCountryOrder('electronicAddress', codes, ['9930', 'EM'], 'DE', byCode)).toEqual([
-      '9930',
-      '0204',
-      'EM',
-      '0002',
-      '0088',
-      '9957',
-    ]);
+    expect(order('DE', [], ['9930', 'EM'])).toEqual(['0204', '9930', 'EM', '0002', '0088', '9957']);
+  });
+
+  it('offers as usual only schemes of their country and of their list', () => {
+    for (const [country, lists] of Object.entries(USUAL_COUNTRY_SCHEMES)) {
+      for (const [list, usual] of Object.entries(lists) as [
+        keyof typeof SCHEME_CODES,
+        readonly string[],
+      ][]) {
+        for (const code of usual) {
+          expect(SCHEME_CODES[list], code).toContain(code);
+          expect(belongsTo(list, code, country), `${country} ${code}`).toBe(true);
+        }
+      }
+    }
   });
 });
 

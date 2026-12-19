@@ -171,6 +171,19 @@ export const PROFILE_SCHEMES: Readonly<
 export const CODE_COUNTRIES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> =
   codeCountries;
 
+/**
+ * The schemes of a country invoices use most, by country and list, most
+ * used first; the country's other schemes follow them by name. A country not
+ * named here offers all its schemes by name. For Germany: the Leitweg-ID of
+ * public buyers, the German VAT identification number as an address, and the
+ * German electronic business address.
+ */
+export const USUAL_COUNTRY_SCHEMES: Readonly<
+  Record<string, Readonly<Partial<Record<SchemeList, readonly string[]>>>>
+> = {
+  DE: { electronicAddress: ['0204', '9930', '0246'], identifier: ['0204', '0246'] },
+};
+
 /** Whether a code of a list belongs to the country. */
 export function belongsTo(list: string, code: string, country: string): boolean {
   const countries = Object.hasOwn(CODE_COUNTRIES, list) ? CODE_COUNTRIES[list] : undefined;
@@ -182,27 +195,34 @@ export function belongsTo(list: string, code: string, country: string): boolean 
 }
 
 /**
- * Codes in the order a field offers them: those of the country first, then
- * the common ones, then all others by their name. Each comes once; none is
- * left out.
+ * Codes in the order a field offers them: those of the country first, the
+ * usual ones of it in their order and the others by name, then the common
+ * ones, then all others by name. Each comes once; none is left out.
  *
  * | Country            | Order                                                  |
  * | ------------------ | ------------------------------------------------------ |
- * | `DE`               | those of Germany in the order of the list, the common ones not among them, the rest by name |
+ * | `DE`               | the usual ones of Germany, its other ones by name, the common ones not among them, the rest by name |
  * | none               | the common ones, the rest by name                      |
  * | one no code has    | as none                                                |
  * | a common code of the country | among those of the country, not twice        |
+ * | a usual one that is not of the list | left out: only codes of the list are offered |
  */
 export function codesInCountryOrder(
   list: string,
   codes: readonly string[],
   common: readonly string[],
   country: string | undefined,
+  usual: readonly string[],
   compare: (a: string, b: string) => number,
 ): string[] {
   const ofCountry =
     country === undefined ? [] : codes.filter((code) => belongsTo(list, code, country));
-  const first = [...ofCountry, ...common.filter((code) => !ofCountry.includes(code))];
+  const usualOfCountry = usual.filter((code) => ofCountry.includes(code));
+  const countryOrder = [
+    ...usualOfCountry,
+    ...ofCountry.filter((code) => !usualOfCountry.includes(code)).sort(compare),
+  ];
+  const first = [...countryOrder, ...common.filter((code) => !countryOrder.includes(code))];
   const rest = codes.filter((code) => !first.includes(code)).sort(compare);
   return [...first, ...rest];
 }

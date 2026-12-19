@@ -106,6 +106,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     COMMON_SCHEMES,
     countryOfTerm,
     PROFILE_SCHEMES,
+    USUAL_COUNTRY_SCHEMES,
     SCHEME_CODES,
     schemeOf,
     schemeOfTerm,
@@ -2191,6 +2192,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         SCHEME_CODES[scheme.list],
         COMMON_SCHEMES[scheme.list],
         country,
+        country === undefined || !Object.hasOwn(USUAL_COUNTRY_SCHEMES, country)
+          ? []
+          : (USUAL_COUNTRY_SCHEMES[country]?.[scheme.list] ?? []),
         (a, b) => i18n.compareNames(nameOf(a), nameOf(b)),
       ).filter((code) => !first.includes(code)),
     ];

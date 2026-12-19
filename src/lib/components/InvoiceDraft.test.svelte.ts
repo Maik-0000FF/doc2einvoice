@@ -1860,7 +1860,7 @@ describe('InvoiceDraft and the scheme of a value', () => {
     expect(options.filter((code) => code === '0204')).toHaveLength(1);
   });
 
-  it("offers the schemes of the buyer's country first, then the common ones", async () => {
+  it("offers the usual schemes of the buyer's country first, then the common ones", async () => {
     const country: DraftSlot = {
       ...READ_NUMBER,
       number: 55,
@@ -1875,7 +1875,7 @@ describe('InvoiceDraft and the scheme of a value', () => {
     };
     await drawWith(ADDRESS, country);
     const options = schemeOptions().map((option) => option.dataset['value']);
-    expect(options.slice(0, 7)).toEqual(['', '0204', '0246', '9930', 'EM', '0088', '0060']);
+    expect(options.slice(0, 7)).toEqual(['', '0204', '9930', '0246', 'EM', '0088', '0060']);
   });
 
   it('frames the choice of a scheme still lacking, until one is chosen', async () => {
