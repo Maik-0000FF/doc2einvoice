@@ -2316,18 +2316,24 @@ mod tests {
     }
 
     /// A movement that ends where it began is no action, though the steps
-    /// it passed were made anew on the way.
+    /// it passed were made anew on the way, with other values than they
+    /// held before: two changes of one field put the other way around
+    /// behind the marker still tell what they did in the order before.
     #[test]
     fn a_movement_back_to_its_start_is_no_action() {
         let number = slot(bt::INVOICE_NUMBER, &[]);
         let mut held = held();
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        super::seek(&mut held, 0, false);
+        let second = held.history.order.steps[1].id;
+        super::reorder(&mut held, second, 0, false);
+        let stale = held.history.order.clone();
         let actions = held.history.back.len();
-        super::seek(&mut held, 0, true);
-        super::seek(&mut held, 1, true);
-        super::seek(&mut held, 2, false);
+        super::seek(&mut held, 2, true);
+        super::seek(&mut held, 0, false);
+        assert_ne!(held.history.order, stale, "the steps were made anew");
         assert_eq!(held.history.back.len(), actions);
-        assert_eq!(held.history.marker(), 2);
+        assert_eq!(held.history.marker(), 0);
     }
 }
