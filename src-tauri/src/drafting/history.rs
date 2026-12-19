@@ -2481,20 +2481,27 @@ mod tests {
         assert_eq!(found(&held, 0).as_deref(), Some("B"));
     }
 
-    /// Changes over the limit, each followed by a step undone and done
-    /// again: no more states are kept than one for each stretch of steps.
+    /// Changes over the limit, after each the marker moved a few steps back
+    /// and on again: the states kept move a place earlier with every step
+    /// folded into the base, and those made again near the marker do not
+    /// pile up beside them.
     #[test]
     fn no_more_states_are_kept_than_one_for_each_stretch() {
+        const BACK: usize = 5;
         let number = slot(bt::INVOICE_NUMBER, &[]);
         let mut held = held();
         for count in 0..STEPS_LIMIT + 3 * super::CHECKPOINT_EVERY {
             assert_eq!(change(&mut held, &number, set(&count.to_string())), Ok(()));
             if count >= STEPS_LIMIT {
-                assert!(undo(&mut held));
-                assert!(redo(&mut held));
+                let marker = held.history.marker();
+                super::seek(&mut held, marker - BACK);
+                super::seek(&mut held, marker);
             }
         }
-        super::replay(&mut held, 0);
-        assert!(held.history.kept.len() <= STEPS_LIMIT / super::CHECKPOINT_EVERY + 1);
+        let kept = held.history.kept.len();
+        assert!(
+            kept <= STEPS_LIMIT / super::CHECKPOINT_EVERY + 1,
+            "{kept} kept"
+        );
     }
 }
