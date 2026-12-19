@@ -17,7 +17,7 @@ use doc2einvoice_validation::Profile;
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
 use super::history::{Content, History};
-use super::legal::TaxLawChoice;
+use super::legal::{self, TaxLawChoice};
 use super::numbering::Numbering;
 use super::pages::Original;
 use super::text::PageText;
@@ -59,6 +59,10 @@ pub struct Held {
     /// The name of a tax law the draft file chose that this version does not
     /// know, written back on saving until the user chooses a law.
     pub tax_law_unread: Option<String>,
+    /// The country whose law was found last while the tax law is chosen
+    /// automatically: its law is checked on while nothing names a country
+    /// ([`legal::law_check`]). It is saved with the draft.
+    pub law_kept: Option<String>,
     /// How often the draft was changed since it was read: its values, its
     /// profile or its tax law.
     pub revision: u64,
@@ -111,6 +115,7 @@ impl Held {
             profile: DEFAULT_PROFILE,
             tax_law: TaxLawChoice::Automatic,
             tax_law_unread: None,
+            law_kept: None,
             revision: FIRST_REVISION,
             saved_as: None,
             saved_revision: FIRST_REVISION,
@@ -167,8 +172,16 @@ impl Held {
     }
 
     /// Counts a change of the draft.
-    pub const fn count_change(&mut self) {
+    pub fn count_change(&mut self) {
         self.revision = self.revision.saturating_add(1);
+        self.keep_law();
+    }
+
+    /// Notes the country the draft names now, if any, as the one found last.
+    pub fn keep_law(&mut self) {
+        if let legal::Detected::Country(country, _) = legal::detected(&self.draft.entries) {
+            self.law_kept = Some(country);
+        }
     }
 
     /// Writes the draft for a profile. Returns whether that changed it.

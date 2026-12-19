@@ -594,7 +594,11 @@ impl<'a> Standing<'a> {
                 .any(there)
             // The law demands nothing within an occurrence.
             || (target.within.is_empty()
-                && legal_places(&entries, &added, law_check(self.held.tax_law, &detected(&entries)))
+                && legal_places(&entries, &added, law_check(
+                    self.held.tax_law,
+                    &detected(&entries),
+                    self.held.law_kept.as_deref(),
+                ))
                     .iter()
                     .any(|place| there(&place.slot)))
     }

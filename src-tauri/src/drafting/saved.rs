@@ -93,6 +93,9 @@ pub struct Saved {
     /// know, as a later one may write: the draft is checked automatically,
     /// and the name is written back while that stays so ([`saved_tax_law`]).
     pub tax_law_unread: Option<String>,
+    /// The country whose law was found last, checked on while the draft
+    /// names none ([`super::legal::law_check`]).
+    pub law_kept: Option<String>,
 }
 
 /// Why a draft file was not opened.
@@ -131,6 +134,10 @@ struct SavedDraft {
     /// choice existed holds none, and is checked automatically.
     #[serde(default = "automatic")]
     tax_law: String,
+    /// The country whose law was found last; a file written before this
+    /// was kept holds none, and an older version leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    law_kept: Option<String>,
     entries: Vec<SavedEntry>,
     read: Vec<SavedRead>,
     added: Vec<SavedSlot>,
@@ -270,6 +277,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
         pdf_sha256: sha256_hex(&saved.pdf),
         profile: saved.profile.into(),
         tax_law: saved_tax_law(saved.tax_law, saved.tax_law_unread.as_deref()),
+        law_kept: saved.law_kept.clone(),
         entries: saved.draft.entries.iter().map(SavedEntry::of).collect(),
         read: saved
             .read
@@ -405,6 +413,8 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
         profile: draft.profile.into(),
         tax_law,
         tax_law_unread,
+        // Only the code of a country is kept: anything else is dropped.
+        law_kept: draft.law_kept.filter(|code| country_code(code).is_some()),
     };
     if is_sound(&saved) {
         Ok(saved)
@@ -565,6 +575,20 @@ mod tests {
     /// The draft every test keeps: a value read with its place on a page, a
     /// value the user typed over one read, an address with its scheme, a
     /// place added, under XRechnung.
+    /// The country found last is written and read back; a value that is no
+    /// code of a country is dropped.
+    #[test]
+    fn the_country_found_last_is_saved_with_the_draft() -> std::io::Result<()> {
+        let saved = Saved {
+            law_kept: Some("DE".to_owned()),
+            ..sample()
+        };
+        let read = read(&write(&saved)?, LARGEST_PDF)
+            .map_err(|refused| std::io::Error::other(format!("{refused:?}")))?;
+        assert_eq!(read.law_kept.as_deref(), Some("DE"));
+        Ok(())
+    }
+
     fn sample() -> Saved {
         let line = vec![Occurrence {
             group: bg::LINE,
@@ -623,6 +647,7 @@ mod tests {
             profile: Profile::XRechnung,
             tax_law: TaxLawChoice::Automatic,
             tax_law_unread: None,
+            law_kept: None,
         }
     }
 
@@ -649,6 +674,7 @@ mod tests {
         let later = Saved {
             tax_law: TaxLawChoice::Automatic,
             tax_law_unread: Some("at".to_owned()),
+            law_kept: None,
             ..sample()
         };
         assert_eq!(read(&write(&later)?, LARGEST_PDF), Ok(later));

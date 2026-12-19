@@ -560,6 +560,10 @@ pub enum LawCheck {
     /// The country chosen or found is one whose law the program does not
     /// hold.
     NotHeld(&'static str),
+    /// Chosen automatically, nothing names a country now, and the law of
+    /// the country found last is checked on: deleting the country does not
+    /// switch the check off unseen.
+    Kept(&'static TaxLaw),
 }
 
 /// Which tax law is checked for a draft, by the choice of the user and what
@@ -574,11 +578,13 @@ pub enum LawCheck {
 /// | automatic  | no code of a country | none: no code of a country   |
 /// | automatic  | nothing             | none: no country              |
 /// | automatic  | values that differ  | none: they differ, and where   |
+/// | automatic  | nothing, `DE` found last | the law of Germany, kept |
+/// | automatic  | nothing, `AT` found last | none: no country          |
 /// | `DE`       | anything            | the law of Germany            |
 /// | `AT`       | anything            | none: its law is not held, named |
 /// | unchecked  | anything            | none: so chosen               |
 #[must_use]
-pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
+pub fn law_check(choice: TaxLawChoice, detected: &Detected, kept: Option<&str>) -> LawCheck {
     let country: &str = match choice {
         TaxLawChoice::Unchecked => return LawCheck::Unchecked,
         TaxLawChoice::Country(country) => country,
@@ -586,7 +592,11 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
             Detected::Country(country, _) => country,
             Detected::NotACountry(_) => return LawCheck::NotACountry,
             Detected::Differs(found) => return LawCheck::Differs(*found),
-            Detected::Nothing => return LawCheck::NoCountry,
+            Detected::Nothing => {
+                return kept
+                    .and_then(tax_law_of)
+                    .map_or(LawCheck::NoCountry, LawCheck::Kept);
+            }
         },
     };
     tax_law_of(country).map_or_else(
@@ -617,6 +627,7 @@ pub fn demanded_by_law_once_cleared(
     entries: &[Entry],
     added: &[&Slot],
     choice: TaxLawChoice,
+    kept: Option<&str>,
 ) -> BTreeMap<Slot, Vec<&'static LegalDuty>> {
     let named: BTreeSet<u16> = TAX_LAWS
         .iter()
@@ -638,7 +649,7 @@ pub fn demanded_by_law_once_cleared(
         .cloned()
         .filter_map(|place| {
             let rest = without(entries, &place);
-            legal_places(&rest, &empty, law_check(choice, &detected(&rest)))
+            legal_places(&rest, &empty, law_check(choice, &detected(&rest), kept))
                 .into_iter()
                 .find(|legal| legal.slot == place)
                 .map(|legal| (place, legal.demands))
@@ -663,7 +674,7 @@ pub fn demanded_by_law_once_cleared(
 /// | Germany, the start of a period added, still empty  | that, in place of the delivery date |
 #[must_use]
 pub fn legal_places(entries: &[Entry], added: &[&Slot], check: LawCheck) -> Vec<LegalPlace> {
-    let LawCheck::Checked(law) = check else {
+    let (LawCheck::Checked(law) | LawCheck::Kept(law)) = check else {
         return Vec::new();
     };
     let mut places: BTreeMap<Slot, Vec<&'static LegalDuty>> = BTreeMap::new();
@@ -897,7 +908,7 @@ mod tests {
         legal_places(
             entries,
             &[],
-            law_check(TaxLawChoice::Automatic, &detected(entries)),
+            law_check(TaxLawChoice::Automatic, &detected(entries), None),
         )
     }
 
@@ -1504,7 +1515,7 @@ mod tests {
         ];
         for (choice, detected, expected) in rows {
             assert_eq!(
-                law_check(choice, &detected),
+                law_check(choice, &detected, None),
                 expected,
                 "{choice:?}, {detected:?}"
             );
@@ -1536,7 +1547,7 @@ mod tests {
     #[test]
     fn a_place_added_takes_the_place_of_the_one_the_law_names() {
         let draft = german(vec![]);
-        let check = law_check(TaxLawChoice::Automatic, &detected(&draft));
+        let check = law_check(TaxLawChoice::Automatic, &detected(&draft), None);
         let places = |added: &[&Slot]| -> Vec<u16> {
             legal_places(&draft, added, check)
                 .iter()
@@ -1568,13 +1579,18 @@ mod tests {
         let austrian = vec![value(bt::SELLER_COUNTRY_CODE, "AT")];
         let found = detected(&austrian);
         assert!(
-            legal_places(&austrian, &[], law_check(TaxLawChoice::Automatic, &found)).is_empty()
+            legal_places(
+                &austrian,
+                &[],
+                law_check(TaxLawChoice::Automatic, &found, None)
+            )
+            .is_empty()
         );
         assert!(
             !legal_places(
                 &austrian,
                 &[],
-                law_check(TaxLawChoice::Country("DE"), &found)
+                law_check(TaxLawChoice::Country("DE"), &found, None)
             )
             .is_empty()
         );
@@ -1583,7 +1599,7 @@ mod tests {
             legal_places(
                 &german,
                 &[],
-                law_check(TaxLawChoice::Unchecked, &detected(&german))
+                law_check(TaxLawChoice::Unchecked, &detected(&german), None)
             )
             .is_empty()
         );
@@ -1617,7 +1633,7 @@ mod tests {
         let seller = FoundIn::SellerCountry;
         assert_eq!(detected(&both("XX", "DE")), Detected::Differs(seller));
         assert_eq!(
-            law_check(TaxLawChoice::Automatic, &Detected::Differs(seller)),
+            law_check(TaxLawChoice::Automatic, &Detected::Differs(seller), None),
             LawCheck::Differs(seller)
         );
         let vats = |term: u16| vec![value(term, "DE123456789"), value(term, "ATU12345678")];
@@ -1648,6 +1664,27 @@ mod tests {
         );
         assert_eq!(country_code(" de "), Some("DE"));
         assert_eq!(country_code("Deutschland"), None);
+    }
+
+    /// Checked automatically, a draft that names no country now is checked
+    /// by the law of the country found last, where the program holds it.
+    #[test]
+    fn the_law_found_last_is_kept_while_no_country_is_named() -> Result<(), &'static str> {
+        let germany = tax_law_of("DE").ok_or("the law of Germany is held")?;
+        assert_eq!(
+            law_check(TaxLawChoice::Automatic, &Detected::Nothing, Some("DE")),
+            LawCheck::Kept(germany)
+        );
+        assert_eq!(
+            law_check(TaxLawChoice::Automatic, &Detected::Nothing, Some("AT")),
+            LawCheck::NoCountry
+        );
+        assert_eq!(
+            law_check(TaxLawChoice::Unchecked, &Detected::Nothing, Some("DE")),
+            LawCheck::Unchecked
+        );
+        assert!(!legal_places(&[], &[], LawCheck::Kept(germany)).is_empty());
+        Ok(())
     }
 
     #[test]

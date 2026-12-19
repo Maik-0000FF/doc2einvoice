@@ -961,6 +961,7 @@ mod tests {
             profile: Profile::En16931,
             tax_law: crate::drafting::legal::TaxLawChoice::Automatic,
             tax_law_unread: None,
+            law_kept: None,
         }
     }
 

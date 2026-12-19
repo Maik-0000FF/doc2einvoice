@@ -184,7 +184,7 @@ fn replaceable(
 fn judged_as(held: &Held, converted: Converted) -> Judged {
     let entries = &held.draft.entries;
     let found = detected(entries);
-    let check = law_check(held.tax_law, &found);
+    let check = law_check(held.tax_law, &found, held.law_kept.as_deref());
     let differences = match &converted {
         Converted::Invoice(_) => recalculate(&held.draft, &[]),
         Converted::Problems(problems) => recalculate(&held.draft, problems),
@@ -375,6 +375,22 @@ mod tests {
                 })
             })
             .collect()
+    }
+
+    /// A draft that named Germany and names no country any more is checked
+    /// by German law on, as the country found last; one chosen otherwise
+    /// is not.
+    #[test]
+    fn a_draft_that_lost_its_country_keeps_the_law_found_last() {
+        let mut held = held(least(), TaxLawChoice::Automatic);
+        held.keep_law();
+        assert_eq!(held.law_kept.as_deref(), Some("DE"));
+        held.draft.entries.clear();
+        held.keep_law();
+        assert_eq!(held.law_kept.as_deref(), Some("DE"));
+        assert!(matches!(judge(&held).check(), super::LawCheck::Kept(law) if law.country == "DE"));
+        held.tax_law = TaxLawChoice::Unchecked;
+        assert_eq!(judge(&held).check(), super::LawCheck::Unchecked);
     }
 
     // The table of Judged, row by row.

@@ -316,7 +316,8 @@ impl ValuedDemands {
     fn of(held: &Held, offered: &[Slot]) -> Self {
         let entries = &held.draft.entries;
         let added: Vec<&Slot> = held.added.iter().collect();
-        let by_law = demanded_by_law_once_cleared(entries, &added, held.tax_law);
+        let by_law =
+            demanded_by_law_once_cleared(entries, &added, held.tax_law, held.law_kept.as_deref());
         let mut staying = demanded_once_cleared(entries, &added, held.profile);
         staying.extend(by_law.keys().cloned());
         let by_conversion = asked_by_the_conversion_once_cleared(entries, &added);
@@ -351,6 +352,7 @@ impl Asked {
                 judged.check(),
                 seller_country(&held.draft.entries),
                 held.tax_law_unread.as_deref().and_then(country_code),
+                held.law_kept.as_deref(),
             ),
         }
     }
@@ -1712,6 +1714,7 @@ impl Default for TaxLawView {
             LawCheck::NoCountry,
             None,
             None,
+            None,
         )
     }
 }
@@ -1723,6 +1726,7 @@ impl TaxLawView {
         check: LawCheck,
         seller: Option<&str>,
         kept: Option<&str>,
+        law_kept: Option<&str>,
     ) -> Self {
         Self {
             choice: choice.into(),
@@ -1730,7 +1734,7 @@ impl TaxLawView {
             seller: seller.map(str::to_owned),
             kept: kept.map(str::to_owned),
             check: check.into(),
-            automatic: law_check(TaxLawChoice::Automatic, detected).into(),
+            automatic: law_check(TaxLawChoice::Automatic, detected, law_kept).into(),
             countries: listed_countries()
                 .into_iter()
                 .map(|(country, held)| TaxCountryView {
@@ -1895,6 +1899,12 @@ pub enum LawCheckView {
         /// The code of the country.
         country: String,
     },
+    /// Chosen automatically, nothing names a country now, and the law of
+    /// the country found last is checked on.
+    Kept {
+        /// The code of the country.
+        country: String,
+    },
 }
 
 impl From<LawCheck> for LawCheckView {
@@ -1911,6 +1921,9 @@ impl From<LawCheck> for LawCheckView {
             },
             LawCheck::NotHeld(country) => Self::NotHeld {
                 country: country.to_owned(),
+            },
+            LawCheck::Kept(law) => Self::Kept {
+                country: law.country.to_owned(),
             },
         }
     }
@@ -2840,7 +2853,7 @@ mod tests {
         let lacking: Vec<u16> = legal_places(
             &entries,
             &[],
-            law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
+            law_check(TaxLawChoice::Country("DE"), &Detected::Nothing, None),
         )
         .iter()
         .map(|place| place.slot.term)
