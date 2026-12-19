@@ -1994,7 +1994,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (sentFor === undefined || ids.length === 0) {
       return;
     }
-    const along = await historyDependents(sentFor, ids);
+    // In turn with the changes before, on the draft as they left it.
+    const along = await sendInTurn(() => historyDependents(sentFor, ids));
     if (along.length === 0) {
       await change(WHOLE_DRAFT, (draftId) => historyDelete(draftId, ids));
       return;

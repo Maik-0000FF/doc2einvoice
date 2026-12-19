@@ -705,7 +705,8 @@ fn made(
 pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
     // A change elsewhere while a step is revised ends the revising first:
     // the marker goes back, so that the change follows every step made.
-    if !revises_place_of(held, &input) {
+    let in_place = revises_place_of(held, &input);
+    if !in_place {
         revised(held);
     }
     let (did, before, whole) = made(held, |held| input.make(held))?;
@@ -756,7 +757,8 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
         occurrences,
         made,
     });
-    if revised_in_place(held, &step) {
+    if in_place {
+        revised_in_place(held, step);
         return Ok(());
     }
     let history = &mut held.history;
@@ -1050,6 +1052,9 @@ pub fn seek(held: &mut Held, slot: usize, moving: bool) {
 /// | at its own place                          | as it was; nothing is taken |
 /// | not in the history                        | as it was; nothing is taken |
 pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool) {
+    // A step being revised is left first: the marker goes back to where it
+    // stood, as for every action on the history.
+    revised(held);
     let order = &held.history.order;
     let Some(from) = order.steps.iter().position(|step| step.id == id) else {
         return;
@@ -1087,6 +1092,7 @@ pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool) {
 /// made again. One not in the history is left out; none at all changes
 /// nothing.
 pub fn suppress(held: &mut Held, ids: &[StepId], suppressed: bool) {
+    revised(held);
     let order = &held.history.order;
     let concerned: Vec<StepId> = order
         .steps
@@ -1177,6 +1183,7 @@ pub fn take_alone(held: &mut Held, id: StepId, back: bool) {
 /// them are not deleted with them unless they are named too: ask for them
 /// with [`dependents`] first. None of the history changes nothing.
 pub fn delete(held: &mut Held, ids: &[StepId]) {
+    revised(held);
     let order = &held.history.order;
     let gone_before = order.steps[..order.marker.min(order.steps.len())]
         .iter()
@@ -1242,34 +1249,22 @@ fn revises_place_of(held: &Held, input: &Input) -> bool {
     })
 }
 
-// | While a step is revised, a new step     | Then                              |
-// | ---------------------------------------- | --------------------------------- |
-// | changes the place the step changed       | takes its place, under its name:  |
-// |                                          | one action, taken back to the     |
-// |                                          | step as it was                    |
-// | changes another place, or does another    | stands at the marker as any new   |
-// | thing                                    | step; the revising ends there     |
-fn revised_in_place(held: &mut Held, step: &Arc<Step>) -> bool {
+// A new step at the place of the step being revised, as [`revises_place_of`]
+// alone decides it, takes its place under its name: one action, taken back
+// to the step as it was and the marker where it stood before the revising.
+// A change elsewhere ended the revising before it was made.
+fn revised_in_place(held: &mut Held, step: Arc<Step>) {
     let history = &mut held.history;
     let Some(revising) = history.revising else {
-        return false;
+        return;
     };
     let order = &history.order;
-    let at = order.steps.iter().position(|each| each.id == revising.id);
-    let same_place = |one: &Input, other: &Input| matches!((one, other), (Input::Change { place: a, .. }, Input::Change { place: b, .. }) if a == b);
-    let Some(at) = at.filter(|at| {
-        at + 1 == order.marker
-            && order
-                .steps
-                .get(*at)
-                .is_some_and(|old| same_place(&old.input, &step.input))
-    }) else {
-        history.revising = None;
-        return false;
+    let Some(at) = order.steps.iter().position(|each| each.id == revising.id) else {
+        return;
     };
     let mut before = order.clone();
     before.marker = revising.back_to.min(before.steps.len());
-    let mut replaced = Step::clone(step);
+    let mut replaced = Arc::unwrap_or_clone(step);
     replaced.id = revising.id;
     let replaced = Arc::new(replaced);
     history.back.push(Taken {
@@ -1285,7 +1280,6 @@ fn revised_in_place(held: &mut Held, step: &Arc<Step>) -> bool {
     // Made again from it on, so that what it left before and after it is
     // told as the order has it now.
     replay(held, at);
-    true
 }
 
 /// Begins to revise a step: the marker goes just behind it, as a state of
@@ -2606,6 +2600,30 @@ mod tests {
         super::take_alone(&mut held, ids[2], false);
         assert_eq!(suppressed(&held), [false, false, false]);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+    }
+
+    /// Suppressing while a step is revised leaves the revising first: the
+    /// marker is back where it stood, the steps after the revised one made.
+    #[test]
+    fn an_action_on_the_history_while_revising_puts_the_marker_back() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        let ids: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
+        super::revise(&mut held, ids[0]);
+        super::suppress(&mut held, &[ids[1]], true);
+        assert_eq!(held.history.marker(), 3);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+        super::revise(&mut held, ids[0]);
+        super::delete(&mut held, &[ids[1]]);
+        assert_eq!(held.history.marker(), 2);
+        super::revise(&mut held, ids[0]);
+        super::reorder(&mut held, ids[2], 0, true);
+        assert_eq!(held.history.marker(), 2);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
     }
 
     /// A change of another place while a step is revised is a step of its
