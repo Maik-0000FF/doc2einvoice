@@ -1022,6 +1022,9 @@ fn first_change(one: &Order, other: &Order) -> usize {
 /// |                           | the marker stands elsewhere than before |
 /// | no, alone                 | one action, if the marker moved         |
 pub fn seek(held: &mut Held, slot: usize, moving: bool) {
+    // A step being revised is left first, as for every action on the
+    // history: the slot asked for counts from where the marker stood.
+    revised(held);
     let history = &mut held.history;
     let to = slot.min(history.order.steps.len());
     if history.moving.is_none() {
@@ -2622,6 +2625,24 @@ mod tests {
         assert_eq!(held.history.marker(), 2);
         super::revise(&mut held, ids[0]);
         super::reorder(&mut held, ids[2], 0, true);
+        assert_eq!(held.history.marker(), 2);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
+    }
+
+    /// The marker moved while a step is revised goes where it is asked to,
+    /// and stays there once the revising would have ended.
+    #[test]
+    fn the_marker_moved_while_revising_stays_where_it_was_moved() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        let first = held.history.order.steps[0].id;
+        super::revise(&mut held, first);
+        super::seek(&mut held, 2, false);
+        super::revised(&mut held);
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
     }
