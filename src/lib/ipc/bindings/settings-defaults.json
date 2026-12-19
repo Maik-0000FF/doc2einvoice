@@ -15,6 +15,7 @@
   "originsShown": true,
   "differencesShown": true,
   "historyBarShown": true,
+  "historyPlayShown": true,
   "enterKey": "take",
   "notificationsShown": true,
   "notificationPlace": "bottomRight",

@@ -71,7 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition, Additions } from '#lib/draft/additions.ts';
-  import type { HistoryWay } from '#lib/draft/steps.ts';
+  import type { HistoryChoice, HistoryWay } from '#lib/draft/steps.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
@@ -129,8 +129,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
     togglePdf: () => void;
-    undo: (step?: number) => Promise<void>;
-    redo: (step?: number) => Promise<void>;
+    undo: () => Promise<void>;
+    redo: () => Promise<void>;
+    chooseInHistory: (way: HistoryWay, choice: HistoryChoice) => Promise<void>;
     chooseStandard: (profile: ProfileKind) => void;
     chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -1007,6 +1008,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrecent={openRecent}
       menus={ribbonMenus}
       onmenu={chooseInRibbon}
+      history={activeDraft?.status?.historyLists}
+      onhistory={(way: HistoryWay, choice: HistoryChoice) => {
+        void shownDraft()?.chooseInHistory(way, choice);
+      }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',

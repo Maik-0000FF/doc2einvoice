@@ -152,6 +152,7 @@ describe('statusTone', () => {
     lawToMend: false,
     conversion: 'incomplete',
     history: { undo: false, redo: false },
+    historyLists: { undo: [], redo: [] },
     ...part,
   });
 

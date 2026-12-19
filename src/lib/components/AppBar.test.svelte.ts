@@ -37,6 +37,7 @@ import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import { say } from '#lib/i18n/i18n.svelte.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+import type { HistoryChoice, HistoryLists, HistoryWay } from '#lib/draft/steps.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
 import AppBar from './AppBar.svelte';
@@ -98,12 +99,14 @@ let component: ReturnType<typeof mount> | undefined;
 let reported: (AppAction | number)[];
 let added: Addition[];
 let taxLawsChosen: TaxLawChoiceView[];
+let historyChosen: [HistoryWay, HistoryChoice][];
 
 function draw(
   states: AppActionStates,
   recent: readonly RecentEntry[] = [],
   additions: readonly MenuEntry<Addition>[] = [],
   taxLaw?: { label: string; on?: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] },
+  history: HistoryLists = { undo: [], redo: [] },
 ): void {
   component = mount(AppBar, {
     target,
@@ -136,6 +139,10 @@ function draw(
         } else if (choice.menu === 'taxLaw') {
           taxLawsChosen.push(choice.choice);
         }
+      },
+      history,
+      onhistory: (way: HistoryWay, choice: HistoryChoice) => {
+        historyChosen.push([way, choice]);
       },
     },
   });
@@ -183,6 +190,7 @@ beforeEach(() => {
   reported = [];
   added = [];
   taxLawsChosen = [];
+  historyChosen = [];
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -509,16 +517,41 @@ describe('AppBar', () => {
     expect(reported).toEqual([]);
   });
 
-  it('takes the last action back by its button, and names its key in the hint', () => {
+  it('lists the last action and each change at its button, and takes back what is chosen', () => {
     const on = { available: true, running: false };
-    draw({ ...STATES, undo: on, redo: on });
+    draw({ ...STATES, undo: on, redo: on }, [], [], undefined, {
+      undo: [{ id: 7, name: 'Third', value: 'RE-3' }],
+      redo: [],
+    });
     ribbonButton('Undo')?.click();
-    ribbonButton('Redo')?.click();
     flushSync();
-    expect(reported).toEqual(['undo', 'redo']);
-    expect(target.querySelector('[role="menuitem"]')).toBeNull();
+    const rows = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map((row) => row.querySelector('.menu__label')?.textContent)).toEqual([
+      'Undo the last action',
+      'Third',
+    ]);
+    rows[1]?.click();
+    flushSync();
+    ribbonButton('Undo')?.click();
+    flushSync();
+    target.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+    flushSync();
+    expect(historyChosen).toEqual([
+      ['undo', 7],
+      ['undo', 'last'],
+    ]);
+    expect(reported).toEqual([]);
     expect(cardOf('Undo')?.keys).toBe('Ctrl+Z');
     expect(cardOf('Redo')?.keys).toBe('Ctrl+Y');
+  });
+
+  it('can be used to list changes taken back where no action is left to redo', () => {
+    draw(STATES, [], [], undefined, {
+      undo: [],
+      redo: [{ id: 3, name: 'First', value: undefined }],
+    });
+    expect(ribbonButton('Redo')?.disabled).toBe(false);
+    expect(ribbonButton('Undo')?.disabled).toBe(true);
   });
 
   it('names the files opened last in the file menu, and opens one chosen', () => {

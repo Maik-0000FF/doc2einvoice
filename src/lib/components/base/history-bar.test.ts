@@ -7,7 +7,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  chosenAfter,
   contentWidth,
+  dropChangesNothing,
+  dropLine,
   edgePull,
   edgeRoll,
   grabWidth,
@@ -109,5 +112,42 @@ describe('transportSlot', () => {
     ['last', 0, 4],
   ] as const)('%s from %i', (way, marker, slot) => {
     expect(transportSlot(way, marker, 4)).toBe(slot);
+  });
+});
+
+describe('chosenAfter', () => {
+  const ORDER = [1, 2, 3, 4];
+  const click = (id: number, toggle = false, range = false) => ({ id, toggle, range });
+  it.each([
+    ['alone', click(3), [1], 1, [3], 3],
+    ['with Ctrl, not chosen', click(3, true), [1], 1, [1, 3], 3],
+    ['with Ctrl, chosen', click(1, true), [1, 3], 1, [3], 1],
+    ['with Shift', click(4, false, true), [2], 2, [2, 3, 4], 2],
+    ['with Shift, backwards', click(1, false, true), [3], 3, [1, 2, 3], 3],
+    ['with Shift and Ctrl', click(3, true, true), [1], 2, [1, 2, 3], 2],
+    ['with Shift, nothing counted', click(2, false, true), [], undefined, [2], 2],
+  ] as const)('%s', (_case, clicked, chosen, from, after, nextFrom) => {
+    expect(chosenAfter(clicked, ORDER, chosen, from)).toEqual({ chosen: after, from: nextFrom });
+  });
+});
+
+describe('dropLine', () => {
+  it('stands in the slot, or beside the marker on the side the step goes to', () => {
+    expect(dropLine(1, false, 3, 3, GEOMETRY, 2)).toBe(46);
+    expect(dropLine(1, true, 1, 3, GEOMETRY, 2)).toBe(46 - 8);
+    expect(dropLine(1, false, 1, 3, GEOMETRY, 2)).toBe(46 + 8);
+  });
+});
+
+describe('dropChangesNothing', () => {
+  it.each([
+    ['at its own place, made', 0, 0, false, 2, true],
+    ['just after itself, made', 0, 1, false, 2, true],
+    ['further on', 0, 3, false, 2, false],
+    ['its place, but over to behind the marker', 1, 2, false, 2, false],
+    ['its place, behind the marker, dropped before it', 2, 2, true, 2, false],
+    ['its place, behind the marker, dropped behind it', 2, 2, false, 2, true],
+  ] as const)('%s', (_case, at, slot, before, marker, nothing) => {
+    expect(dropChangesNothing(at, slot, before, marker)).toBe(nothing);
   });
 });

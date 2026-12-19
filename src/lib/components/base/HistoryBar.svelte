@@ -29,21 +29,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a drag is held near an edge of the steps       | they roll that way, faster nearer the |
   // |                                                | edge, also with the pointer still     |
   // | the wheel turns over the steps                 | they scroll across                    |
+  // | a step clicked, with Ctrl, with Shift          | chosen alone, one more or less, a     |
+  // |                                                | range (history-bar.ts)                |
+  // | a right click, the key of the menu, Shift+F10  | the menu of the steps chosen; one not |
+  // | on a step                                      | chosen is chosen alone first          |
+  // | Delete on a step                               | the steps chosen are to be deleted    |
+  // | Escape on a step, steps chosen                 | none chosen                           |
+  // | a step double-clicked                          | it is to be edited                    |
+  // | a step dragged                                 | a line where it would go; let go, it  |
+  // |                                                | goes there, unless that is its place  |
+  // | a right click on the transport                 | its menu                              |
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import SkipBack from '@lucide/svelte/icons/skip-back';
   import SkipForward from '@lucide/svelte/icons/skip-forward';
-  import { untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
+  import { MAC_OS } from './actions.ts';
   import { announce } from './announce.ts';
   import Button from './Button.svelte';
+  import { dragStarted } from './dock.ts';
   import HistoryChip from './HistoryChip.svelte';
   import {
+    chosenAfter,
     contentWidth,
+    dropChangesNothing,
+    dropLine,
     EDGE_TOKENS,
     edgePull,
     edgeRoll,
@@ -52,6 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type HistoryGeometry,
     type HistoryStepShown,
     type HistoryTexts,
+    DROP_GAP_TOKEN,
     PLAY_TOKEN,
     slotAt,
     slotMiddle,
@@ -59,6 +75,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './history-bar.ts';
   import type { IconDrawing } from './icon.ts';
   import { KEY } from './keys.ts';
+  import Menu from './Menu.svelte';
+  import type { MenuEntry } from './menu.ts';
   import { MAIN_BUTTON } from './pointer.ts';
   import { scrollArea } from './scroll-area.ts';
   import { toolbarMove } from './toolbar.ts';
@@ -68,20 +86,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
     steps,
     marker,
     texts,
+    playShown = true,
     onseek,
     onshow,
     onpoint,
+    menu,
+    onchoose,
+    ondelete,
+    onedit,
+    onreorder,
+    controls,
+    oncontrol,
   }: {
     steps: readonly HistoryStepShown[];
     /** The slot of the marker: how many steps stand before it. */
     marker: number;
     texts: HistoryTexts;
+    /** Whether the transport shows its button that plays. */
+    playShown?: boolean;
     /** Sets the marker to a slot; `moving` while the movement goes on. */
     onseek: (slot: number, moving: boolean) => Promise<void>;
     /** Shows the field of a step. */
     onshow: (id: number) => void;
     /** The pointer or the focus came onto a step, or left them all. */
     onpoint: (id: number | undefined) => void;
+    /** The entries of the menu of the steps chosen, the one asked at first among them. */
+    menu: (chosen: readonly number[]) => readonly MenuEntry<string>[];
+    onchoose: (entry: string, chosen: readonly number[]) => void;
+    /** The steps chosen are to be deleted. */
+    ondelete: (chosen: readonly number[]) => void;
+    /** A step is to be edited. */
+    onedit: (id: number) => void;
+    /** A step is to go to a slot, on a side of the marker where it is the marker's. */
+    onreorder: (id: number, slot: number, before: boolean) => void;
+    /** The entries of the menu of the transport. */
+    controls: () => readonly MenuEntry<string>[];
+    oncontrol: (entry: string) => void;
   } = $props();
 
   type Transport = 'first' | 'back' | 'on' | 'last';
@@ -111,6 +151,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let playing = $state<{ timer: ReturnType<typeof setTimeout>; sent: number }>();
   // The step the keys reach in the steps.
   let focusAt = $state(0);
+  // The steps chosen, in the order of the steps, and the one a range is
+  // counted from. Steps that went are no longer chosen.
+  let chosen = $state<readonly number[]>([]);
+  let chosenFrom: number | undefined;
+  $effect(() => {
+    const ids = steps.map((step) => step.id);
+    untrack(() => {
+      if (chosen.some((id) => !ids.includes(id))) {
+        chosen = chosen.filter((id) => ids.includes(id));
+      }
+    });
+  });
+  // A step pressed, and once it is dragged where it would go; the click that
+  // ends a drag is no click.
+  let pressed: { id: number; at: number; x: number; y: number } | undefined;
+  let moved = $state<{ id: number; at: number; slot: number; before: boolean }>();
+  let swallowClick = false;
+  // The menu open: of the steps or of the transport, where it was asked.
+  let menuAt = $state<{
+    kind: 'steps' | 'controls';
+    x: number;
+    y: number;
+    chosen: readonly number[];
+  }>();
+  let menuPoint = $state<HTMLElement>();
+  let menuShown = $state<{ openMenu: () => boolean }>();
+  let bar = $state<HTMLElement>();
   // The steps as their blocks, to give the focus to.
   const chips: ({ focus: () => void } | undefined)[] = [];
 
@@ -256,16 +323,114 @@ SPDX-License-Identifier: GPL-3.0-or-later
     rolling ??= { frame: requestAnimationFrame(roll), at: performance.now() };
   }
 
-  // The marker goes where the pointer is, and the draft with it.
+  // The marker goes where the pointer is, and the draft with it; a step
+  // dragged shows where it would go.
   function follow(): void {
     const shape = geometry();
-    if (dragged === undefined || shape === undefined || pointerX === undefined) {
+    if (shape === undefined || pointerX === undefined) {
       return;
     }
-    const { slot } = slotAt(along(pointerX), count, marker, shape);
-    if (slot !== dragged) {
+    const { slot, before } = slotAt(along(pointerX), count, marker, shape);
+    if (moved !== undefined) {
+      moved = { ...moved, slot, before };
+      return;
+    }
+    if (dragged !== undefined && slot !== dragged) {
       dragged = slot;
       void onseek(slot, true);
+    }
+  }
+
+  // | A step pressed, then                 | The bar                              |
+  // | ------------------------------------ | ------------------------------------ |
+  // | let go where it was pressed           | a click, as every button             |
+  // | moved past the distance of a drag     | dragged: a line where it would go,   |
+  // |                                      | rolling at the edges                 |
+  // | let go after a drag                   | it goes there, unless that is its    |
+  // |                                      | place; the click after it is none    |
+  function pressStep(event: PointerEvent, id: number, at: number): void {
+    if (event.button !== MAIN_BUTTON) {
+      return;
+    }
+    stop();
+    pressed = { id, at, x: event.clientX, y: event.clientY };
+  }
+
+  function moveStep(event: PointerEvent): void {
+    if (pressed === undefined) {
+      return;
+    }
+    if (moved === undefined) {
+      if (!dragStarted(event.clientX - pressed.x, event.clientY - pressed.y)) {
+        return;
+      }
+      moved = { id: pressed.id, at: pressed.at, slot: pressed.at, before: true };
+    }
+    pointerX = event.clientX;
+    follow();
+    rolling ??= { frame: requestAnimationFrame(roll), at: performance.now() };
+  }
+
+  function letGoOfStep(): void {
+    const drop = moved;
+    pressed = undefined;
+    moved = undefined;
+    pointerX = undefined;
+    if (rolling !== undefined) {
+      cancelAnimationFrame(rolling.frame);
+      rolling = undefined;
+    }
+    if (drop === undefined) {
+      return;
+    }
+    swallowClick = true;
+    if (!dropChangesNothing(drop.at, drop.slot, drop.before, marker)) {
+      onreorder(drop.id, drop.slot, drop.before);
+    }
+  }
+
+  // | A step clicked                 | Chosen                                 |
+  // | ------------------------------ | -------------------------------------- |
+  // | alone                          | it alone; its field shown              |
+  // | with Ctrl, with Shift          | as history-bar.ts says                 |
+  // | right after a drag             | nothing: that was no click             |
+  function clickStep(event: MouseEvent, id: number, at: number): void {
+    focusAt = at;
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    const toggle = MAC_OS ? event.metaKey : event.ctrlKey;
+    const next = chosenAfter(
+      { id, toggle, range: event.shiftKey },
+      steps.map((step) => step.id),
+      chosen,
+      chosenFrom,
+    );
+    chosen = next.chosen;
+    chosenFrom = next.from;
+    if (next.chosen.length === 1) {
+      onshow(id);
+    }
+  }
+
+  // The menu of the steps, at a point of the bar: a step not chosen is
+  // chosen alone first, as the model does.
+  function askMenu(kind: 'steps' | 'controls', x: number, y: number, id?: number): void {
+    if (bar === undefined) {
+      return;
+    }
+    if (id !== undefined && !chosen.includes(id)) {
+      chosen = [id];
+      chosenFrom = id;
+    }
+    const box = bar.getBoundingClientRect();
+    flushSync(() => {
+      menuAt = { kind, x: x - box.left, y: y - box.top, chosen };
+    });
+    flushSync();
+    if (menuShown?.openMenu() !== true) {
+      menuAt = undefined;
     }
   }
 
@@ -274,7 +439,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function roll(now: number): void {
     const last = rolling?.at ?? now;
     rolling = undefined;
-    if (dragged === undefined || strip === undefined || pointerX === undefined) {
+    if (
+      (dragged === undefined && moved === undefined) ||
+      strip === undefined ||
+      pointerX === undefined
+    ) {
       return;
     }
     const style = getComputedStyle(strip);
@@ -342,7 +511,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   // The steps take the keys of a toolbar, as buttons there do (toolbar.ts).
-  function stepKey(event: KeyboardEvent, at: number): void {
+  //
+  // | Key on a step                   | Does                                  |
+  // | ------------------------------- | ------------------------------------- |
+  // | Delete                          | the steps chosen, else it, to delete  |
+  // | the key of the menu, Shift+F10  | the menu, at the step                 |
+  // | Escape, steps chosen            | none chosen; the key goes no further  |
+  function stepKey(event: KeyboardEvent, at: number, id: number): void {
+    if (event.key === KEY.Delete) {
+      event.preventDefault();
+      ondelete(chosen.includes(id) ? chosen : [id]);
+      return;
+    }
+    if (event.key === KEY.ContextMenu || (event.shiftKey && event.key === KEY.F10)) {
+      event.preventDefault();
+      const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      askMenu('steps', box.left, box.bottom, id);
+      return;
+    }
+    if (event.key === KEY.Escape && chosen.length > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      chosen = [];
+      return;
+    }
     const to = toolbarMove(event, { at, count, control: 'button' });
     if (to === undefined) {
       return;
@@ -371,15 +563,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
       grab: grabWidth(marker, count, shape),
       drop:
         dragged === undefined || dragged === marker ? undefined : slotMiddle(dragged, count, shape),
+      stepDrop:
+        moved === undefined || dropChangesNothing(moved.at, moved.slot, moved.before, marker)
+          ? undefined
+          : dropLine(moved.slot, moved.before, marker, count, shape, dropGap()),
     };
   });
+
+  // How far the line of a step dragged keeps off the marker beside it.
+  function dropGap(): number {
+    return strip === undefined
+      ? 0
+      : Number.parseFloat(getComputedStyle(strip).getPropertyValue(DROP_GAP_TOKEN)) || 0;
+  }
 </script>
 
-<svelte:window onkeydown={windowKey} />
+<svelte:window
+  onkeydown={windowKey}
+  onpointermove={moveStep}
+  onpointerup={letGoOfStep}
+  onpointercancel={letGoOfStep}
+/>
 
-<section class="history-bar pane" aria-label={texts.title}>
+<section class="history-bar pane" aria-label={texts.title} bind:this={bar}>
   <h2 class="history-bar__title one-line">{texts.title}</h2>
-  <div class="history-bar__transport">
+  <!-- The transport is operated by its buttons; a right click on it asks for
+       its menu, as the model offers it there. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="history-bar__transport"
+    oncontextmenu={(event: MouseEvent) => {
+      event.preventDefault();
+      askMenu('controls', event.clientX, event.clientY);
+    }}
+  >
     {#each BEFORE_PLAY as { way, icon, text } (way)}
       <Button
         size="small"
@@ -390,15 +607,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onclick={() => void go(way)}
       />
     {/each}
-    <Button
-      size="small"
-      icon={playing === undefined ? Play : Pause}
-      label={playing === undefined ? (atEnd ? texts.playFromStart : texts.play) : texts.stop}
-      hint={playing === undefined ? (atEnd ? texts.playFromStart : texts.play) : texts.stop}
-      pressed={playing !== undefined}
-      disabled={count === 0}
-      onclick={play}
-    />
+    {#if playShown}
+      <Button
+        size="small"
+        icon={playing === undefined ? Play : Pause}
+        label={playing === undefined ? (atEnd ? texts.playFromStart : texts.play) : texts.stop}
+        hint={playing === undefined ? (atEnd ? texts.playFromStart : texts.play) : texts.stop}
+        pressed={playing !== undefined}
+        disabled={count === 0}
+        onclick={play}
+      />
+    {/if}
     {#each AFTER_PLAY as { way, icon, text } (way)}
       <Button
         size="small"
@@ -446,10 +665,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
             failed={step.failed}
             lit={step.lit}
             last={at === marker - 1}
+            chosen={chosen.includes(step.id)}
+            dragged={moved?.id === step.id}
             focusable={at === focusAt}
-            onclick={() => {
-              focusAt = at;
-              onshow(step.id);
+            onclick={(event: MouseEvent) => {
+              clickStep(event, step.id, at);
+            }}
+            ondblclick={() => {
+              onedit(step.id);
+            }}
+            oncontextmenu={(event: MouseEvent) => {
+              event.preventDefault();
+              askMenu('steps', event.clientX, event.clientY, step.id);
+            }}
+            onpointerdown={(event: PointerEvent) => {
+              pressStep(event, step.id, at);
             }}
             onpoint={(on: boolean) => {
               onpoint(on ? step.id : undefined);
@@ -459,7 +689,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               onpoint(step.id);
             }}
             onkeydown={(event: KeyboardEvent) => {
-              stepKey(event, at);
+              stepKey(event, at, step.id);
             }}
           />
         {/each}
@@ -473,6 +703,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <span
               class="history-bar__drop"
               style:--history-drop-at="{placed.drop}px"
+              aria-hidden="true"
+            ></span>
+          {/if}
+          {#if placed.stepDrop !== undefined}
+            <span
+              class="history-bar__drop history-bar__drop--step"
+              style:--history-drop-at="{placed.stepDrop}px"
               aria-hidden="true"
             ></span>
           {/if}
@@ -502,12 +739,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     </div>
   </div>
+  {#if menuAt !== undefined}
+    {@const asked = menuAt}
+    <div
+      class="history-bar__menu-point"
+      style:left="{asked.x}px"
+      style:top="{asked.y}px"
+      bind:this={menuPoint}
+    ></div>
+    <Menu
+      bind:this={menuShown}
+      label={asked.kind === 'steps' ? texts.stepsMenu : texts.controlsMenu}
+      opensAt={menuPoint}
+      entries={() => (asked.kind === 'steps' ? menu(asked.chosen) : controls())}
+      onchoose={(entry: string) => {
+        if (asked.kind === 'steps') {
+          onchoose(entry, asked.chosen);
+        } else {
+          oncontrol(entry);
+        }
+      }}
+      onclose={() => {
+        menuAt = undefined;
+      }}
+    />
+  {/if}
 </section>
 
 <style>
   /* One row, the height of the model's: the title, the transport and the
      steps, which take the room left and scroll across. */
   .history-bar {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -593,6 +856,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     left: calc(var(--history-drop-at) - var(--history-drop-line) / 2);
     width: var(--history-drop-line);
     background: var(--history-drop-ink);
+    pointer-events: none;
+  }
+
+  /* Where a step dragged would go, in the accent of dragging. */
+  .history-bar__drop--step {
+    background: var(--history-drop-step-ink);
+  }
+
+  /* Where a menu was asked for: it opens below this point. */
+  .history-bar__menu-point {
+    position: absolute;
     pointer-events: none;
   }
 

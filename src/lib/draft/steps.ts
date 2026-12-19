@@ -5,6 +5,7 @@
 // in its history: by what it concerns and what was done, such as "Invoice
 // number changed".
 
+import type { MenuEntry } from '#lib/components/base/menu.ts';
 import { LETTERS } from '#lib/i18n/format.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
@@ -82,6 +83,81 @@ export function markerAtKey(count: number): MessageKey {
 
 /** Whether there is an action to take back, and one to do again. */
 export type HistoryState = Readonly<Record<HistoryWay, boolean>>;
+
+/** A change as the lists of undoing and doing again name it. */
+export interface StepEntry {
+  readonly id: number;
+  readonly name: string;
+  /** The value it set, as its field shows it; none for a change of another kind. */
+  readonly value: string | undefined;
+}
+
+/**
+ * The changes each list offers, the newest first: those made, to be taken
+ * back one by one, and those taken back so, to be made again.
+ */
+export type HistoryLists = Readonly<Record<HistoryWay, readonly StepEntry[]>>;
+
+/** What an entry of such a list stands for: the last action, or a change alone. */
+export type HistoryChoice = 'last' | number;
+
+const LAST_LABELS: Readonly<Record<HistoryWay, MessageKey>> = {
+  undo: 'app.undoLast',
+  redo: 'app.redoLast',
+};
+
+const HEADINGS: Readonly<Record<HistoryWay, MessageKey>> = {
+  undo: 'app.undoList',
+  redo: 'app.redoList',
+};
+
+/**
+ * The entries of the list of one way: the last action first, as its key
+ * takes it, then the changes under a heading that says that one is taken
+ * alone.
+ *
+ * | The list                        | Its entries                             |
+ * | ------------------------------- | --------------------------------------- |
+ * | an action to go, changes        | the last action, its keys; the heading; |
+ * |                                 | each change, its value beside it        |
+ * | no action to go, changes        | the same, the last action disabled      |
+ * | an action to go, no change      | the last action alone                   |
+ * | neither                         | none: nothing to open                   |
+ */
+export function historyEntries(
+  way: HistoryWay,
+  last: { readonly can: boolean; readonly keys: string | undefined },
+  steps: readonly StepEntry[],
+  say: (key: MessageKey) => string,
+): MenuEntry<HistoryChoice>[] {
+  if (!last.can && steps.length === 0) {
+    return [];
+  }
+  return [
+    {
+      kind: 'item',
+      id: 'last',
+      label: say(LAST_LABELS[way]),
+      keys: last.keys,
+      disabled: !last.can,
+    },
+    ...(steps.length === 0
+      ? []
+      : [
+          { kind: 'heading', label: say(HEADINGS[way]) } as const,
+          ...steps.map(
+            (step) =>
+              ({
+                kind: 'item',
+                id: step.id,
+                label: step.name,
+                note: step.value === undefined ? undefined : shortValue(step.value),
+                disabled: false,
+              }) as const,
+          ),
+        ]),
+  ];
+}
 
 /**
  * A value as the hint of a step of the history shows it, before and after

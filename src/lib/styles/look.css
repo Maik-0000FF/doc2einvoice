@@ -212,6 +212,8 @@
   /* Where a pane dragged would stand, as the model previews it: the accent
      at 12 % over what lies below. */
   --color-drop-ground: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  /* A step of the history being dragged: the accent of dragging, faint. */
+  --color-drag-accent-soft: color-mix(in srgb, var(--color-drag-accent) 16%, transparent);
   --color-danger-ground: color-mix(
     in srgb,
     var(--color-danger) var(--tone-ground-share),

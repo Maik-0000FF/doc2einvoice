@@ -44,6 +44,8 @@ const TEXTS: HistoryTexts = {
   forward: 'Go forward one step',
   last: 'Go to end',
   markerHint: 'History marker',
+  stepsMenu: 'Changes',
+  controlsMenu: 'History controls',
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -64,6 +66,8 @@ let component: ReturnType<typeof mount> | undefined;
 let sought: [number, boolean][];
 let shownSteps: number[];
 let pointed: (number | undefined)[];
+// What the bar told of the steps chosen, deleted, edited and moved.
+let told: string[];
 const bar = $state<{ steps: HistoryStepShown[]; marker: number }>({ steps: [], marker: 0 });
 
 function draw(steps: HistoryStepShown[], marker: number): void {
@@ -91,6 +95,25 @@ function draw(steps: HistoryStepShown[], marker: number): void {
       },
       onpoint: (id: number | undefined) => {
         pointed.push(id);
+      },
+      menu: (chosen: readonly number[]) => [
+        { kind: 'item', id: 'delete', label: `Delete ${String(chosen.length)}`, disabled: false },
+      ],
+      onchoose: (entry: string, chosen: readonly number[]) => {
+        told.push(`${entry} ${chosen.join(',')}`);
+      },
+      ondelete: (chosen: readonly number[]) => {
+        told.push(`deleted ${chosen.join(',')}`);
+      },
+      onedit: (id: number) => {
+        told.push(`edit ${String(id)}`);
+      },
+      onreorder: (id: number, slot: number, before: boolean) => {
+        told.push(`reorder ${String(id)} ${String(slot)} ${String(before)}`);
+      },
+      controls: () => [{ kind: 'item', id: 'clear', label: 'Clear history', disabled: false }],
+      oncontrol: (entry: string) => {
+        told.push(entry);
       },
     },
   });
@@ -124,6 +147,7 @@ beforeEach(() => {
   sought = [];
   shownSteps = [];
   pointed = [];
+  told = [];
   said.length = 0;
 });
 
@@ -251,5 +275,58 @@ describe('HistoryBar', () => {
     }
     expect(document.activeElement).toBe(chips()[1]);
     expect(chips().map((chip) => chip.tabIndex)).toEqual([-1, 0, -1]);
+  });
+
+  it('chooses one step by a click, more with Ctrl and Shift, none by Escape', () => {
+    draw([step(1), step(2), step(3), step(4)], 4);
+    const pressedOnes = (): boolean[] =>
+      chips().map((chip) => chip.getAttribute('aria-pressed') === 'true');
+    chips()[1]?.click();
+    flushSync();
+    expect(pressedOnes()).toEqual([false, true, false, false]);
+    chips()[3]?.dispatchEvent(new MouseEvent('click', { shiftKey: true, bubbles: true }));
+    flushSync();
+    expect(pressedOnes()).toEqual([false, true, true, true]);
+    chips()[2]?.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
+    flushSync();
+    expect(pressedOnes()).toEqual([false, true, false, true]);
+    chips()[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    expect(pressedOnes()).toEqual([false, false, false, false]);
+  });
+
+  it('deletes the steps chosen by Delete, and edits one double-clicked', () => {
+    draw([step(1), step(2), step(3)], 3);
+    chips()[0]?.click();
+    chips()[1]?.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
+    flushSync();
+    chips()[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    chips()[2]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    chips()[2]?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(told).toEqual(['deleted 1,2', 'deleted 3', 'edit 3']);
+  });
+
+  it('opens the menu of the steps chosen at a right click, a step not chosen alone', () => {
+    draw([step(1), step(2)], 2);
+    chips()[0]?.click();
+    flushSync();
+    chips()[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    const item = document.querySelector<HTMLElement>('[role="menuitem"]');
+    expect(item?.textContent).toContain('Delete 1');
+    item?.click();
+    flushSync();
+    expect(told).toEqual(['delete 2']);
+  });
+
+  it('opens the menu of the transport at a right click on it', () => {
+    draw([step(1)], 1);
+    target
+      .querySelector('.history-bar__transport')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    document.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+    flushSync();
+    expect(told).toEqual(['clear']);
   });
 });

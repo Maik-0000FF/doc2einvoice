@@ -22,6 +22,13 @@ export const SET_DRAFT_TAX_LAW_COMMAND = 'set_draft_tax_law';
 export const HISTORY_BACK_COMMAND = 'history_back';
 export const HISTORY_ON_COMMAND = 'history_on';
 export const HISTORY_SEEK_COMMAND = 'history_seek';
+export const HISTORY_SUPPRESS_COMMAND = 'history_suppress';
+export const HISTORY_TAKE_ALONE_COMMAND = 'history_take_alone';
+export const HISTORY_DELETE_COMMAND = 'history_delete';
+export const HISTORY_CLEAR_COMMAND = 'history_clear';
+export const HISTORY_REORDER_COMMAND = 'history_reorder';
+export const HISTORY_REVISE_COMMAND = 'history_revise';
+export const HISTORY_DEPENDENTS_COMMAND = 'history_dependents';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -77,6 +84,57 @@ export function historyOn(draft: number): Promise<EditOutcome> {
  */
 export function historySeek(draft: number, slot: number, moving: boolean): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_SEEK_COMMAND, { draft, slot, moving });
+}
+
+/** Suppresses steps of the history of a draft, or takes the suppression back: one action. */
+export function historySuppress(
+  draft: number,
+  steps: readonly number[],
+  suppressed: boolean,
+): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_SUPPRESS_COMMAND, { draft, steps, suppressed });
+}
+
+/**
+ * Takes one step of the history of a draft back alone, with those that rest
+ * on it, or makes one taken back so again, with those it rests on: one
+ * action.
+ */
+export function historyTakeAlone(draft: number, step: number, back: boolean): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_TAKE_ALONE_COMMAND, { draft, step, back });
+}
+
+/** Deletes steps of the history of a draft: one action. */
+export function historyDelete(draft: number, steps: readonly number[]): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_DELETE_COMMAND, { draft, steps });
+}
+
+/** Deletes every step of the history of a draft: one action. */
+export function historyClear(draft: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_CLEAR_COMMAND, { draft });
+}
+
+/** Puts a step of the history of a draft at another place: one action. */
+export function historyReorder(
+  draft: number,
+  step: number,
+  slot: number,
+  before: boolean,
+): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_REORDER_COMMAND, { draft, step, slot, before });
+}
+
+/**
+ * Begins to revise a step of the history of a draft, its field edited with
+ * the marker behind it; ends it where none is named.
+ */
+export function historyRevise(draft: number, step: number | null): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_REVISE_COMMAND, { draft, step });
+}
+
+/** The steps that rest on those named and would be deleted with them. */
+export function historyDependents(draft: number, steps: readonly number[]): Promise<number[]> {
+  return invoke<number[]>(HISTORY_DEPENDENTS_COMMAND, { draft, steps });
 }
 
 /** Discards a group of the draft whole, with everything in it. */

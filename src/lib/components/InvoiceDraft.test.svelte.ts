@@ -89,6 +89,7 @@ import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
+import type { HistoryChoice, HistoryWay } from '#lib/draft/steps.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { placeKey } from '#lib/draft/slots.ts';
@@ -205,6 +206,28 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     movedSteps.push('redo');
     return Promise.resolve(changed);
   },
+  historySuppress: (
+    _draft: number,
+    steps: readonly number[],
+    suppressed: boolean,
+  ): Promise<EditOutcome> => {
+    movedSteps.push(`${suppressed ? 'suppress' : 'unsuppress'} ${steps.join(',')}`);
+    return Promise.resolve(changed);
+  },
+  historyTakeAlone: (_draft: number, step: number, back: boolean): Promise<EditOutcome> => {
+    movedSteps.push(`${back ? 'take back' : 'make again'} ${String(step)}`);
+    return Promise.resolve(changed);
+  },
+  historyDelete: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
+    movedSteps.push(`delete ${steps.join(',')}`);
+    return Promise.resolve(changed);
+  },
+  historyDependents: (_draft: number, steps: readonly number[]): Promise<number[]> =>
+    Promise.resolve(steps.includes(1) ? [2] : []),
+  historyRevise: (_draft: number, step: number | null): Promise<EditOutcome> => {
+    movedSteps.push(`revise ${String(step)}`);
+    return Promise.resolve(changed);
+  },
   historySeek: (_draft: number, slot: number, moving: boolean): Promise<EditOutcome> => {
     movedSteps.push(`seek ${String(slot)}${moving ? ' moving' : ''}`);
     return Promise.resolve(changed);
@@ -309,6 +332,7 @@ let component:
       add: (places: Addition) => Promise<void>;
       close: () => void;
       undo: () => Promise<void>;
+      chooseInHistory: (way: HistoryWay, choice: HistoryChoice) => Promise<void>;
     }
   | undefined;
 // What the draft is mounted with once a file is read: the window mounts a
@@ -3485,6 +3509,75 @@ describe('InvoiceDraft and undoing', () => {
     await component?.undo();
     await vi.runAllTimersAsync();
     expect(movedSteps).toEqual(['seek 1 moving', 'seek 1', 'undo']);
+  });
+
+  // A draft of two steps, the second resting on the first, both made.
+  async function twoSteps(marker = 2): Promise<void> {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(119, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [
+        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1' }),
+        step({ id: 2, kind: 'taxLaw' }),
+      ];
+      const history = { steps, marker, canBack: true, canOn: false };
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history } };
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+  }
+  const historyChip = (at: number): HTMLElement | undefined =>
+    [...target.querySelectorAll<HTMLElement>('[data-control="step"]')][at];
+
+  it('asks before a step is deleted that another rests on, and deletes both', async () => {
+    await twoSteps();
+    historyChip(0)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    await vi.waitFor(() => {
+      if (document.querySelector('dialog[open]') === null) {
+        throw new Error('no question yet');
+      }
+    });
+    expect(document.querySelector('dialog[open]')?.textContent).toContain('Tax law changed');
+    [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')]
+      .find((each) => each.textContent.trim() === i18n.t('draft.discard.confirm'))
+      ?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['delete 1,2']);
+  });
+
+  it('deletes a step at once where none rests on it', async () => {
+    await twoSteps();
+    historyChip(1)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(movedSteps).toEqual(['delete 2']);
+  });
+
+  it('takes one change back alone from the list, with those that rest on it', async () => {
+    await twoSteps();
+    await component?.chooseInHistory('undo', 1);
+    expect(movedSteps).toEqual(['take back 1']);
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` }),
+    );
+  });
+
+  it('edits a step behind the marker, then says it is not applied, with a way past it', async () => {
+    await twoSteps(0);
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual(['revise 1']);
+    const field = target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]');
+    expect(document.activeElement).toBe(field);
+    field?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual(['revise 1', 'revise null']);
+    expect(toast.shown?.action.label).toBe(i18n.t('draft.history.markerPast'));
   });
 
   it('leaves the bar of the history out where the settings hide it', async () => {

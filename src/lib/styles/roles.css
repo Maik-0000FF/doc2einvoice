@@ -839,6 +839,10 @@
   --history-drop-line: var(--look-history-line);
   --history-drop-inset: var(--look-space-3);
   --history-drop-ink: var(--color-accent);
+  /* Where a step dragged would go: in the accent of dragging, 2 beside the
+     marker where it would go next to it. */
+  --history-drop-step-ink: var(--color-drag-accent);
+  --history-drop-gap: var(--look-space-2);
   /* The dot below the last step made. */
   --history-dot: var(--look-history-dot);
   --history-dot-gap: var(--look-history-dot-gap);
