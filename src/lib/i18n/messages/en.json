@@ -489,6 +489,7 @@
   "draft.taxLaw.chosenNotACountry": "Tax law: {chosen} chosen; {what}: “{code}” is not a country code.",
   "draft.taxLaw.notACountry": "Tax law not checked: “{code}” is not a country code.",
   "draft.taxLaw.notHeld": "Tax law not checked, not supported yet: {country}.",
+  "draft.taxLaw.kept": "No country found any more: the tax law of {country}, found last, is checked on. Choose another under “{menu}” in the ribbon.",
   "draft.problem.conflict": "Several different values were read here; only one is allowed. Take one over or type the right one.",
   "draft.problem.blank": "The value is empty or only spaces. Type a value or empty the field.",
   "draft.problem.notADate": "The value is not a date. Type a date.",

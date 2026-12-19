@@ -17,4 +17,8 @@ found: FoundInView, } | { "kind": "notHeld",
 /**
  * The code of the country.
  */
+country: string, } | { "kind": "kept", 
+/**
+ * The code of the country.
+ */
 country: string, };

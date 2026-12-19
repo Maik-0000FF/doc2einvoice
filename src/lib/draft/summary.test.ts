@@ -43,6 +43,7 @@ import {
   keptMessage,
   lawOfChoice,
   lawToMend,
+  taxLawCountry,
   representativeMessage,
   taxLawEntries,
   taxLawMessage,
@@ -722,6 +723,18 @@ describe('the tax law of a draft', () => {
     expect(
       keptMessage(law(AUTOMATIC, found('AT'), notHeld, notHeld, null, 'AT'), name),
     ).toBeUndefined();
+  });
+
+  it('names the law of the country found last, checked on while the draft names none', () => {
+    const KEPT: TaxLawView['check'] = { kind: 'kept', country: 'DE' };
+    const kept = law(AUTOMATIC, { kind: 'nothing' }, KEPT);
+    expect(taxLawName(kept, name)).toBe('country DE');
+    expect(taxLawMessage(kept, name, MENU, FOUND)).toEqual({
+      name: 'draft.taxLaw.kept',
+      values: { country: 'country DE', menu: MENU },
+    });
+    expect(lawToMend(kept)).toBe(false);
+    expect(taxLawCountry(kept)).toBe('DE');
   });
 
   it('names the law chosen as the button shows it', () => {

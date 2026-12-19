@@ -428,6 +428,8 @@ function chosenMessage(
  * | none: values differ | automatic  | they differ     | that they differ, and where; choose one |
  * | none: not held      | automatic  | `AT`            | that it is not supported, named      |
  * | none: not held      | `AT`       | anything        | the same                             |
+ * | `DE`, kept          | automatic  | nothing now     | none found any more, `DE` found last  |
+ * |                     |            |                 | checked on; choose another           |
  */
 export function taxLawMessage(
   law: TaxLawView,
@@ -455,6 +457,11 @@ export function taxLawMessage(
       };
     case 'notHeld':
       return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
+    case 'kept':
+      return {
+        name: 'draft.taxLaw.kept',
+        values: { country: countryName(check.country), menu: menuName },
+      };
   }
 }
 
@@ -546,12 +553,13 @@ export function lawToMend(law: TaxLawView): boolean {
  * | Check                            | Country               |
  * | -------------------------------- | --------------------- |
  * | the law of `FR`                  | `FR`                  |
+ * | the law of `DE`, kept            | `DE`                  |
  * | chosen, law of `ES` not held     | `ES`                  |
  * | none, seller in `DE`             | `DE`                  |
  * | none, no seller's country        | none                  |
  */
 export function taxLawCountry(law: TaxLawView): string | undefined {
-  return law.check.kind === 'checked' || law.check.kind === 'notHeld'
+  return law.check.kind === 'checked' || law.check.kind === 'notHeld' || law.check.kind === 'kept'
     ? law.check.country
     : (law.seller ?? undefined);
 }
@@ -600,6 +608,8 @@ function automaticName(
       return { name: AUTOMATIC_NAMES.notACountry };
     case 'differs':
       return { name: AUTOMATIC_NAMES.differs };
+    case 'kept':
+      return countryName(check.country);
     case 'noCountry':
     case 'unchecked':
       return { name: AUTOMATIC_NAMES.noCountry };
@@ -638,6 +648,7 @@ export function taxLawNames(
  * | automatic  | `AT`              | none    | Not supported |
  * | automatic  | nothing           | none    | Not detected  |
  * | automatic  | values that differ | none   | Ambiguous     |
+ * | automatic  | nothing, `DE` found last | `DE` | Germany: the status bar says it was found last |
  * | automatic  | no code (`XX`)    | none    | No country code |
  * | `DE`       | anything          | `DE`    | Germany       |
  * | unchecked  | anything          | none    | Don't check   |

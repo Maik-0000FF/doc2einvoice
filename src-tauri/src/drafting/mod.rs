@@ -451,6 +451,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         profile,
         tax_law,
         tax_law_unread,
+        law_kept,
     } = saved;
     let document = document::of_bytes(file_name, pdf)?;
     let on_a_page = |entry: &doc2einvoice_model::Entry| {
@@ -491,6 +492,8 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.profile = profile;
     held.tax_law = tax_law;
     held.tax_law_unread = tax_law_unread;
+    held.law_kept = law_kept;
+    held.keep_law();
     held.saved_as = Some(path.to_path_buf());
     held.saved_stamp = file::stamp_holding(path, bytes);
     let held = held.with_nothing_unsaved();
@@ -563,6 +566,7 @@ pub fn saved_of(held: &Held) -> Saved {
         profile: held.profile,
         tax_law: held.tax_law,
         tax_law_unread: held.tax_law_unread.clone(),
+        law_kept: held.law_kept.clone(),
     }
 }
 
@@ -1403,6 +1407,7 @@ mod tests {
             profile: Profile::En16931,
             tax_law: super::legal::TaxLawChoice::Automatic,
             tax_law_unread: None,
+            law_kept: None,
         })?;
         let path = written(&directory, "invoice.d2e", &bytes)?;
         assert_eq!(

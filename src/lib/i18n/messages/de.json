@@ -489,6 +489,7 @@
   "draft.taxLaw.chosenNotACountry": "Steuerrecht: {chosen} gewählt; {what}: „{code}“ ist kein Ländercode.",
   "draft.taxLaw.notACountry": "Steuerrecht nicht geprüft: „{code}“ ist kein Ländercode.",
   "draft.taxLaw.notHeld": "Steuerrecht nicht geprüft, noch nicht unterstützt: {country}.",
+  "draft.taxLaw.kept": "Kein Land mehr erkannt: Das zuletzt erkannte Steuerrecht {country} wird weiter geprüft. Ein anderes im Menüband unter „{menu}“ wählen.",
   "draft.problem.conflict": "Hier wurden mehrere verschiedene Werte gelesen, erlaubt ist nur einer. Einen übernehmen oder den richtigen eintippen.",
   "draft.problem.blank": "Der Wert ist leer oder besteht nur aus Leerzeichen. Einen Wert eintippen oder das Feld leeren.",
   "draft.problem.notADate": "Der Wert ist kein Datum. Ein Datum eintippen.",
