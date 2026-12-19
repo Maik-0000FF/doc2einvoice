@@ -144,8 +144,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   let strip = $state<HTMLElement>();
-  // The slot the marker is dragged to last, while it is dragged.
+  // The slot the marker is dragged to last, while it is dragged, and the one
+  // it stood at as the drag began.
   let dragged = $state<number>();
+  let draggedFrom = 0;
   // The playing: the timer of the next step, and the slot the marker was
   // sent to last, so that a change made otherwise stops it.
   let playing = $state<{ timer: ReturnType<typeof setTimeout>; sent: number }>();
@@ -312,6 +314,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     event.preventDefault();
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     dragged = marker;
+    draggedFrom = marker;
   }
 
   function dragging(event: PointerEvent): void {
@@ -353,6 +356,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     stop();
+    // A click is swallowed only right after the drag it ends: a drag let go
+    // beside its step gives none, and the next press is a click again.
+    swallowClick = false;
     pressed = { id, at, x: event.clientX, y: event.clientY };
   }
 
@@ -371,7 +377,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     rolling ??= { frame: requestAnimationFrame(roll), at: performance.now() };
   }
 
-  function letGoOfStep(): void {
+  // | The drag of a step ends          | The step                            |
+  // | -------------------------------- | ----------------------------------- |
+  // | let go                           | goes where it is let go             |
+  // | taken by the system (cancelled), | stays: nothing is dropped           |
+  // | as by a gesture or another window |                                    |
+  function letGoOfStep(event: PointerEvent): void {
+    const cancelled = event.type === 'pointercancel';
+    // Where it is let go decides, as for the marker: the last move the
+    // engine told of may lie a little before it, when it is busy.
+    if (moved !== undefined && !cancelled) {
+      pointerX = event.clientX;
+      follow();
+    }
     const drop = moved;
     pressed = undefined;
     moved = undefined;
@@ -380,7 +398,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       cancelAnimationFrame(rolling.frame);
       rolling = undefined;
     }
-    if (drop === undefined) {
+    if (drop === undefined || cancelled) {
       return;
     }
     swallowClick = true;
@@ -467,6 +485,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     rolling = { frame: requestAnimationFrame(roll), at: now };
   }
 
+  // | The drag of the marker ends      | The marker                          |
+  // | -------------------------------- | ----------------------------------- |
+  // | let go                           | stays where it is let go: one action |
+  // | taken by the system (cancelled)  | goes back where it stood: no action |
   function dropped(event: PointerEvent): void {
     if (dragged === undefined) {
       return;
@@ -477,7 +499,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const shape = geometry();
     const slot =
-      shape === undefined ? dragged : slotAt(along(event.clientX), count, marker, shape).slot;
+      event.type === 'pointercancel'
+        ? draggedFrom
+        : shape === undefined
+          ? dragged
+          : slotAt(along(event.clientX), count, marker, shape).slot;
     dragged = undefined;
     pointerX = undefined;
     void settle(slot);
