@@ -353,6 +353,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     stop();
+    // A click is swallowed only right after the drag it ends: a drag let go
+    // beside its step gives none, and the next press is a click again.
+    swallowClick = false;
     pressed = { id, at, x: event.clientX, y: event.clientY };
   }
 
@@ -371,7 +374,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     rolling ??= { frame: requestAnimationFrame(roll), at: performance.now() };
   }
 
-  function letGoOfStep(): void {
+  function letGoOfStep(event: PointerEvent): void {
+    // Where it is let go decides, as for the marker: the last move the
+    // engine told of may lie a little before it, when it is busy.
+    if (moved !== undefined) {
+      pointerX = event.clientX;
+      follow();
+    }
     const drop = moved;
     pressed = undefined;
     moved = undefined;
