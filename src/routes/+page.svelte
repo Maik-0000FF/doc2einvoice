@@ -480,10 +480,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** The button that undoes or does again: usable while there is a change to. */
   function historyState(way: HistoryWay): AppActionState {
-    const steps = activeDraft?.status?.history[way] ?? [];
+    const can = activeDraft?.status?.history[way] ?? false;
     const seen = draftShowing && !startShown;
     return {
-      available: seen && steps.length > 0,
+      available: seen && can,
       running: false,
       reason: seen ? NOTHING_LEFT[way] : NO_DRAFT,
     };
@@ -531,6 +531,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
+    historyBar: viewSwitchState('historyBar'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
     origins: viewSwitchState('origins'),
@@ -955,6 +956,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'standardXRechnung':
         shownDraft()?.chooseStandard('xrechnung');
         return;
+      case 'historyBar':
       case 'markFill':
       case 'markFrame':
       case 'origins':
@@ -1005,10 +1007,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrecent={openRecent}
       menus={ribbonMenus}
       onmenu={chooseInRibbon}
-      history={barStatus?.history}
-      onhistory={(way: HistoryWay, step: number) => {
-        void shownDraft()?.[way](step);
-      }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',

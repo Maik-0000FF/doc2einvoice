@@ -11,6 +11,7 @@ import FileCheck from '@lucide/svelte/icons/file-check';
 import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 import FileText from '@lucide/svelte/icons/file-text';
 import Highlighter from '@lucide/svelte/icons/highlighter';
+import History from '@lucide/svelte/icons/history';
 import House from '@lucide/svelte/icons/house';
 import Globe from '@lucide/svelte/icons/globe';
 import Info from '@lucide/svelte/icons/info';
@@ -71,6 +72,7 @@ export type AppAction =
   | 'undo'
   | 'redo'
   | 'togglePdf'
+  | 'historyBar'
   | 'markFill'
   | 'markFrame'
   | 'origins'
@@ -89,7 +91,7 @@ export type AppAction =
 /** The actions that are switches of settings of the view. */
 export type ViewSwitch = Extract<
   AppAction,
-  'markFill' | 'markFrame' | 'origins' | 'differences' | 'fixedWidth'
+  'historyBar' | 'markFill' | 'markFrame' | 'origins' | 'differences' | 'fixedWidth'
 >;
 
 /**
@@ -97,6 +99,7 @@ export type ViewSwitch = Extract<
  *
  * | Switch        | On while                              |
  * | ------------- | ------------------------------------- |
+ * | `historyBar`  | the bar of the history is shown       |
  * | `markFill`    | the highlighter is shown              |
  * | `markFrame`   | the frame is shown                    |
  * | `origins`     | the origins of all values are shown   |
@@ -105,6 +108,8 @@ export type ViewSwitch = Extract<
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
+    case 'historyBar':
+      return shown.historyBarShown;
     case 'markFill':
       return shown.markFillShown;
     case 'markFrame':
@@ -124,6 +129,8 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  *
  * | Switch        | Settings shown        | Change                    |
  * | ------------- | --------------------- | ------------------------- |
+ * | `historyBar`  | the bar shown         | `historyBarShown: false`  |
+ * | `historyBar`  | not shown             | `historyBarShown: true`   |
  * | `markFill`    | the highlighter shown | `markFillShown: false`    |
  * | `markFill`    | not shown             | `markFillShown: true`     |
  * | `markFrame`   | the frame shown       | `markFrameShown: false`   |
@@ -138,6 +145,8 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
   switch (action) {
+    case 'historyBar':
+      return { historyBarShown: !on };
     case 'markFill':
       return { markFillShown: !on };
     case 'markFrame':
@@ -268,6 +277,10 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     // Ctrl and B, as the panel at the side is shown and hidden in editors.
     keys: commandLetter('b'),
   },
+  historyBar: {
+    button: { icon: History, label: 'app.historyBar', hint: 'app.historyBarHint' },
+    keys: [],
+  },
   markFill: {
     button: { icon: Highlighter, label: 'app.markFill', hint: 'app.markFillHint' },
     keys: [],
@@ -356,6 +369,12 @@ export type RibbonMenu = 'add' | 'taxLaw' | 'zoom';
 
 /** The name of the tax law, as the ribbon, its group and the status bar say it. */
 export const TAX_LAW_NAME: MessageKey = 'app.taxLaw';
+
+/**
+ * The icon of the standard of an invoice: on its group of the ribbon, and
+ * wherever a change of it is shown.
+ */
+export const STANDARD_ICON: IconDrawing = Landmark;
 
 /** What was chosen in a menu of the ribbon, with the menu it was chosen in. */
 export type RibbonChoice =
@@ -503,7 +522,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       // fields the draft demands, before anything is added to it.
       {
         label: 'app.groupStandard',
-        icon: Landmark,
+        icon: STANDARD_ICON,
         items: ['standardEn16931', 'standardXRechnung'],
       },
       // The tax law after the standard: both decide which details are
@@ -515,7 +534,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabView',
     groups: [
+      // The panes of a draft beside the form: the PDF, then the history below.
       { label: 'app.groupPdf', icon: FileText, items: ['togglePdf'], stays: 1 },
+      { label: 'app.groupHistory', icon: History, items: ['historyBar'] },
       { label: 'app.groupMarks', icon: Highlighter, items: ['markFill', 'markFrame'] },
       // They are switched while working, so the group stays longest.
       {

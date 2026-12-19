@@ -19,8 +19,9 @@ export const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 export const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
 export const SET_DRAFT_PROFILE_COMMAND = 'set_draft_profile';
 export const SET_DRAFT_TAX_LAW_COMMAND = 'set_draft_tax_law';
-export const UNDO_DRAFT_CHANGE_COMMAND = 'undo_draft_change';
-export const REDO_DRAFT_CHANGE_COMMAND = 'redo_draft_change';
+export const HISTORY_BACK_COMMAND = 'history_back';
+export const HISTORY_ON_COMMAND = 'history_on';
+export const HISTORY_SEEK_COMMAND = 'history_seek';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -59,17 +60,23 @@ export function addDraftPlaces(draft: number, places: readonly PlaceAt[]): Promi
   return invoke<EditOutcome>(ADD_DRAFT_PLACES_COMMAND, { draft, places });
 }
 
-/** Undoes changes of the draft: those named, with those resting on them, or the last. */
-export function undoDraftChange(draft: number, steps: readonly number[]): Promise<EditOutcome> {
-  return invoke<EditOutcome>(UNDO_DRAFT_CHANGE_COMMAND, { draft, steps });
+/** Takes the last action on the history of the draft back. */
+export function historyBack(draft: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_BACK_COMMAND, { draft });
+}
+
+/** Does the last action on the history of the draft taken back again. */
+export function historyOn(draft: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_ON_COMMAND, { draft });
 }
 
 /**
- * Does changes of the draft again: those named, with those they rest on, or
- * the one undone last.
+ * Moves the marker of the history of the draft to a place among its steps;
+ * `moving` while it is dragged or played, so that the whole movement is
+ * taken back as one action.
  */
-export function redoDraftChange(draft: number, steps: readonly number[]): Promise<EditOutcome> {
-  return invoke<EditOutcome>(REDO_DRAFT_CHANGE_COMMAND, { draft, steps });
+export function historySeek(draft: number, slot: number, moving: boolean): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_SEEK_COMMAND, { draft, slot, moving });
 }
 
 /** Discards a group of the draft whole, with everything in it. */

@@ -153,8 +153,7 @@ function draftOf(
     pages: [],
     pagesDrawable: true,
     unsaved,
-    undo: [],
-    redo: [],
+    history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName,
     readOnly: false,
     taxLaw: {
@@ -1722,14 +1721,15 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
 });
 
 describe('the heads of the columns of a draft', () => {
-  it('lie on the desk, as far from its edges as from each other', async () => {
+  it('lie on the desk, as far from its edges as from each other and the history', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
     const desk = document.querySelector('.desk')?.getBoundingClientRect();
-    const panes = [...document.querySelectorAll('.pane')].map((pane) =>
+    const panes = [...document.querySelectorAll('.pane:not(.history-bar)')].map((pane) =>
       pane.getBoundingClientRect(),
     );
+    const history = found('.history-bar').getBoundingClientRect();
     const gutter = Number.parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue('--split-gutter'),
     );
@@ -1739,7 +1739,10 @@ describe('the heads of the columns of a draft', () => {
       ...panes.slice(1).map((pane, at) => pane.left - (panes[at]?.right ?? 0)),
       (desk?.right ?? 0) - (panes.at(-1)?.right ?? 0),
       ...panes.map((pane) => pane.top - (desk?.top ?? 0)),
-      ...panes.map((pane) => (desk?.bottom ?? 0) - pane.bottom),
+      ...panes.map((pane) => history.top - pane.bottom),
+      history.left - (desk?.left ?? 0),
+      (desk?.right ?? 0) - history.right,
+      (desk?.bottom ?? 0) - history.bottom,
     ];
     for (const room of edges) {
       expect(Math.abs(room - gutter)).toBeLessThanOrEqual(SUBPIXEL);

@@ -75,9 +75,12 @@ const LEAST = 100;
 const HEIGHT = 700;
 
 const READY = { available: true, running: false };
-const STATES = Object.fromEntries(
-  Object.keys(APP_ACTIONS).map((action) => [action, READY]),
-) as AppActionStates;
+// Every action ready but Redo, with nothing to do again: one button that
+// cannot be used.
+const STATES = {
+  ...Object.fromEntries(Object.keys(APP_ACTIONS).map((action) => [action, READY])),
+  redo: { available: false, running: false },
+} as AppActionStates;
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -184,7 +187,6 @@ beforeEach(async () => {
         },
       },
       onmenu: () => undefined,
-      history: { undo: [{ id: 1, name: 'Name', value: undefined, takes: [] }], redo: [] },
     },
   });
   flushSync();
@@ -349,16 +351,14 @@ describe('the ribbon in a narrow window', () => {
     expect(reported).toEqual(['check']);
   });
 
-  it('opens a list that its group holds where the group stands', () => {
+  it('runs a button its group holds in a list, and gives the focus back to the group', () => {
     const name = all('.ribbon-row__name button')[1];
     name?.click();
     flushSync();
     all('[role="menuitem"]')[0]?.click();
     flushSync();
-    const entries = all('[role="menuitem"]');
-    expect(entries.map(textOf)).toEqual(['Name']);
-    expect(document.activeElement).toBe(entries[0]);
-    press('Escape');
+    expect(reported).toEqual(['undo']);
+    expect(all('[role="menuitem"]')).toEqual([]);
     expect(document.activeElement).toBe(name);
   });
 

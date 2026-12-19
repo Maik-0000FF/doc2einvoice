@@ -91,7 +91,6 @@ import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
-import { fieldForm } from '#lib/draft/fields.ts';
 import { placeKey } from '#lib/draft/slots.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
@@ -161,8 +160,8 @@ const discarded: string[] = [];
 
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
-// The changes the core was asked to undo or do again, by their identifiers.
-const movedSteps: [string, readonly number[]][] = [];
+// How often the core was asked to take an action back, or to do one again.
+const movedSteps: string[] = [];
 
 // What the core answers to a place added; at once with `changed` unless a
 // test holds the answer back.
@@ -198,12 +197,16 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     addedTerms.push(...places.map((place) => place.number));
     return addAnswer();
   },
-  undoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
-    movedSteps.push(['undo', steps]);
+  historyBack: (): Promise<EditOutcome> => {
+    movedSteps.push('undo');
     return Promise.resolve(changed);
   },
-  redoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
-    movedSteps.push(['redo', steps]);
+  historyOn: (): Promise<EditOutcome> => {
+    movedSteps.push('redo');
+    return Promise.resolve(changed);
+  },
+  historySeek: (_draft: number, slot: number, moving: boolean): Promise<EditOutcome> => {
+    movedSteps.push(`seek ${String(slot)}${moving ? ' moving' : ''}`);
     return Promise.resolve(changed);
   },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
@@ -279,8 +282,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
     unsaved: false,
-    undo: [],
-    redo: [],
+    history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -3143,7 +3145,7 @@ describe('InvoiceDraft and undoing', () => {
         draft: {
           ...now.draft,
           revision: undone === null ? 0 : 1,
-          redo: undone === null ? [] : [undone],
+          history: { ...now.draft.history, canOn: undone !== null },
         },
         ...(undone === null ? {} : { moved: movedOf(undone) }),
       };
@@ -3155,8 +3157,10 @@ describe('InvoiceDraft and undoing', () => {
     document.activeElement?.closest<HTMLElement>('[data-field]')?.dataset['field'];
   const step = (part: Partial<StepView>): StepView => ({
     id: 1,
-    with: [],
     value: null,
+    valueBefore: null,
+    suppressed: false,
+    failed: false,
     kind: 'set',
     place: null,
     path: [],
@@ -3185,7 +3189,8 @@ describe('InvoiceDraft and undoing', () => {
     settings.start(DEFAULT_SETTINGS);
     const before = drafted(111, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
-      answers.push({ kind: 'drafted', draft: { ...before.draft, undo: [undone] } });
+      const history = { steps: [undone], marker: 1, canBack: true, canOn: false };
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
     }
     prepare({ target });
     flushSync();
@@ -3194,7 +3199,7 @@ describe('InvoiceDraft and undoing', () => {
     if (now.kind === 'drafted') {
       changed = {
         kind: 'changed',
-        draft: { ...now.draft, revision: 1, redo: [undone] },
+        draft: { ...now.draft, revision: 1 },
         moved: movedOf(undone),
       };
     }
@@ -3225,7 +3230,8 @@ describe('InvoiceDraft and undoing', () => {
     await readNext();
     const now = drafted(113, 1, [READ_NUMBER, total]);
     if (now.kind === 'drafted') {
-      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, undo: [other] } };
+      const history = { steps: [other], marker: 1, canBack: true, canOn: false };
+      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, history } };
     }
     await component?.undo();
     flushSync();
@@ -3301,7 +3307,7 @@ describe('InvoiceDraft and undoing', () => {
     expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
   });
 
-  it('names the changes that can be undone and done again, with the values set', async () => {
+  it('tells whether an action can be taken back and one done again', async () => {
     let status: DraftStatus | undefined;
     settings.start(DEFAULT_SETTINGS);
     const named = drafted(112, 1, [READ_NUMBER]);
@@ -3310,16 +3316,7 @@ describe('InvoiceDraft and undoing', () => {
         kind: 'drafted',
         draft: {
           ...named.draft,
-          undo: [
-            step({
-              id: 4,
-              term: { identifier: 'BT-131', dataType: 'amount' },
-              path: [LINE],
-              value: '1234.5',
-            }),
-            step({ id: 2, kind: 'added', path: [LINE], with: [4] }),
-          ],
-          redo: [step({ kind: 'taxLaw' })],
+          history: { steps: [step({ id: 4 })], marker: 1, canBack: true, canOn: false },
         },
       });
     }
@@ -3336,16 +3333,7 @@ describe('InvoiceDraft and undoing', () => {
     });
     flushSync();
     await readNext();
-    expect(status?.history.undo).toEqual([
-      {
-        id: 4,
-        name: 'Invoice line net amount, Invoice line 2 changed',
-        value: fieldForm('amount', i18n.notation).show('1234.5'),
-        takes: [],
-      },
-      { id: 2, name: 'Invoice line 2 added', value: undefined, takes: [4] },
-    ]);
-    expect(status?.history.redo.map((each) => each.name)).toEqual(['Tax law changed']);
+    expect(status?.history).toEqual({ undo: true, redo: false });
   });
 
   it('tells for a moment what was undone, with a button that does it again and ends it', async () => {
@@ -3357,7 +3345,7 @@ describe('InvoiceDraft and undoing', () => {
     if (changed.kind === 'changed') {
       changed = {
         kind: 'changed',
-        draft: { ...changed.draft, revision: 2, undo: [undone], redo: [] },
+        draft: { ...changed.draft, revision: 2 },
         moved: movedOf(undone),
       };
     }
@@ -3372,15 +3360,69 @@ describe('InvoiceDraft and undoing', () => {
     expect(toast.shown).toBeUndefined();
   });
 
-  it('takes back what the notification names at once, with all that went along', async () => {
-    const undone = step({ id: 5, with: [9, 7], kind: 'added', path: [LINE] });
+  it('shows the steps of the draft in the bar of the history, and sets its marker', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(114, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [
+        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1' }),
+        step({ id: 2, kind: 'taxLaw' }),
+      ];
+      const history = { steps, marker: 1, canBack: true, canOn: true };
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const chips = [...target.querySelectorAll<HTMLElement>('[data-control="step"]')];
+    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+      `${i18n.termName('BT-112')} changed`,
+      'Tax law changed',
+    ]);
+    expect(chips.map((chip) => chip.hasAttribute('data-faint'))).toEqual([false, true]);
+    target.querySelector<HTMLButtonElement>('button[aria-label="Go to end"]')?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['seek 2']);
+  });
+
+  it('stops the history playing before a change is taken back, so that no step comes after', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(116, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [step({ id: 1, kind: 'taxLaw' }), step({ id: 2, kind: 'taxLaw' })];
+      const at = (marker: number) => ({ steps, marker, canBack: true, canOn: false });
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history: at(0) } });
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history: at(1) } };
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Play history"]')?.click();
+    await vi.advanceTimersToNextTimerAsync();
+    flushSync();
+    await component?.undo();
+    await vi.runAllTimersAsync();
+    expect(movedSteps).toEqual(['seek 1 moving', 'seek 1', 'undo']);
+  });
+
+  it('leaves the bar of the history out where the settings hide it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, historyBarShown: false });
+    answers.push(drafted(115, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    expect(target.querySelector('.history-bar')).toBeNull();
+  });
+
+  it('does again what the notification names by its button', async () => {
+    const undone = step({ id: 5, kind: 'added', path: [LINE] });
     await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0)], undone);
     const { run } = toast.shown?.action ?? { run: () => undefined };
     movedSteps.length = 0;
     run();
     await vi.advanceTimersByTimeAsync(0);
     flushSync();
-    expect(movedSteps).toEqual([['redo', [5, 9, 7]]]);
+    expect(movedSteps).toEqual(['redo']);
   });
 
   it('only says what was undone where the draft is covered by then', async () => {
@@ -3403,7 +3445,7 @@ describe('InvoiceDraft and undoing', () => {
     if (now.kind === 'drafted') {
       changed = {
         kind: 'changed',
-        draft: { ...now.draft, revision: 1, redo: [undone] },
+        draft: { ...now.draft, revision: 1 },
         moved: movedOf(undone),
       };
     }
