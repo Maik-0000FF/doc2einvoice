@@ -841,6 +841,68 @@ describe('InvoiceDraft and the marks on the PDF', () => {
   );
 });
 
+// | A row of the form                        | Marked on the pages                 |
+// | ---------------------------------------- | ----------------------------------- |
+// | pointed at, folded                       | every value read within it          |
+// | pointed at, open, on its title           | the same                            |
+// | folded, with the focus                   | every value read within it, framed  |
+// | open, with the focus                     | nothing framed: its fields mark     |
+// | a value typed within it                  | not marked: it is not on the page   |
+describe('InvoiceDraft and the marks of a row', () => {
+  const seller = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const within = (number: number, read: boolean): DraftSlot => ({
+    ...READ_NUMBER,
+    number,
+    term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+    path: [seller],
+    entries: READ_NUMBER.entries.map((entry) => ({
+      ...entry,
+      number,
+      origin: read ? entry.origin : 'user',
+      location: read && entry.location !== null ? { ...entry.location, top: number } : null,
+    })),
+  });
+  const marked = (kind: 'pointed' | 'focused'): number =>
+    target.querySelectorAll(`.pdf-view__mark--${kind}`).length;
+
+  async function draw(): Promise<HTMLElement> {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(118, 1, [within(27, true), within(28, true), within(29, false)]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    // Rows keep being open or not beyond one draft: each test starts folded.
+    const row = rowNamed('Seller');
+    setSectionOpen(row.getAttribute('data-row') ?? '', false);
+    flushSync();
+    return row;
+  }
+
+  it('marks every value read within a row pointed at, and lets go with the pointer', async () => {
+    const row = await draw();
+    const head = row.closest('.control-row-head');
+    head?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    expect(marked('pointed')).toBe(2);
+    row.click();
+    flushSync();
+    expect(marked('pointed')).toBe(2);
+    head?.dispatchEvent(new PointerEvent('pointerleave'));
+    flushSync();
+    expect(marked('pointed')).toBe(0);
+  });
+
+  it('frames every value read within a folded row with the focus, not within an open one', async () => {
+    const row = await draw();
+    row.focus();
+    flushSync();
+    expect(marked('focused')).toBe(2);
+    row.click();
+    flushSync();
+    expect(marked('focused')).toBe(0);
+  });
+});
+
 describe('InvoiceDraft and its status', () => {
   let status = $state<DraftStatus>();
   // What the draft says now: read anew, as the draft sets it from outside.

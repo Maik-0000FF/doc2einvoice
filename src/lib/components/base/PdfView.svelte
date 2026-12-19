@@ -865,10 +865,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 {@const box = markBox(mark, scale, { left: 0, top: 0 })}
                 <div
                   class="pdf-view__mark pdf-view__mark--{kind}"
-                  style:left="{box.left}px"
-                  style:top="{box.top}px"
-                  style:width="{box.width}px"
-                  style:height="{box.height}px"
+                  style:--mark-left="{box.left}px"
+                  style:--mark-top="{box.top}px"
+                  style:--mark-width="{box.width}px"
+                  style:--mark-height="{box.height}px"
                   aria-hidden="true"
                 ></div>
               {/each}
@@ -1054,17 +1054,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .pdf-view__mark {
     forced-color-adjust: none;
     position: absolute;
+    top: calc(var(--mark-top) - var(--pdf-mark-reach));
+    left: calc(var(--mark-left) - var(--pdf-mark-reach));
     box-sizing: border-box;
+    width: calc(var(--mark-width) + 2 * var(--pdf-mark-reach));
+    height: calc(var(--mark-height) + 2 * var(--pdf-mark-reach));
     border-radius: var(--pdf-mark-radius);
     pointer-events: none;
   }
 
-  /* As ink on the paper: the print under it stays as dark. Its rim stands at
-     once and leads the eye, then it fills. */
+  /* As ink on the paper: of the highlighter and what lies below, the darker
+     shows, so the print under it stays as dark, and where two marks overlap
+     the colour stays the same. Its rim stands at once and leads the eye,
+     then it fills. */
   .pdf-view__mark--pointed {
     background: var(--color-pdf-mark-fill);
     box-shadow: inset 0 0 0 var(--pdf-mark-rim) var(--color-pdf-mark-fill);
-    mix-blend-mode: multiply;
+    mix-blend-mode: darken;
   }
 
   @media (prefers-reduced-motion: no-preference) {

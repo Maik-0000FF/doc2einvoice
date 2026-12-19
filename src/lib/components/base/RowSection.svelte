@@ -69,6 +69,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     found,
     menu,
     onenter,
+    onpoint,
+    onfocusrow,
     children,
   }: {
     /** What the section is remembered by; the title changes with the language. */
@@ -123,6 +125,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * was pressed anywhere in it but in a section within it.
      */
     onenter?: (() => void) | undefined;
+    /** The pointer came onto the row itself, its title and what it says, or left it. */
+    onpoint?: ((on: boolean) => void) | undefined;
+    /** The row itself took the focus, or lost it. */
+    onfocusrow?: ((on: boolean) => void) | undefined;
     children: Snippet;
   } = $props();
 
@@ -148,11 +154,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }}
 >
+  <!-- The pointer only tells what the row holds; the row is operated by its
+       button. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="control-row-head"
     data-control="row"
     data-on={current ? 'true' : undefined}
     bind:this={head}
+    onpointerenter={() => onpoint?.(true)}
+    onpointerleave={() => onpoint?.(false)}
   >
     <svelte:element this={heading} class="control-row-heading">
       <button
@@ -166,7 +177,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           [ROW_DEPTH_ATTRIBUTE]: depth,
           [ROW_NAME_ATTRIBUTE]: typedAs ?? title,
         }}
-        onfocus={onenter}
+        onfocus={() => {
+          onenter?.();
+          onfocusrow?.(true);
+        }}
+        onblur={() => onfocusrow?.(false)}
         onclick={(event) => {
           // Some web views give a button pressed by the pointer no focus; the
           // arrow keys go on from the row pressed there as well.

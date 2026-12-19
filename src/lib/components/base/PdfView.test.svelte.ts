@@ -324,12 +324,11 @@ describe('PdfView marking the places of a row', () => {
     marks.pointed = [place(0)];
     await settle();
     const mark = element('.pdf-view__mark--pointed', HTMLElement);
-    expect([mark.style.left, mark.style.top, mark.style.width, mark.style.height]).toEqual([
-      '8px',
-      '18px',
-      '44px',
-      '16.5px',
-    ]);
+    // The place of the value; the style lets the mark reach a little beyond it.
+    const placed = ['--mark-left', '--mark-top', '--mark-width', '--mark-height'].map((name) =>
+      mark.style.getPropertyValue(name),
+    );
+    expect(placed).toEqual(['8px', '18px', '44px', '16.5px']);
     expect(scrolledTo).toEqual([]);
   });
 
