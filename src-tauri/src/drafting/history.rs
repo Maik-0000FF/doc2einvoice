@@ -364,7 +364,8 @@ impl Step {
     }
 
     /// The value the step set, as a draft writes it; none for a step of
-    /// another kind.
+    /// another kind. It is that of the last time it was made: one behind the
+    /// marker, suppressed or not made where it stands keeps it.
     #[must_use]
     pub fn value(&self) -> Option<&str> {
         let Did::Set(_) = &self.did else {
@@ -375,7 +376,8 @@ impl Step {
             .and_then(|touched| touched.after.as_deref())
     }
 
-    /// The value that stood at the place before the step set or emptied it.
+    /// The value that stood at the place before the step set or emptied it,
+    /// as the steps before it left it the last time it was made.
     #[must_use]
     pub fn value_before(&self) -> Option<&str> {
         self.touched
@@ -818,7 +820,7 @@ fn fold_oldest(held: &mut Held) {
 /// Makes a step again, as it was asked for, on the draft as it stands: the
 /// occurrences it makes get the identifiers it gave them the first time,
 /// those it names and those it makes on the way, as one brought back.
-fn make_again(held: &mut Held, step: &Step) -> Result<Did, EditError> {
+fn make_again(held: &mut Held, step: &Step) -> Result<Made, EditError> {
     let mut input = step.input.clone();
     for named in input.named_mut() {
         *named = held
@@ -827,9 +829,34 @@ fn make_again(held: &mut Held, step: &Step) -> Result<Did, EditError> {
             .ok_or(EditError::Gone)?;
     }
     let counted = numbering::paths(&held.numbering);
+    let before = first_values(held, &step.touched);
     let (mut did, _, _) = made(held, |held| input.make(held))?;
     given_again(held, &counted, &step.made, &mut did);
-    Ok(did)
+    let after = first_values(held, &step.touched);
+    Ok(Made { did, before, after })
+}
+
+/// What a step did when it was made again, with the values it found at the
+/// places it touched and those it left there.
+struct Made {
+    did: Did,
+    before: Vec<Option<String>>,
+    after: Vec<Option<String>>,
+}
+
+/// The first value at each place touched, as the draft stands, as text.
+fn first_values(held: &Held, touched: &[Touched]) -> Vec<Option<String>> {
+    touched
+        .iter()
+        .map(|place| {
+            let within = held.numbering.within_of(&place.path);
+            held.draft
+                .entries
+                .iter()
+                .find(|entry| entry.term == place.term && entry.within == within)
+                .map(|entry| entry.text.clone())
+        })
+        .collect()
 }
 
 /// Gives the occurrences a step made again the identifiers it gave them the
@@ -891,7 +918,10 @@ fn replay(held: &mut Held, from: usize) {
     };
     history.failed = failed;
     for at in begin..marker {
-        if at > 0 && at % CHECKPOINT_EVERY == 0 && !history.kept.contains_key(&at) {
+        // None where one is kept less than the distance before: the states
+        // moved by the oldest folded into the base stand off the multiples.
+        let near = at.saturating_sub(CHECKPOINT_EVERY - 1)..=at;
+        if at > 0 && at % CHECKPOINT_EVERY == 0 && history.kept.range(near).next().is_none() {
             history
                 .kept
                 .insert(at, (Arc::new(State::of(held)), history.failed.clone()));
@@ -901,7 +931,15 @@ fn replay(held: &mut Held, from: usize) {
             continue;
         }
         match make_again(held, &step) {
-            Ok(did) => Arc::make_mut(&mut history.order.steps[at]).did = did,
+            Ok(Made { did, before, after }) => {
+                // What it found and left is as the steps before it are now.
+                let step = Arc::make_mut(&mut history.order.steps[at]);
+                step.did = did;
+                for ((touched, before), after) in step.touched.iter_mut().zip(before).zip(after) {
+                    touched.before = before;
+                    touched.after = after;
+                }
+            }
             Err(_) => {
                 history.failed.insert(step.id);
             }
@@ -2423,5 +2461,40 @@ mod tests {
             texts(&held, bt::INVOICE_NUMBER, &[]),
             [(STEPS_LIMIT + 1).to_string()]
         );
+    }
+
+    /// Two values of one field swapped: each step tells what it found as the
+    /// steps before it left it now, not as they did when it was made.
+    #[test]
+    fn a_step_moved_tells_what_it_finds_where_it_stands_now() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        super::reorder(&mut held, 1, 0, true);
+        let found = |held: &Held, id: StepId| {
+            let steps = held.history.steps();
+            let step = steps.iter().find(|step| step.id == id);
+            step.and_then(|step| step.value_before().map(str::to_owned))
+        };
+        assert_eq!(found(&held, 1).as_deref(), Some("RE-1"));
+        assert_eq!(found(&held, 0).as_deref(), Some("B"));
+    }
+
+    /// Changes over the limit, each followed by a step undone and done
+    /// again: no more states are kept than one for each stretch of steps.
+    #[test]
+    fn no_more_states_are_kept_than_one_for_each_stretch() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        for count in 0..STEPS_LIMIT + 3 * super::CHECKPOINT_EVERY {
+            assert_eq!(change(&mut held, &number, set(&count.to_string())), Ok(()));
+            if count >= STEPS_LIMIT {
+                assert!(undo(&mut held));
+                assert!(redo(&mut held));
+            }
+        }
+        super::replay(&mut held, 0);
+        assert!(held.history.kept.len() <= STEPS_LIMIT / super::CHECKPOINT_EVERY + 1);
     }
 }
