@@ -280,6 +280,18 @@
   background: var(--color-hover);
 }
 
+/* A step chosen, as the model draws its chips: the ground of the accent,
+   framed in it; one being dragged in the accent of dragging. */
+[data-control='step'][aria-pressed='true']:not([data-failed]) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+[data-control='step'][data-dragged] {
+  border-color: var(--color-drag-accent);
+  background: var(--color-drag-accent-soft);
+}
+
 [data-control='step'][data-faint] {
   opacity: var(--history-step-faint);
 }

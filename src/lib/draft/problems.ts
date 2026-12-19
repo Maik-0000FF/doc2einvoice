@@ -20,7 +20,7 @@ import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
 import { keyOf, schemeOfTerm } from './slots.ts';
-import type { HistoryState } from './steps.ts';
+import type { HistoryLists, HistoryState } from './steps.ts';
 import { isMissingValue, problemTone } from './summary.ts';
 
 /** How a problem is shown, and the frame of the control it concerns. */
@@ -176,8 +176,10 @@ export interface DraftStatus {
   readonly lawToMend: boolean;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */
   readonly conversion: ConversionKind;
-  /** The changes that can be undone, the next one first, and those that can be done again. */
+  /** Whether an action on the history can be taken back, and one done again. */
   readonly history: HistoryState;
+  /** The changes to be taken back or done again one by one, the newest first. */
+  readonly historyLists: HistoryLists;
 }
 
 /**

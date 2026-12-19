@@ -187,6 +187,7 @@ beforeEach(async () => {
         },
       },
       onmenu: () => undefined,
+      history: { undo: [{ id: 1, name: 'Name', value: undefined }], redo: [] },
     },
   });
   flushSync();
@@ -351,14 +352,16 @@ describe('the ribbon in a narrow window', () => {
     expect(reported).toEqual(['check']);
   });
 
-  it('runs a button its group holds in a list, and gives the focus back to the group', () => {
+  it('opens a list that its group holds where the group stands', () => {
     const name = all('.ribbon-row__name button')[1];
     name?.click();
     flushSync();
     all('[role="menuitem"]')[0]?.click();
     flushSync();
-    expect(reported).toEqual(['undo']);
-    expect(all('[role="menuitem"]')).toEqual([]);
+    const entries = all('[role="menuitem"]');
+    expect(entries.map(textOf).some((text) => text.includes('Name'))).toBe(true);
+    expect(document.activeElement).toBe(entries[0]);
+    press('Escape');
     expect(document.activeElement).toBe(name);
   });
 

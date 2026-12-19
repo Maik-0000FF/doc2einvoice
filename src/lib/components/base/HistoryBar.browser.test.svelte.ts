@@ -34,6 +34,8 @@ const TEXTS: HistoryTexts = {
   forward: 'Go forward one step',
   last: 'Go to end',
   markerHint: 'History marker',
+  stepsMenu: 'Changes',
+  controlsMenu: 'History controls',
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -61,10 +63,12 @@ const slotX = (slot: number): number =>
 let target: HTMLElement;
 let component: ReturnType<typeof mount>;
 let sought: [number, boolean][];
+let reordered: [number, number, boolean][];
 let marker = $state(0);
 
 beforeEach(() => {
   sought = [];
+  reordered = [];
   marker = STEPS.length;
   target = document.createElement('div');
   // As wide as the page of the tests, the steps all in view.
@@ -86,6 +90,15 @@ beforeEach(() => {
       },
       onshow: () => undefined,
       onpoint: () => undefined,
+      menu: () => [],
+      onchoose: () => undefined,
+      ondelete: () => undefined,
+      onedit: () => undefined,
+      onreorder: (id: number, slot: number, before: boolean) => {
+        reordered.push([id, slot, before]);
+      },
+      controls: () => [],
+      oncontrol: () => undefined,
     },
   });
   flushSync();
@@ -114,5 +127,13 @@ describe('HistoryBar in a browser', () => {
     const onStep = GUTTER + PITCH + PITCH / 2;
     await commands.pointerDrag(STRIP, { x: onStep, y: MIDDLE }, [{ x: slotX(0), y: MIDDLE }]);
     expect(sought).toEqual([]);
+  });
+
+  it('puts a step dragged where it is let go, and a step let go at its place nowhere', async () => {
+    const first = GUTTER + PITCH / 2 - GAP / 2;
+    await commands.pointerDrag(STRIP, { x: first, y: MIDDLE }, [{ x: slotX(3), y: MIDDLE }]);
+    expect(reordered).toEqual([[1, 3, false]]);
+    await commands.pointerDrag(STRIP, { x: first, y: MIDDLE }, [{ x: first + 3, y: MIDDLE }]);
+    expect(reordered).toHaveLength(1);
   });
 });

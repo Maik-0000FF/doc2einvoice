@@ -246,6 +246,9 @@ pub struct Settings {
     /// Whether the history of a draft is shown in its bar below the form and
     /// the PDF.
     pub history_bar_shown: bool,
+    /// Whether the transport of the bar of the history shows its button that
+    /// plays the history.
+    pub history_play_shown: bool,
     /// What Enter does in a field of the form: by default it takes the
     /// value and leaves the focus where it is.
     pub enter_key: EnterKey,
@@ -295,6 +298,7 @@ impl Default for Settings {
             // On: the bar is part of working with a draft, and it can be
             // switched off.
             history_bar_shown: true,
+            history_play_shown: true,
             enter_key: EnterKey::default(),
             notifications_shown: true,
             notification_place: NotificationPlace::default(),
@@ -465,6 +469,7 @@ mod tests {
             origins_shown: false,
             differences_shown: false,
             history_bar_shown: false,
+            history_play_shown: false,
             enter_key: EnterKey::MoveOn,
             notifications_shown: false,
             notification_place: NotificationPlace::TopLeft,
@@ -528,7 +533,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -633,6 +638,7 @@ mod tests {
             origins_shown: false,
             differences_shown: false,
             history_bar_shown: false,
+            history_play_shown: false,
             enter_key: EnterKey::MoveOn,
             notifications_shown: false,
             notification_place: NotificationPlace::TopLeft,

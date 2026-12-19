@@ -17,6 +17,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | under the pointer, or lit         | the ground of hover, framed in the      |
   // |                                   | accent (states.css)                     |
   // | the last one made                 | a dot below it                          |
+  // | chosen                            | the ground of the accent, framed in it  |
+  // |                                   | (states.css)                            |
+  // | dragged                           | the same in the accent of dragging      |
   //
   // Its hint names the change, its values and why it is not made; assistive
   // technology hears the same as its description.
@@ -36,8 +39,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     failed,
     lit,
     last,
+    chosen,
+    dragged,
     focusable,
     onclick,
+    ondblclick,
+    oncontextmenu,
+    onpointerdown,
     onpoint,
     onfocus,
     onkeydown,
@@ -57,9 +65,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     lit: boolean;
     /** The last step made: a dot below it. */
     last: boolean;
+    /** Chosen, as for its menu. */
+    chosen: boolean;
+    /** Being dragged to another place. */
+    dragged: boolean;
     /** Whether it is the one step the keys reach in the bar. */
     focusable: boolean;
-    onclick: () => void;
+    onclick: (event: MouseEvent) => void;
+    ondblclick: () => void;
+    oncontextmenu: (event: MouseEvent) => void;
+    onpointerdown: (event: PointerEvent) => void;
     /** The pointer came onto it, or left it. */
     onpoint: (on: boolean) => void;
     onfocus: () => void;
@@ -85,11 +100,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
         data-lit={lit ? '' : undefined}
         data-faint={faint ? '' : undefined}
         data-failed={failed ? '' : undefined}
+        data-dragged={dragged ? '' : undefined}
+        aria-pressed={chosen}
         type="button"
         tabindex={focusable ? 0 : -1}
         aria-label={hint.name}
         aria-describedby={describedBy}
         {onclick}
+        {ondblclick}
+        {oncontextmenu}
+        {onpointerdown}
         {onfocus}
         {onkeydown}
         onpointerenter={() => {

@@ -903,6 +903,115 @@ pub async fn history_on(app: AppHandle, draft: u64) -> EditOutcome {
     .await
 }
 
+/// Suppresses the steps named of the history of the draft named, or takes
+/// the suppression back.
+#[tauri::command]
+pub async fn history_suppress(
+    app: AppHandle,
+    draft: u64,
+    steps: Vec<u64>,
+    suppressed: bool,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::suppress_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+                suppressed,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Deletes the steps named of the history of the draft named.
+#[tauri::command]
+pub async fn history_delete(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::delete_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Deletes every step of the history of the draft named.
+#[tauri::command]
+pub async fn history_clear(app: AppHandle, draft: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::clear_history(&app.state::<DraftSession>(), DocumentId::from_number(draft))
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Puts a step of the history of the draft named at another place.
+#[tauri::command]
+pub async fn history_reorder(
+    app: AppHandle,
+    draft: u64,
+    step: u64,
+    slot: usize,
+    before: bool,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::reorder_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+                slot,
+                before,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Begins to revise a step of the history of the draft named, or ends it
+/// where none is named.
+#[tauri::command]
+pub async fn history_revise(app: AppHandle, draft: u64, step: Option<u64>) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::revise_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// The steps of the history of the draft named that rest on those named and
+/// would be deleted with them.
+#[tauri::command]
+pub async fn history_dependents(app: AppHandle, draft: u64, steps: Vec<u64>) -> Vec<u64> {
+    off_the_event_loop(
+        move || {
+            drafting::history_dependents(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+            )
+        },
+        Vec::new(),
+    )
+    .await
+}
+
 /// Moves the marker of the history of the draft named to the place given,
 /// counted among its steps; `moving` while it is dragged or played.
 #[tauri::command]

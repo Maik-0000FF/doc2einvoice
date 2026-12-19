@@ -511,8 +511,18 @@ pub struct History {
     /// The order as it stood when the marker began to move, while it moves:
     /// a drag or a play is taken back as one action once it ends.
     moving: Option<Order>,
+    /// The step being revised, while its field is edited ([`revise`]).
+    revising: Option<Revising>,
     /// The identifier of the next step.
     next: StepId,
+}
+
+/// A step being revised: while its field is edited the marker stands just
+/// behind it, as a state of the view; where it stood before it goes back to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Revising {
+    id: StepId,
+    back_to: usize,
 }
 
 impl History {
@@ -557,6 +567,7 @@ impl History {
 
     fn take(&mut self, action: Action) {
         self.settle_moving();
+        self.revising = None;
         self.back.push(Taken {
             action,
             before: self.order.clone(),
@@ -740,6 +751,9 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
         occurrences,
         made,
     });
+    if revised_in_place(held, &step) {
+        return Ok(());
+    }
     let history = &mut held.history;
     history.next += 1;
     history
@@ -1138,10 +1152,97 @@ pub fn delete(held: &mut Held, ids: &[StepId]) {
     replay(held, from);
 }
 
+// | While a step is revised, a new step     | Then                              |
+// | ---------------------------------------- | --------------------------------- |
+// | changes the place the step changed       | takes its place, under its name:  |
+// |                                          | one action, taken back to the     |
+// |                                          | step as it was                    |
+// | changes another place, or does another    | stands at the marker as any new   |
+// | thing                                    | step; the revising ends there     |
+fn revised_in_place(held: &mut Held, step: &Arc<Step>) -> bool {
+    let history = &mut held.history;
+    let Some(revising) = history.revising else {
+        return false;
+    };
+    let order = &history.order;
+    let at = order.steps.iter().position(|each| each.id == revising.id);
+    let same_place = |one: &Input, other: &Input| matches!((one, other), (Input::Change { place: a, .. }, Input::Change { place: b, .. }) if a == b);
+    let Some(at) = at.filter(|at| {
+        at + 1 == order.marker
+            && order
+                .steps
+                .get(*at)
+                .is_some_and(|old| same_place(&old.input, &step.input))
+    }) else {
+        history.revising = None;
+        return false;
+    };
+    let mut before = order.clone();
+    before.marker = revising.back_to.min(before.steps.len());
+    let mut replaced = Step::clone(step);
+    replaced.id = revising.id;
+    let replaced = Arc::new(replaced);
+    history.back.push(Taken {
+        action: Action::Changed(Arc::clone(&replaced)),
+        before,
+    });
+    if history.back.len() > ACTIONS_LIMIT {
+        history.back.remove(0);
+    }
+    history.on.clear();
+    history.kept.retain(|kept, _| *kept <= at);
+    history.order.steps[at] = replaced;
+    // Made again from it on, so that what it left before and after it is
+    // told as the order has it now.
+    replay(held, at);
+    true
+}
+
+/// Begins to revise a step: the marker goes just behind it, as a state of
+/// the view, so that its field shows what it set and a new value takes its
+/// place ([`record`]). No action is taken; one not in the history changes
+/// nothing.
+pub fn revise(held: &mut Held, id: StepId) {
+    revised(held);
+    held.history.settle_moving();
+    let Some(at) = held
+        .history
+        .order
+        .steps
+        .iter()
+        .position(|step| step.id == id)
+    else {
+        return;
+    };
+    let back_to = held.history.order.marker;
+    held.history.revising = Some(Revising { id, back_to });
+    let to = at + 1;
+    if to != back_to {
+        held.history.order.marker = to;
+        replay(held, to.min(back_to));
+    }
+}
+
+/// Ends the revising of a step: the marker goes back to where it stood. A
+/// step that stands behind it then is not made; whether it does the
+/// interface tells from the history.
+pub fn revised(held: &mut Held) {
+    let Some(revising) = held.history.revising.take() else {
+        return;
+    };
+    let back_to = revising.back_to.min(held.history.order.steps.len());
+    let now = held.history.order.marker;
+    if back_to != now {
+        held.history.order.marker = back_to;
+        replay(held, back_to.min(now));
+    }
+}
+
 /// Takes the last action on the history back; returns it, or none where
 /// there was none.
 pub fn back(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
+    held.history.revising = None;
     let taken = held.history.back.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -1157,6 +1258,7 @@ pub fn back(held: &mut Held) -> Option<Action> {
 /// was none.
 pub fn on(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
+    held.history.revising = None;
     let taken = held.history.on.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -2313,6 +2415,70 @@ mod tests {
         assert!(undo(&mut held));
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+    }
+
+    /// A step revised: a new value at its place takes its place under its
+    /// name, as one action that takes it back; the marker goes back after.
+    #[test]
+    fn a_step_revised_takes_the_new_value_in_its_place() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        let read = texts(&held, bt::BUYER_NAME, &[]);
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        let first = held.history.order.steps[0].id;
+        super::revise(&mut held, first);
+        assert_eq!(held.history.marker(), 1);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), read);
+        assert_eq!(change(&mut held, &number, set("C")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(held.history.steps().len(), 2);
+        assert_eq!(held.history.steps()[0].id, first);
+        assert_eq!(held.history.marker(), 2);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["C"]);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["Buyer"]);
+        assert!(undo(&mut held));
+        assert_eq!(held.history.marker(), 2);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
+    }
+
+    /// A step behind the marker revised stays behind it, not made.
+    #[test]
+    fn a_step_behind_the_marker_revised_stays_behind_it() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        let read = texts(&held, bt::BUYER_NAME, &[]);
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        super::seek(&mut held, 1, false);
+        let second = held.history.order.steps[1].id;
+        super::revise(&mut held, second);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["Buyer"]);
+        assert_eq!(change(&mut held, &buyer, set("Other")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(held.history.marker(), 1);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), read);
+        super::seek(&mut held, 2, false);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["Other"]);
+    }
+
+    /// A change of another place while a step is revised is a step of its
+    /// own, and ends the revising.
+    #[test]
+    fn another_change_while_revising_is_a_step_of_its_own() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        let first = held.history.order.steps[0].id;
+        super::revise(&mut held, first);
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        assert_eq!(held.history.steps().len(), 2);
+        super::revised(&mut held);
+        assert_eq!(held.history.marker(), 2);
     }
 
     /// A movement that ends where it began is no action, though the steps

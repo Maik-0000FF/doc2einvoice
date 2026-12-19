@@ -80,6 +80,58 @@ fn start_backups(app: &tauri::App) {
     });
 }
 
+/// The commands the interface calls in the core, by their names.
+fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        commands::add_draft_places,
+        commands::answer_open_elsewhere,
+        commands::app_info,
+        commands::check_invoice,
+        commands::check_invoice_again,
+        commands::check_recent,
+        commands::check_start_file,
+        commands::close_window,
+        commands::close_window_anyway,
+        commands::close_asked_heard,
+        commands::backups_left,
+        commands::recover_backup,
+        commands::release_documents,
+        commands::discard_backup,
+        commands::clipboard_text,
+        commands::close_check,
+        commands::copy_text,
+        commands::close_draft,
+        commands::page_text,
+        commands::set_window_title,
+        commands::discard_draft_group,
+        commands::draft_invoice,
+        commands::save_draft,
+        commands::draft_recent,
+        commands::forget_all_recent,
+        commands::forget_recent,
+        commands::library_notices,
+        commands::recent_files,
+        commands::reveal_recent,
+        commands::settings,
+        commands::keep_settings,
+        commands::remove_draft_value,
+        commands::restore_draft_value,
+        commands::set_draft_profile,
+        commands::set_draft_tax_law,
+        commands::set_draft_value,
+        commands::history_back,
+        commands::history_on,
+        commands::history_seek,
+        commands::history_suppress,
+        commands::history_delete,
+        commands::history_clear,
+        commands::history_reorder,
+        commands::history_revise,
+        commands::history_dependents,
+        commands::zoom_interface,
+    ]
+}
+
 /// Builds the application and runs it until the last window closes or the
 /// user interface is lost. If `file` names a file, the window checks it as
 /// soon as it is up.
@@ -122,48 +174,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             preview::PREVIEW_SCHEME,
             commands::answer_preview,
         )
-        .invoke_handler(tauri::generate_handler![
-            commands::add_draft_places,
-            commands::answer_open_elsewhere,
-            commands::app_info,
-            commands::check_invoice,
-            commands::check_invoice_again,
-            commands::check_recent,
-            commands::check_start_file,
-            commands::close_window,
-            commands::close_window_anyway,
-            commands::close_asked_heard,
-            commands::backups_left,
-            commands::recover_backup,
-            commands::release_documents,
-            commands::discard_backup,
-            commands::clipboard_text,
-            commands::close_check,
-            commands::copy_text,
-            commands::close_draft,
-            commands::page_text,
-            commands::set_window_title,
-            commands::discard_draft_group,
-            commands::draft_invoice,
-            commands::save_draft,
-            commands::draft_recent,
-            commands::forget_all_recent,
-            commands::forget_recent,
-            commands::library_notices,
-            commands::recent_files,
-            commands::reveal_recent,
-            commands::settings,
-            commands::keep_settings,
-            commands::remove_draft_value,
-            commands::restore_draft_value,
-            commands::set_draft_profile,
-            commands::set_draft_tax_law,
-            commands::set_draft_value,
-            commands::history_back,
-            commands::history_on,
-            commands::history_seek,
-            commands::zoom_interface,
-        ])
+        .invoke_handler(commands_of_the_window())
         .setup(move |app| {
             // The list of the files opened last is kept in the data folder of
             // the application; without one, it is held for this run only.

@@ -174,6 +174,97 @@ pub fn seek_history(
     })
 }
 
+/// Edits the history of the draft named as `edit` does it, and describes the
+/// whole draft afterwards.
+fn edited_history(
+    session: &DraftSession,
+    id: DocumentId,
+    edit: impl FnOnce(&mut Held),
+) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        edit(held);
+        held.clone()
+    });
+    changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
+        draft: Box::new(described(id, &held)),
+        moved: None,
+    })
+}
+
+/// Suppresses the steps named of the history of a draft, or takes the
+/// suppression back: one action.
+#[must_use]
+pub fn suppress_history(
+    session: &DraftSession,
+    id: DocumentId,
+    steps: &[history::StepId],
+    suppressed: bool,
+) -> EditOutcome {
+    edited_history(session, id, |held| {
+        history::suppress(held, steps, suppressed);
+    })
+}
+
+/// Deletes the steps named of the history of a draft: one action.
+#[must_use]
+pub fn delete_history(
+    session: &DraftSession,
+    id: DocumentId,
+    steps: &[history::StepId],
+) -> EditOutcome {
+    edited_history(session, id, |held| history::delete(held, steps))
+}
+
+/// Deletes every step of the history of a draft: one action.
+#[must_use]
+pub fn clear_history(session: &DraftSession, id: DocumentId) -> EditOutcome {
+    edited_history(session, id, |held| {
+        let all: Vec<history::StepId> = held.history.steps().iter().map(|step| step.id).collect();
+        history::delete(held, &all);
+    })
+}
+
+/// The steps of the history of a draft that rest on those named and would go
+/// with them; none where the draft is not held.
+#[must_use]
+pub fn history_dependents(
+    session: &DraftSession,
+    id: DocumentId,
+    steps: &[history::StepId],
+) -> Vec<history::StepId> {
+    session
+        .change(id, |held| history::dependents(held, steps))
+        .unwrap_or_default()
+}
+
+/// Puts a step of the history of a draft at another place: one action.
+#[must_use]
+pub fn reorder_history(
+    session: &DraftSession,
+    id: DocumentId,
+    step: history::StepId,
+    slot: usize,
+    before: bool,
+) -> EditOutcome {
+    edited_history(session, id, |held| {
+        history::reorder(held, step, slot, before);
+    })
+}
+
+/// Begins to revise a step of the history of a draft, or ends it where none
+/// is named: the marker stands behind the step while its field is edited.
+#[must_use]
+pub fn revise_history(
+    session: &DraftSession,
+    id: DocumentId,
+    step: Option<history::StepId>,
+) -> EditOutcome {
+    edited_history(session, id, |held| match step {
+        Some(step) => history::revise(held, step),
+        None => history::revised(held),
+    })
+}
+
 /// Goes one way through the actions on the history of the draft named.
 fn went(
     session: &DraftSession,

@@ -62,8 +62,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     removalNotes,
   } from '#lib/draft/questions.ts';
   import {
+    type HistoryChoice,
+    type HistoryLists,
     type HistoryWay,
     markerAtKey,
+    type StepEntry as ListedStep,
     shortValue,
     STEP_KEYS,
     stepSubject,
@@ -192,6 +195,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { PlaceAt } from '#lib/ipc/bindings/PlaceAt.ts';
   import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
+  import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
   import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -216,7 +220,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     setDraftTaxLaw,
     historyBack,
     historyOn,
+    historyClear,
+    historyDelete,
+    historyDependents,
+    historyReorder,
+    historyRevise,
     historySeek,
+    historySuppress,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
 
@@ -1795,6 +1805,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       made ? undefined : i18n.t('draft.history.rolledBack'),
       made && step.suppressed ? i18n.t('draft.history.suppressed') : undefined,
       step.failed ? i18n.t('draft.history.failed') : undefined,
+      i18n.t('draft.history.stepHint'),
     ].filter((line) => line !== undefined);
     return { name: stepName(step), icon: stepIcon(step), text: lines.join('\n') };
   }
@@ -1810,7 +1821,291 @@ SPDX-License-Identifier: GPL-3.0-or-later
     forward: i18n.t('draft.history.forward'),
     last: i18n.t('draft.history.last'),
     markerHint: i18n.t('draft.history.markerHint'),
+    stepsMenu: i18n.t('draft.history.stepsMenu'),
+    controlsMenu: i18n.t('draft.history.controlsMenu'),
     markerAt: (at: number, count: number) => i18n.t(markerAtKey(count), { at, count }),
+  });
+
+  // The changes the lists of undoing and doing again offer, the newest
+  // first: those made, and those taken back one by one.
+  function historyListsOf(history: HistoryView): HistoryLists {
+    const entry = (step: StepView): ListedStep => {
+      const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
+      return {
+        id: step.id,
+        name: stepName(step),
+        value: step.value === null ? undefined : form.show(step.value),
+      };
+    };
+    const made = history.steps.slice(0, history.marker);
+    return {
+      undo: made
+        .filter((step) => !step.suppressed)
+        .reverse()
+        .map(entry),
+      redo: made
+        .filter((step) => step.suppressed)
+        .reverse()
+        .map(entry),
+    };
+  }
+
+  /**
+   * Takes one change back alone, with those that rest on it, or applies one
+   * taken back so again: one action, which its notice, and Ctrl+Z, take back.
+   * The last action is taken back or done again as the key does it.
+   */
+  export async function chooseInHistory(way: HistoryWay, choice: HistoryChoice): Promise<void> {
+    if (choice === 'last') {
+      await goInHistory(way);
+      return;
+    }
+    const sentFor = draft?.id;
+    const step = draft?.history.steps.find((each) => each.id === choice);
+    if (sentFor === undefined || step === undefined) {
+      return;
+    }
+    const along = way === 'undo' ? await historyDependents(sentFor, [choice]) : [];
+    const took = await change(WHOLE_DRAFT, (draftId) =>
+      historySuppress(draftId, [choice, ...along], way === 'undo'),
+    );
+    if (!took) {
+      return;
+    }
+    const text = i18n.t(way === 'undo' ? 'draft.undone' : 'draft.redone', { step: stepName(step) });
+    if (covered) {
+      announce(text);
+      return;
+    }
+    toast.tell({
+      text,
+      action: {
+        label: i18n.t(way === 'undo' ? 'app.redo' : 'app.undo'),
+        icon: APP_ACTIONS[way === 'undo' ? 'redo' : 'undo'].button?.icon,
+        run: () => {
+          void goInHistory(way === 'undo' ? 'redo' : 'undo', false);
+        },
+      },
+    });
+  }
+
+  // What the menu of the steps chosen offers, in the order of the model.
+  //
+  // | Entry                         | Offered                                   |
+  // | ----------------------------- | ----------------------------------------- |
+  // | Edit change                   | one step, of a field                      |
+  // | Suppress, or take it back     | always; for several by their number; back |
+  // |                               | where all of them are suppressed          |
+  // | Roll history marker here      | one step                                  |
+  // | Show in form                  | one step                                  |
+  // | Delete                        | always; for several by their number       |
+  // | Delete the changes after the  | one step at or behind the marker, where   |
+  // | marker                        | more than it would go                     |
+  type StepEntry =
+    'edit' | 'suppress' | 'unsuppress' | 'markerHere' | 'show' | 'delete' | 'deleteAfter';
+  function stepMenu(chosen: readonly number[]): MenuEntry<StepEntry>[] {
+    const history = draft?.history;
+    if (history === undefined) {
+      return [];
+    }
+    const steps = history.steps.filter((step) => chosen.includes(step.id));
+    const count = steps.length;
+    const [one] = count === 1 ? steps : [];
+    const at = one === undefined ? -1 : history.steps.indexOf(one);
+    const after = at >= history.marker ? history.steps.slice(at) : [];
+    const back = steps.every((step) => step.suppressed);
+    const item = (id: StepEntry, label: string, disabled = false): MenuEntry<StepEntry> => ({
+      kind: 'item',
+      id,
+      label,
+      disabled,
+    });
+    const suppress = back ? 'unsuppress' : 'suppress';
+    return [
+      ...(one === undefined
+        ? []
+        : [item('edit', i18n.t('draft.history.edit'), stepKey(one) === undefined)]),
+      item(
+        suppress,
+        one === undefined
+          ? i18n.t(back ? 'draft.history.unsuppressMany' : 'draft.history.suppressMany', { count })
+          : i18n.t(back ? 'draft.history.unsuppress' : 'draft.history.suppress'),
+      ),
+      ...(one === undefined
+        ? []
+        : [
+            item('markerHere', i18n.t('draft.history.markerHere')),
+            item('show', i18n.t('draft.history.showInForm')),
+          ]),
+      { kind: 'separator' },
+      item(
+        'delete',
+        one === undefined
+          ? i18n.t('draft.history.deleteMany', { count })
+          : i18n.t('draft.history.delete'),
+      ),
+      ...(after.length > 1
+        ? [item('deleteAfter', i18n.t('draft.history.deleteAfter', { count: after.length }))]
+        : []),
+    ];
+  }
+
+  function chooseStepEntry(entry: StepEntry, chosen: readonly number[]): void {
+    const history = draft?.history;
+    const [first] = chosen;
+    if (history === undefined || first === undefined) {
+      return;
+    }
+    const at = history.steps.findIndex((step) => step.id === first);
+    switch (entry) {
+      case 'edit':
+        void editStep(first);
+        return;
+      case 'suppress':
+      case 'unsuppress':
+        void change(WHOLE_DRAFT, (draftId) =>
+          historySuppress(draftId, chosen, entry === 'suppress'),
+        );
+        return;
+      case 'markerHere':
+        void seekHistory(at + 1, false);
+        return;
+      case 'show':
+        void showStep(first);
+        return;
+      case 'delete':
+        void deleteSteps(chosen);
+        return;
+      case 'deleteAfter':
+        void deleteSteps(history.steps.slice(at).map((step) => step.id));
+        return;
+    }
+  }
+
+  // | Steps to delete                      | Done                              |
+  // | ------------------------------------ | --------------------------------- |
+  // | none rests on them                   | deleted at once: one action       |
+  // | others rest on them                  | asked first, naming those; on Yes |
+  // |                                      | all go as one action              |
+  async function deleteSteps(ids: readonly number[]): Promise<void> {
+    const sentFor = draft?.id;
+    if (sentFor === undefined || ids.length === 0) {
+      return;
+    }
+    const along = await historyDependents(sentFor, ids);
+    if (along.length === 0) {
+      await change(WHOLE_DRAFT, (draftId) => historyDelete(draftId, ids));
+      return;
+    }
+    const named = (draft?.history.steps ?? []).filter((step) => along.includes(step.id));
+    asked = {
+      draft: sentFor,
+      title: i18n.t('draft.history.deleteTitle'),
+      notes: [
+        { text: i18n.t('draft.history.deleteAlso'), warns: true },
+        ...named.map((step) => ({ text: stepName(step), warns: false })),
+      ],
+      facts: [],
+      key: WHOLE_DRAFT,
+      send: () => historyDelete(sentFor, [...ids, ...along]),
+    };
+  }
+
+  // What the menu of the transport offers, as the model has it there.
+  type ControlEntry = 'playButton' | 'clear';
+  function controlMenu(): MenuEntry<ControlEntry>[] {
+    return [
+      {
+        kind: 'item',
+        id: 'playButton',
+        label: i18n.t(
+          settings.shown.historyPlayShown ? 'draft.history.hidePlay' : 'draft.history.showPlay',
+        ),
+        disabled: false,
+      },
+      { kind: 'separator' },
+      {
+        kind: 'item',
+        id: 'clear',
+        label: i18n.t('draft.history.clear'),
+        disabled: (draft?.history.steps.length ?? 0) === 0,
+      },
+    ];
+  }
+
+  function chooseControl(entry: ControlEntry): void {
+    if (entry === 'playButton') {
+      keepArrangement({ historyPlayShown: !settings.shown.historyPlayShown });
+    } else {
+      void change(WHOLE_DRAFT, (draftId) => historyClear(draftId));
+    }
+  }
+
+  // The step being edited, while the focus is in its field: the marker
+  // stands behind it meanwhile, as the model does it.
+  let revising = $state<{ readonly id: number; readonly key: string; reached: boolean }>();
+
+  // | A step edited                        | Then                              |
+  // | ------------------------------------ | --------------------------------- |
+  // | of a field                           | the marker behind it, its field   |
+  // |                                      | with the focus; what is typed     |
+  // |                                      | there takes the place of its value |
+  // | the focus leaves the field           | the marker back where it stood    |
+  // | it stands behind the marker then     | told so, with a button that moves |
+  // |                                      | the marker past it                |
+  // | of no field                          | nothing                           |
+  async function editStep(id: number): Promise<void> {
+    const step = draft?.history.steps.find((each) => each.id === id);
+    const key = step === undefined ? undefined : stepKey(step);
+    if (key === undefined) {
+      return;
+    }
+    await endRevising();
+    await change(WHOLE_DRAFT, (draftId) => historyRevise(draftId, id));
+    revising = { id, key, reached: false };
+    if (!(await showField(key))) {
+      await endRevising();
+    }
+  }
+
+  async function endRevising(): Promise<void> {
+    const ended = revising;
+    if (ended === undefined) {
+      return;
+    }
+    revising = undefined;
+    await change(WHOLE_DRAFT, (draftId) => historyRevise(draftId, null), { fromHistory: true });
+    const history = draft?.history;
+    const at = history?.steps.findIndex((step) => step.id === ended.id) ?? -1;
+    const step = history?.steps[at];
+    if (history === undefined || step === undefined || at < history.marker) {
+      return;
+    }
+    toast.tell({
+      text: i18n.t('draft.history.editedRolledBack', { name: stepName(step) }),
+      action: {
+        label: i18n.t('draft.history.markerPast'),
+        run: () => {
+          void seekHistory(at + 1, false);
+        },
+      },
+    });
+  }
+
+  // The field of the step being edited lost the focus, once it had it: the
+  // editing ends.
+  $effect(() => {
+    const key = fieldFocused;
+    untrack(() => {
+      if (revising === undefined) {
+        return;
+      }
+      if (key === revising.key) {
+        revising.reached = true;
+      } else if (revising.reached) {
+        void endRevising();
+      }
+    });
   });
 
   // The steps as the bar shows them; one is lit while the field it changed
@@ -1947,6 +2242,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
             history: { undo: draft.history.canBack, redo: draft.history.canOn },
+            historyLists: historyListsOf(draft.history),
           };
   });
 
@@ -3334,6 +3630,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
           onshow={(id: number) => void showStep(id)}
           onpoint={(id: number | undefined) => {
             stepPointed = id;
+          }}
+          playShown={settings.shown.historyPlayShown}
+          menu={stepMenu}
+          onchoose={(entry: string, chosen: readonly number[]) => {
+            chooseStepEntry(entry as StepEntry, chosen);
+          }}
+          ondelete={(chosen: readonly number[]) => void deleteSteps(chosen)}
+          onedit={(id: number) => void editStep(id)}
+          onreorder={(id: number, slot: number, before: boolean) => {
+            void change(WHOLE_DRAFT, (draftId) => historyReorder(draftId, id, slot, before));
+          }}
+          controls={controlMenu}
+          oncontrol={(entry: string) => {
+            chooseControl(entry as ControlEntry);
           }}
         />
       {/if}
