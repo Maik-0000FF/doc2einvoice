@@ -834,6 +834,9 @@
   --history-dot-gap: var(--look-history-dot-gap);
   --history-dot-ink: var(--color-accent);
   --history-play: var(--look-history-play);
+  --history-edge-band: var(--look-history-edge-band);
+  --history-edge-speed: var(--look-history-edge-speed);
+  --history-edge-frame-most: var(--look-history-edge-frame-most);
 
   /* ---- PageList.svelte ---- */
 

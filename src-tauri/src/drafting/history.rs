@@ -536,7 +536,7 @@ impl History {
                 || self
                     .moving
                     .as_ref()
-                    .is_some_and(|before| *before != self.order),
+                    .is_some_and(|before| !same_order(before, &self.order)),
             !self.on.is_empty(),
         )
     }
@@ -573,7 +573,7 @@ impl History {
         let Some(before) = self.moving.take() else {
             return;
         };
-        if before != self.order {
+        if !same_order(&before, &self.order) {
             self.back.push(Taken {
                 action: Action::Moved,
                 before,
@@ -951,6 +951,13 @@ fn replay(held: &mut Held, from: usize) {
     }
     held.history = history;
     held.count_change();
+}
+
+/// Whether two orders put the same steps the same way around the same
+/// marker. What a step did is not compared: a replay may have made it anew
+/// with other values, and the order is still the one it was.
+fn same_order(one: &Order, other: &Order) -> bool {
+    first_change(one, other) == usize::MAX
 }
 
 /// The first place at which two orders of the steps differ: a step, its
@@ -2306,5 +2313,21 @@ mod tests {
         assert!(undo(&mut held));
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
+    }
+
+    /// A movement that ends where it began is no action, though the steps
+    /// it passed were made anew on the way.
+    #[test]
+    fn a_movement_back_to_its_start_is_no_action() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("B")), Ok(()));
+        let actions = held.history.back.len();
+        super::seek(&mut held, 0, true);
+        super::seek(&mut held, 1, true);
+        super::seek(&mut held, 2, false);
+        assert_eq!(held.history.back.len(), actions);
+        assert_eq!(held.history.marker(), 2);
     }
 }

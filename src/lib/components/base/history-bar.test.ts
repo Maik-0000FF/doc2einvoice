@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   contentWidth,
+  edgePull,
+  edgeRoll,
   grabWidth,
   type HistoryGeometry,
   slotAt,
@@ -68,6 +70,32 @@ describe('contentWidth', () => {
   it('holds every step and the gutter after the last, or the gutter alone', () => {
     expect(contentWidth(0, GEOMETRY)).toBe(16);
     expect(contentWidth(3, GEOMETRY)).toBe(128);
+  });
+});
+
+describe('edgePull', () => {
+  it.each([
+    ['between the bands', 200, 0],
+    ['half deep in the band at the start', 112, 0.5],
+    ['at the start', 100, 1],
+    ['past the start', 50, 1],
+    ['half deep in the band at the end', 388, -0.5],
+    ['past the end', 450, -1],
+  ])('%s', (_case, at, pull) => {
+    expect(edgePull(at, 100, 400, 24)).toBe(pull);
+  });
+
+  it('pulls nowhere without a band', () => {
+    expect(edgePull(100, 100, 400, 0)).toBe(0);
+  });
+});
+
+describe('edgeRoll', () => {
+  it('rolls against the pull at the speed, a long pause counted short', () => {
+    expect(edgeRoll(1, 600, 50, 100)).toBe(-30);
+    expect(edgeRoll(-0.5, 600, 100, 100)).toBe(30);
+    expect(edgeRoll(1, 600, 1000, 100)).toBe(-60);
+    expect(edgeRoll(1, 600, -5, 100)).toBe(-0);
   });
 });
 

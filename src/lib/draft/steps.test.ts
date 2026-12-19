@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
-import { shortValue, type StepNames, stepSubject } from './steps.ts';
+import { markerAtKey, shortValue, type StepNames, stepSubject } from './steps.ts';
 
 const NAMES: StepNames = {
   term: (identifier) => `<${identifier}>`,
@@ -72,5 +72,16 @@ describe('shortValue', () => {
     ['over several lines', 'one\n  two', 'one two'],
   ])('%s', (_case, value, shown) => {
     expect(shortValue(value)).toBe(shown);
+  });
+});
+
+// The table of markerAtKey (steps.ts), row by row.
+describe('markerAtKey', () => {
+  it.each([
+    [1, 'draft.history.markerAtOne'],
+    [0, 'draft.history.markerAt'],
+    [2, 'draft.history.markerAt'],
+  ])('names %i changes', (count, key) => {
+    expect(markerAtKey(count)).toBe(key);
   });
 });

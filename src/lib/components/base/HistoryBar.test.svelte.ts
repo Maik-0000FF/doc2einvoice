@@ -38,9 +38,9 @@ const TEXTS: HistoryTexts = {
   title: 'History',
   first: 'Go to beginning',
   back: 'Go back one step',
-  play: 'Play History',
+  play: 'Play history',
   playFromStart: 'Play from the start',
-  stop: 'Stop History',
+  stop: 'Stop history',
   forward: 'Go forward one step',
   last: 'Go to end',
   markerHint: 'History marker',
@@ -193,7 +193,7 @@ describe('HistoryBar', () => {
   it('plays from the start at the end, a step each pause, and lets go at the end', async () => {
     draw([step(1), step(2)], 2);
     await press('Play from the start');
-    expect(button('Stop History').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Stop history').getAttribute('aria-pressed')).toBe('true');
     await vi.runAllTimersAsync();
     flushSync();
     expect(sought).toEqual([
@@ -206,7 +206,7 @@ describe('HistoryBar', () => {
 
   it('stops playing where it stands by Escape', async () => {
     draw([step(1), step(2), step(3)], 0);
-    await press('Play History');
+    await press('Play history');
     await vi.advanceTimersToNextTimerAsync();
     flushSync();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
@@ -222,7 +222,7 @@ describe('HistoryBar', () => {
 
   it('stops playing when the draft changes otherwise', async () => {
     draw([step(1), step(2), step(3)], 0);
-    await press('Play History');
+    await press('Play history');
     bar.marker = 3;
     flushSync();
     await vi.runAllTimersAsync();

@@ -3385,6 +3385,26 @@ describe('InvoiceDraft and undoing', () => {
     expect(movedSteps).toEqual(['seek 2']);
   });
 
+  it('stops the history playing before a change is taken back, so that no step comes after', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(116, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [step({ id: 1, kind: 'taxLaw' }), step({ id: 2, kind: 'taxLaw' })];
+      const at = (marker: number) => ({ steps, marker, canBack: true, canOn: false });
+      answers.push({ kind: 'drafted', draft: { ...before.draft, history: at(0) } });
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history: at(1) } };
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Play history"]')?.click();
+    await vi.advanceTimersToNextTimerAsync();
+    flushSync();
+    await component?.undo();
+    await vi.runAllTimersAsync();
+    expect(movedSteps).toEqual(['seek 1 moving', 'seek 1', 'undo']);
+  });
+
   it('leaves the bar of the history out where the settings hide it', async () => {
     settings.start({ ...DEFAULT_SETTINGS, historyBarShown: false });
     answers.push(drafted(115, 1, [READ_NUMBER]));

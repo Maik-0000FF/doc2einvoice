@@ -189,6 +189,12 @@
   --look-history-struck: 1.5px;
   --look-history-faint: 0.42;
   --look-history-play: 500ms;
+  /* A drag of the marker near an edge rolls the steps, as the model does:
+     in a band of 24, up to 600 pixels a second, a frame counted at most as
+     a tenth of a second. */
+  --look-history-edge-band: 24px;
+  --look-history-edge-speed: 600;
+  --look-history-edge-frame-most: 100ms;
 }
 
 /* Colours that are the same in both appearances, set once for both. */

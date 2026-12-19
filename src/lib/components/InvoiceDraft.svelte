@@ -61,7 +61,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type DeleteQuestion as Question,
     removalNotes,
   } from '#lib/draft/questions.ts';
-  import { type HistoryWay, shortValue, STEP_KEYS, stepSubject } from '#lib/draft/steps.ts';
+  import {
+    type HistoryWay,
+    markerAtKey,
+    shortValue,
+    STEP_KEYS,
+    stepSubject,
+  } from '#lib/draft/steps.ts';
   import {
     type FormSection,
     GATHERED_GROUPS,
@@ -1709,6 +1715,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The step under the pointer or the focus in the bar of the history: its
   // values are marked in the PDF, as those of a field are.
   let stepPointed = $state<number>();
+  // The bar of the history, stopped before a change from outside.
+  let historyBar = $state<{ stop: () => void }>();
 
   // | The step                       | Its hint says                            |
   // | ------------------------------ | ---------------------------------------- |
@@ -1745,7 +1753,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     forward: i18n.t('draft.history.forward'),
     last: i18n.t('draft.history.last'),
     markerHint: i18n.t('draft.history.markerHint'),
-    markerAt: (at: number, count: number) => i18n.t('draft.history.markerAt', { at, count }),
+    markerAt: (at: number, count: number) => i18n.t(markerAtKey(count), { at, count }),
   });
 
   // The steps as the bar shows them; one is lit while the field it changed
@@ -1783,7 +1791,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   async function seekHistory(slot: number, moving: boolean): Promise<void> {
     const from = draft?.history.marker ?? 0;
     const passed = draft?.history.steps.slice(Math.min(from, slot), Math.max(from, slot)) ?? [];
-    await change(WHOLE_DRAFT, (draftId) => historySeek(draftId, slot, moving));
+    await change(WHOLE_DRAFT, (draftId) => historySeek(draftId, slot, moving), {
+      fromHistory: true,
+    });
     forgetTyping(passed.map(stepKey).filter((key) => key !== undefined));
   }
 
@@ -2224,13 +2234,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Changes are sent in turn, so their answers arrive in order; the draft of
   // a lower revision is still not shown over a higher one, as a second guard.
   // `key` names the place the change is made at, or the whole draft.
+  // A change from outside the bar of the history stops its playing first, so
+  // that no step it plays comes after the change; the bar's own do not.
   // Returns whether the core took the change for the draft still shown.
   async function change(
     key: string,
     send: (draft: number) => Promise<EditOutcome>,
+    { fromHistory = false }: { fromHistory?: boolean } = {},
   ): Promise<boolean> {
     if (shown === undefined) {
       return false;
+    }
+    if (!fromHistory) {
+      historyBar?.stop();
     }
     const sentFor = shown.draft.id;
     let update: (current: Shown) => Shown;
@@ -3221,6 +3237,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       />
       {#if settings.shown.historyBarShown}
         <HistoryBar
+          bind:this={historyBar}
           steps={historySteps}
           marker={draft.history.marker}
           texts={historyTexts}

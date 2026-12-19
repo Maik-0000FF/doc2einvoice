@@ -20,12 +20,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                | go at the end: one action             |
   // | Play again, Escape, a transport button, or the | the playing stops where it is: one    |
   // | draft changed otherwise while it plays         | action                                |
+  // | the draft is about to change from outside      | stopped first (`stop`)                |
   // | a step is clicked, or Enter on it              | its field is shown                    |
   // | the pointer or the focus on a step             | told, so that its field is lit        |
   // | the arrows, Home, End in the steps             | the focus goes to the step beside,    |
   // |                                                | the first, the last                   |
   // | the marker moved by the bar                    | its place is announced                |
-  // | a drag nears an edge of the steps              | they scroll that way                  |
+  // | a drag is held near an edge of the steps       | they roll that way, faster nearer the |
+  // |                                                | edge, also with the pointer still     |
   // | the wheel turns over the steps                 | they scroll across                    |
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -42,6 +44,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import HistoryChip from './HistoryChip.svelte';
   import {
     contentWidth,
+    EDGE_TOKENS,
+    edgePull,
+    edgeRoll,
     grabWidth,
     HISTORY_TOKENS,
     type HistoryGeometry,
@@ -130,12 +135,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Where the pointer is along the steps, as they are laid out.
-  function along(event: PointerEvent): number {
+  function along(clientX: number): number {
     if (strip === undefined) {
       return 0;
     }
-    return event.clientX - strip.getBoundingClientRect().left + strip.scrollLeft;
+    return clientX - strip.getBoundingClientRect().left + strip.scrollLeft;
   }
+
+  // While the marker is dragged: where the pointer was last, and the frame
+  // the steps roll in at an edge, with the time it was asked at.
+  let pointerX: number | undefined;
+  let rolling: { frame: number; at: number } | undefined;
 
   // Sets the marker as the movement ends, and says where it stands.
   async function settle(slot: number): Promise<void> {
@@ -190,14 +200,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     void onseek(to, true);
   }
 
-  // Stops the playing where the marker stands: what it played is one action.
-  function stop(): void {
+  /**
+   * Stops the playing at the slot it sent last, where the draft goes even
+   * while the answer is still on its way: what it played is one action.
+   * Whatever changes the draft from outside calls this before it is sent,
+   * so that no step played comes after it.
+   */
+  export function stop(at?: number): void {
     if (playing === undefined) {
       return;
     }
+    const slot = at ?? playing.sent;
     clearTimeout(playing.timer);
     playing = undefined;
-    void settle(untrack(() => marker));
+    void settle(slot);
   }
 
   // A change made otherwise while it plays stops it: the marker is not where
@@ -206,15 +222,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const now = { marker, count };
     untrack(() => {
       if (playing !== undefined && (now.marker !== playing.sent || now.count < now.marker)) {
-        stop();
+        stop(now.marker);
       }
     });
   });
 
-  // The playing ends with the bar.
+  // The playing and the rolling end with the bar.
   $effect(() => () => {
     if (playing !== undefined) {
       clearTimeout(playing.timer);
+    }
+    if (rolling !== undefined) {
+      cancelAnimationFrame(rolling.frame);
     }
   });
 
@@ -229,41 +248,70 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function dragging(event: PointerEvent): void {
-    const shape = geometry();
-    if (dragged === undefined || shape === undefined) {
+    if (dragged === undefined) {
       return;
     }
-    keepInView(event);
-    const { slot } = slotAt(along(event), count, marker, shape);
+    pointerX = event.clientX;
+    follow();
+    rolling ??= { frame: requestAnimationFrame(roll), at: performance.now() };
+  }
+
+  // The marker goes where the pointer is, and the draft with it.
+  function follow(): void {
+    const shape = geometry();
+    if (dragged === undefined || shape === undefined || pointerX === undefined) {
+      return;
+    }
+    const { slot } = slotAt(along(pointerX), count, marker, shape);
     if (slot !== dragged) {
       dragged = slot;
       void onseek(slot, true);
     }
   }
 
+  // A drag held near an edge of the steps rolls them that way, faster the
+  // nearer the edge, also while the pointer stands still, as the model does.
+  function roll(now: number): void {
+    const last = rolling?.at ?? now;
+    rolling = undefined;
+    if (dragged === undefined || strip === undefined || pointerX === undefined) {
+      return;
+    }
+    const style = getComputedStyle(strip);
+    const { left, right } = strip.getBoundingClientRect();
+    const pull = edgePull(
+      pointerX,
+      left,
+      right,
+      Number.parseFloat(style.getPropertyValue(EDGE_TOKENS.band)) || 0,
+    );
+    if (pull === 0) {
+      return;
+    }
+    strip.scrollLeft += edgeRoll(
+      pull,
+      Number.parseFloat(style.getPropertyValue(EDGE_TOKENS.speed)) || 0,
+      now - last,
+      millisecondsOf(style.getPropertyValue(EDGE_TOKENS.most)),
+    );
+    follow();
+    rolling = { frame: requestAnimationFrame(roll), at: now };
+  }
+
   function dropped(event: PointerEvent): void {
     if (dragged === undefined) {
       return;
     }
+    if (rolling !== undefined) {
+      cancelAnimationFrame(rolling.frame);
+      rolling = undefined;
+    }
     const shape = geometry();
-    const slot = shape === undefined ? dragged : slotAt(along(event), count, marker, shape).slot;
+    const slot =
+      shape === undefined ? dragged : slotAt(along(event.clientX), count, marker, shape).slot;
     dragged = undefined;
+    pointerX = undefined;
     void settle(slot);
-  }
-
-  // A drag near an edge of the steps scrolls them that way, as the model does.
-  function keepInView(event: PointerEvent): void {
-    if (strip === undefined) {
-      return;
-    }
-    const { left, right } = strip.getBoundingClientRect();
-    const shape = geometry();
-    const band = shape?.pitch ?? 0;
-    if (event.clientX < left + band) {
-      strip.scrollLeft -= band;
-    } else if (event.clientX > right - band) {
-      strip.scrollLeft += band;
-    }
   }
 
   // The marker moved: it is brought into view, as a step it now stands by.

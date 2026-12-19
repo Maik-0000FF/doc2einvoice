@@ -67,6 +67,19 @@ export function stepSubject(step: StepView, names: StepNames): string {
   });
 }
 
+/**
+ * The text that says how many of the changes of the history are applied:
+ * one change is named in the singular.
+ *
+ * | Changes in the history | Text            |
+ * | ---------------------- | --------------- |
+ * | one                    | in the singular |
+ * | none, or more than one | in the plural   |
+ */
+export function markerAtKey(count: number): MessageKey {
+  return count === 1 ? 'draft.history.markerAtOne' : 'draft.history.markerAt';
+}
+
 /** Whether there is an action to take back, and one to do again. */
 export type HistoryState = Readonly<Record<HistoryWay, boolean>>;
 
