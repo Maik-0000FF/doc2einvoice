@@ -569,6 +569,31 @@ fn path_on(path: &[(u16, usize)]) -> bool {
         .all(|(group, id)| *id <= LARGEST_ID && group_by_number(*group).is_some())
 }
 
+/// Whether what a step did is of the kind it asked for, as the interface
+/// names the step by what it did.
+///
+/// | Asked for          | Did, as it can                                   |
+/// |--------------------|--------------------------------------------------|
+/// | a change at a      | set, emptied, removed, restored, or added        |
+/// | place              |                                                  |
+/// | places added       | added                                            |
+/// | a group discarded  | discarded                                        |
+/// | a profile          | another standard                                 |
+/// | a tax law          | another tax law                                  |
+/// | any other pair     | none: damaged                                    |
+fn did_fits(input: &Input, did: &Did) -> bool {
+    matches!(
+        (input, did),
+        (
+            Input::Change { .. },
+            Did::Set(_) | Did::Emptied(_) | Did::Removed(_) | Did::Restored(_) | Did::Added(_)
+        ) | (Input::Add(_), Did::Added(_))
+            | (Input::Discard(_), Did::Discarded(_))
+            | (Input::Profile(_), Did::Standard)
+            | (Input::TaxLaw(_), Did::TaxLaw)
+    )
+}
+
 /// Whether what a step asked for can be: every place it names.
 fn asked_soundly(input: &Input) -> bool {
     match input {
@@ -668,7 +693,7 @@ impl SavedStep {
     /// The step; none where a part of it cannot be.
     fn into_step(self) -> Option<Step> {
         let input = self.input.into_input().filter(asked_soundly)?;
-        let did = self.did.into_did()?;
+        let did = self.did.into_did().filter(|did| did_fits(&input, did))?;
         let touched: Vec<Touched> = self
             .touched
             .into_iter()
@@ -889,6 +914,11 @@ mod tests {
             );
         }
         assert_eq!(read(b"not json").err(), Some(HistoryDropped::Damaged));
+        // An earlier version, in which none was written.
+        assert_eq!(
+            read_changed(|value| value["version"] = 0.into()),
+            Some(HistoryDropped::Damaged)
+        );
         assert_eq!(
             read(br#"{"version": 1}"#).err(),
             Some(HistoryDropped::Damaged)
@@ -907,9 +937,9 @@ mod tests {
         read(&bytes).err()
     }
 
-    // The table of the module: a part that cannot be.
+    // The table of the module: a part that cannot be, of its order or base.
     #[test]
-    fn a_history_with_a_part_that_cannot_be_is_left_out_as_damaged() {
+    fn a_history_whose_order_or_base_cannot_be_is_left_out_as_damaged() {
         let damaged = Some(HistoryDropped::Damaged);
         assert_eq!(read_changed(|_| {}), None);
         // A step named twice.
@@ -939,6 +969,12 @@ mod tests {
             read_changed(|value| value["next"] = u64::MAX.into()),
             damaged
         );
+    }
+
+    // The table of the module: a part that cannot be, of a step or the count.
+    #[test]
+    fn a_history_with_a_step_or_count_that_cannot_be_is_left_out_as_damaged() {
+        let damaged = Some(HistoryDropped::Damaged);
         // A step behind the marker asking at a term the standard does not
         // know, or at an index too large to count on from.
         assert_eq!(
@@ -960,8 +996,21 @@ mod tests {
             }),
             damaged
         );
-        // An earlier version, in which none was written.
-        assert_eq!(read_changed(|value| value["version"] = 0.into()), damaged);
+        // A change of the profile told as a value set: the bar would name it
+        // by the place.
+        assert_eq!(
+            read_changed(|value| {
+                for step in value["steps"].as_array_mut().into_iter().flatten() {
+                    if step["input"]["kind"] == "profile" {
+                        step["did"] = serde_json::json!({
+                            "kind": "set",
+                            "place": {"term": bt::INVOICE_NUMBER, "within": []},
+                        });
+                    }
+                }
+            }),
+            damaged
+        );
         // More members in the count than a draft file may count.
         assert_eq!(
             read_changed(|value| {
@@ -1107,5 +1156,22 @@ mod tests {
         assert_eq!(saved.history.kept().map(|kept| kept.marker), Some(marker));
         assert_eq!(saved.draft, edited().draft);
         assert!(held.history.stands_as(&edited().history.steps_now()));
+    }
+
+    // The table of Held::unsaved, the rows of a step revised: nothing
+    // changed, its field changed, and changed back again.
+    #[test]
+    fn a_step_revised_is_unsaved_only_while_it_asks_for_something_else() {
+        let mut held = edited().with_nothing_unsaved();
+        let first = held.history.steps()[0].id;
+        history::revise(&mut held, first);
+        assert!(!held.unsaved());
+        let number = slot(bt::INVOICE_NUMBER, Vec::new());
+        set(&mut held, &number, "RE-9");
+        assert!(held.history.is_revising());
+        assert!(held.unsaved());
+        set(&mut held, &number, "RE-2");
+        assert!(held.history.is_revising());
+        assert!(!held.unsaved());
     }
 }

@@ -539,6 +539,10 @@ pub struct History {
     moving: Option<Order>,
     /// The step being revised, while its field is edited ([`revise`]).
     revising: Option<Revising>,
+    /// What the draft held when the revising began: what it holds once the
+    /// revising is left, as long as no step changed since. Read only while a
+    /// step is revised.
+    left: Option<Arc<Content>>,
     /// The identifier of the next step.
     next: StepId,
 }
@@ -597,6 +601,15 @@ impl History {
     #[must_use]
     pub const fn is_revising(&self) -> bool {
         self.revising.is_some()
+    }
+
+    /// While a step is revised, what the draft held when the revising
+    /// began; none otherwise. Changing the step revised changes what it asks
+    /// for, which [`History::stands_as`] tells, so this is what the draft
+    /// holds once the revising is left as long as the steps stand as then.
+    #[must_use]
+    pub fn content_left(&self) -> Option<&Content> {
+        self.revising.and(self.left.as_deref())
     }
 
     /// Where the marker stands for what is kept of the history: while a step
@@ -1453,6 +1466,7 @@ pub fn revise(held: &mut Held, id: StepId) {
         return;
     };
     let back_to = held.history.order.marker;
+    held.history.left = Some(Arc::new(Content::of(held)));
     held.history.revising = Some(Revising { id, back_to });
     let to = at + 1;
     if to != back_to {
