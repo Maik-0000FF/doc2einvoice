@@ -73,9 +73,20 @@ const MOST_ENTRIES: usize = 16;
 /// invoice of many lines is some hundred kilobytes.
 const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 
+/// The most the draft and its history take together in a file written: what
+/// a program before the history read beside the PDF, less the room for the
+/// small entries ([`SMALL_ENTRIES_ROOM`]), so that it still opens the file.
+const LARGEST_ALONGSIDE_PDF: u64 = LARGEST_DRAFT_BYTES * 2 - SMALL_ENTRIES_ROOM;
+
+/// The room left in a draft file for the media type, the manifest and the
+/// headers of the archive, which take a few kilobytes.
+const SMALL_ENTRIES_ROOM: u64 = 1024 * 1024;
+
 /// The largest a draft file is read, the PDF in it at most `largest_pdf`
 /// bytes: that and the rest of what it holds, the draft and its history
 /// each at most [`LARGEST_DRAFT_BYTES`], with room for the small entries.
+/// A file written keeps less ([`LARGEST_ALONGSIDE_PDF`]); one written
+/// otherwise is read all the same.
 #[must_use]
 pub const fn largest_file(largest_pdf: u64) -> u64 {
     largest_pdf.saturating_add(LARGEST_DRAFT_BYTES * 3)
@@ -327,17 +338,18 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
         MANIFEST_ENTRY,
         &serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?,
     )?;
-    put(
-        DRAFT_ENTRY,
-        &serde_json::to_vec_pretty(&draft).map_err(std::io::Error::other)?,
-    )?;
+    let draft = serde_json::to_vec_pretty(&draft).map_err(std::io::Error::other)?;
+    put(DRAFT_ENTRY, &draft)?;
     put(SOURCE_ENTRY, &saved.pdf)?;
     // A history larger than an entry is read is left out: written, it would
-    // be dropped when the file is opened again.
+    // be dropped when the file is opened again. So is one that would make the
+    // file larger than an older program reads, which opens it without the
+    // history but opens it.
     let mut history_left_out = false;
     if let Some(kept) = saved.history.kept() {
         let history = saved_history::write(&kept)?;
-        if history.len() as u64 <= LARGEST_DRAFT_BYTES {
+        let beside_draft = (draft.len() as u64).saturating_add(history.len() as u64);
+        if history.len() as u64 <= LARGEST_DRAFT_BYTES && beside_draft <= LARGEST_ALONGSIDE_PDF {
             put(HISTORY_ENTRY, &history)?;
         } else {
             history_left_out = true;

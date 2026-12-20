@@ -506,11 +506,7 @@ impl<'a> Standing<'a> {
     ///
     /// Returns the [`EditError`] that says why it cannot.
     pub fn discardable(&self, target: &GroupAt) -> Result<(), EditError> {
-        if group_by_number(target.group).is_none() {
-            return Err(EditError::Misplaced);
-        }
-        let named = target.within.iter().map(|occurrence| occurrence.group);
-        if !named.eq(repeatable_groups(Some(target.group))) {
+        if !group_stands(target.group, target.within.iter().map(|at| at.group)) {
             return Err(EditError::Misplaced);
         }
         let around = self.around(target);
@@ -635,6 +631,14 @@ pub fn discard(held: &mut Held, target: &GroupAt) -> Result<(), EditError> {
         .retain(|slot| !target.holds(slot.term, &slot.within));
     held.count_change();
     Ok(())
+}
+
+/// Whether a group can stand in the occurrences named by their groups: the
+/// standard knows it, and they are the repeatable groups it stands in, itself
+/// last where it repeats.
+#[must_use]
+pub fn group_stands(group: u16, within: impl Iterator<Item = u16>) -> bool {
+    group_by_number(group).is_some() && within.eq(repeatable_groups(Some(group)))
 }
 
 /// Discards a group ([`discard`]) named by the identifiers of its occurrences,

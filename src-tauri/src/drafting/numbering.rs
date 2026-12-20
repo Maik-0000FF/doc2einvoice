@@ -429,6 +429,9 @@ impl Numbering {
     /// | a group counted twice                         | none            |
     /// | an identifier twice within a group            | none            |
     /// | one gone before one that stands               | none            |
+    /// | more members, all groups together, than a      | none: counting  |
+    /// | draft file may count                          | them would take |
+    /// |                                               | all the time    |
     /// | a group, or one around it, the standard does  | none            |
     /// | not know                                      |                 |
     /// | an identifier, or an index around, past       | none: the next  |
@@ -437,6 +440,7 @@ impl Numbering {
     #[must_use]
     pub fn of_groups(groups: Vec<CountedGroup>) -> Option<Self> {
         let mut members = BTreeMap::new();
+        let mut counted_all: usize = 0;
         for CountedGroup {
             around,
             group,
@@ -445,11 +449,13 @@ impl Numbering {
         {
             let ids: BTreeSet<OccurrenceId> = of_group.iter().map(|(id, _)| *id).collect();
             let gone_before_standing = of_group.windows(2).any(|pair| pair[0].1 && !pair[1].1);
+            counted_all = counted_all.saturating_add(of_group.len());
             let known = group_by_number(group).is_some()
                 && around
                     .iter()
                     .all(|at| at.index <= LARGEST_ID && group_by_number(at.group).is_some());
             if !known
+                || counted_all > OCCURRENCES_LIMIT
                 || ids.len() != of_group.len()
                 || gone_before_standing
                 || ids.last().is_some_and(|id| *id > LARGEST_ID)

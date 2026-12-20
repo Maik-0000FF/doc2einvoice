@@ -607,16 +607,19 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         return SaveOutcome::Closed;
     };
     // A history left out is told, and its steps are not taken as saved: the
-    // file holds none of them.
-    if written.history_left_out {
-        now = session
-            .change(id, |held| {
+    // file holds none of them. One written whole ends what was told before,
+    // when it was left out or the file was opened without it.
+    now = session
+        .change(id, |held| {
+            if written.history_left_out {
                 held.history_dropped = Some(HistoryDropped::TooLarge);
                 held.saved_steps = None;
-                held.clone()
-            })
-            .unwrap_or(now);
-    }
+            } else {
+                held.history_dropped = None;
+            }
+            held.clone()
+        })
+        .unwrap_or(now);
     SaveOutcome::Saved {
         draft: Box::new(described(id, &now)),
     }
@@ -1218,8 +1221,16 @@ mod tests {
             .held(id)
             .and_then(|held| held.history.steps().first().map(|step| step.id));
         let _revising = super::revise_history(&session, id, first);
+        // What was told of the history before ends once it is saved whole.
+        let _told = session.change(id, |held| {
+            held.history_dropped = Some(super::HistoryDropped::Differs);
+        });
         let _saved = save_draft(&session, id, &saved);
         assert_eq!(unsaved(&session, id), Some(false));
+        assert_eq!(
+            session.held(id).map(|held| held.history_dropped),
+            Some(None)
+        );
         let _back = back_change(&session, id);
         assert_eq!(unsaved(&session, id), Some(true));
         Ok(())

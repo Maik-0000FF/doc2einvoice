@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 use doc2einvoice_model::{Draft, Occurrence, group_by_number, stands_at, term_by_number};
 use serde::{Deserialize, Serialize};
 
-use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
+use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot, group_stands};
 use super::history::{Did, History, Input, Kept, State, Step, Touched};
 use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering, can_be_counted};
 use super::saved::{
@@ -80,6 +80,8 @@ pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
 /// |--------------------------------------------|--------------------------|
 /// | of this version, every part sound          | the history              |
 /// | stating any whole number past this version | newer                    |
+/// | stating an earlier version, which none was  | damaged                  |
+/// | written in                                 |                          |
 /// | not JSON, or no whole number as version    | damaged                  |
 /// | a part that cannot be                      | damaged                  |
 /// | its places, with those of the base, more   | damaged: counting them   |
@@ -95,6 +97,9 @@ pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
         return Err(HistoryDropped::Newer {
             version: stated.version,
         });
+    }
+    if stated.version != u64::from(VERSION) {
+        return Err(HistoryDropped::Damaged);
     }
     let saved: SavedHistory = serde_json::from_slice(bytes).map_err(|_| HistoryDropped::Damaged)?;
     let base = saved.base.into_state().ok_or(HistoryDropped::Damaged)?;
@@ -569,7 +574,10 @@ fn asked_soundly(input: &Input) -> bool {
     match input {
         Input::Change { place, .. } => named_placed(place),
         Input::Add(places) => places.iter().all(named_placed),
-        Input::Discard(group) => group_by_number(group.group).is_some() && named_on(&group.within),
+        Input::Discard(group) => {
+            group_stands(group.group, group.within.iter().map(|named| named.group))
+                && named_on(&group.within)
+        }
         Input::Profile(_) | Input::TaxLaw(_) => true,
     }
 }
@@ -617,7 +625,9 @@ impl SavedDid {
             }
             Self::Discarded { group } => {
                 let within = into_occurrences(group.within);
-                if group_by_number(group.group).is_none() || !counted_on(&within) {
+                if !group_stands(group.group, within.iter().map(|at| at.group))
+                    || !counted_on(&within)
+                {
                     return None;
                 }
                 Did::Discarded(GroupAt {
@@ -950,6 +960,30 @@ mod tests {
             }),
             damaged
         );
+        // An earlier version, in which none was written.
+        assert_eq!(read_changed(|value| value["version"] = 0.into()), damaged);
+        // More members in the count than a draft file may count.
+        assert_eq!(
+            read_changed(|value| {
+                let many: Vec<serde_json::Value> = (0..=100_000)
+                    .map(|id| serde_json::json!({"id": id, "gone": false}))
+                    .collect();
+                value["base"]["numbering"][0]["members"] = many.into();
+            }),
+            damaged
+        );
+        // A group discarded where it cannot stand: a line without its own
+        // occurrence.
+        assert_eq!(
+            read_changed(|value| {
+                for step in value["steps"].as_array_mut().into_iter().flatten() {
+                    if step["input"]["kind"] == "discard" {
+                        step["input"]["group"]["within"] = serde_json::json!([]);
+                    }
+                }
+            }),
+            damaged
+        );
         // A step before the marker at an index far behind the last: making
         // it would count more occurrences than a draft file may.
         assert_eq!(
@@ -1067,6 +1101,7 @@ mod tests {
         let first = held.history.steps()[0].id;
         history::revise(&mut held, first);
         assert!(held.history.is_revising());
+        assert!(!held.unsaved());
         assert_ne!(held.history.marker(), marker);
         let saved = crate::drafting::saved_of(&held);
         assert_eq!(saved.history.kept().map(|kept| kept.marker), Some(marker));
