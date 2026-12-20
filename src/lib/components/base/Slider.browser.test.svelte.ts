@@ -7,10 +7,6 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/states.css';
-
 import Slider from './Slider.svelte';
 
 const RANGE = { least: 0, most: 10, step: 1 };
