@@ -532,14 +532,15 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
 ///
 /// | Made again, at the marker                 | The draft                    |
 /// |-------------------------------------------|------------------------------|
-/// | as the values saved                       | with its history             |
-/// | otherwise                                 | as saved, without a history: |
+/// | as the values saved, the same country     | with its history             |
+/// | whose law was found last                  |                              |
+/// | with other values, or another country     | as saved, without a history: |
 /// |                                           | it differs                   |
 fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
     let saved = Content::of(held);
     let as_saved = held.clone();
     history::take_up(held, history);
-    if Content::of(held).same_as(&saved) {
+    if Content::of(held).same_as(&saved) && held.law_kept == as_saved.law_kept {
         Ok(())
     } else {
         *held = as_saved;

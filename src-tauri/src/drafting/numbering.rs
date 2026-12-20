@@ -148,7 +148,7 @@ impl Renumbered {
 /// The largest identifier a count read from a draft file takes: far more
 /// occurrences than a group ever has, and far from the end of the numbers,
 /// so that the next one can always be given.
-pub const LARGEST_ID: OccurrenceId = 1 << 32;
+pub const LARGEST_ID: OccurrenceId = 1 << 30;
 
 /// The occurrences of one group counted together, as a draft file keeps
 /// them: the occurrences around them, the group, and each member by its

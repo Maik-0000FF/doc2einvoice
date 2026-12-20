@@ -164,8 +164,10 @@ impl Held {
     /// | changed, saved, and the change undone            | yes     |
     /// | taken up from its backup, whatever it holds      | yes     |
     /// | a step moved, suppressed or deleted, the values  | yes     |
-    /// | as they were                                     |         |
+    /// | as they were, also one behind the marker         |         |
     /// | the step moved back                              | no      |
+    /// | the marker moved before steps: the values as     | yes     |
+    /// | they were, the steps behind it go into the file  |         |
     #[must_use]
     pub fn unsaved(&self) -> bool {
         self.revision != self.saved_revision

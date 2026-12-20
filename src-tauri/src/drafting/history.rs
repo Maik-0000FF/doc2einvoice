@@ -56,6 +56,11 @@ use super::session::Held;
 /// all day needs.
 pub const STEPS_LIMIT: usize = 1_000;
 
+/// The largest identifier of the next step a draft file is read with: more
+/// steps than are ever made, and far from the end of the numbers, so that
+/// one more can always be counted.
+pub const LARGEST_STEP_ID: StepId = 1 << 48;
+
 /// The most actions on the history kept to be taken back.
 pub const ACTIONS_LIMIT: usize = 1_000;
 
@@ -585,35 +590,50 @@ impl History {
         StepsNow(self.order.clone())
     }
 
-    /// Whether the steps that make the draft stand as they stood: the same
-    /// steps before the marker, in the same order, each suppressed or not as
-    /// then. Steps behind the marker are not compared: they make nothing,
-    /// so a draft whose every change was undone is as it was.
+    /// Whether the steps stand as they stood, as a draft file would keep
+    /// them: the same steps, also those behind the marker, in the same order,
+    /// each asking for the same and suppressed or not as then, and the marker
+    /// at the same place. What a step did is not compared: making it again
+    /// may name its places anew, and it is still the same step. A step behind
+    /// the marker goes into the file with what it set, so it counts as much as
+    /// one before it.
     ///
     /// | Since then                                   | Stands as then |
     /// |----------------------------------------------|----------------|
     /// | nothing                                      | yes            |
-    /// | a step moved, suppressed or deleted          | no             |
+    /// | a step moved, suppressed or deleted, also    | no             |
+    /// | one behind the marker                        |                |
     /// | moved back, or suppressed and let again      | yes            |
+    /// | a step changed in place, whatever it makes   | no             |
     /// | a change made                                | no             |
-    /// | a change made and undone                     | yes            |
+    /// | a change made and undone: the step goes      | yes            |
+    /// | with the action                              |                |
+    /// | the marker moved                             | no             |
+    /// | the marker moved, and moved back             | yes            |
     #[must_use]
     pub fn stands_as(&self, then: &StepsNow) -> bool {
-        let making = |order: &Order| -> Vec<(StepId, bool)> {
-            order.steps[..order.marker.min(order.steps.len())]
+        let kept = |order: &Order| -> (Vec<(StepId, bool, Input)>, usize) {
+            let steps = order
+                .steps
                 .iter()
-                .map(|step| (step.id, step.suppressed))
-                .collect()
+                .map(|step| (step.id, step.suppressed, step.input.clone()))
+                .collect();
+            (steps, order.marker)
         };
-        making(&self.order) == making(&then.0)
+        kept(&self.order) == kept(&then.0)
     }
 
     /// What a draft file keeps of the history: its base, its steps in their
     /// order, where the marker stands, and the identifier of the next step;
-    /// none while no step was made. What is worked out of them, and the
-    /// actions that can be taken back, belong to the open draft alone.
+    /// none while it has no step, also once all were deleted: the base, with
+    /// what stood before, is then not written either. What is worked out of
+    /// them, and the actions that can be taken back, belong to the open draft
+    /// alone.
     #[must_use]
     pub(super) fn kept(&self) -> Option<Kept<'_>> {
+        if self.order.steps.is_empty() {
+            return None;
+        }
         self.base.as_deref().map(|base| Kept {
             base,
             steps: &self.order.steps,
@@ -633,6 +653,9 @@ impl History {
     /// | more steps than kept                           | none           |
     /// | an identifier twice, or not before the next    | none           |
     /// | the marker behind the last step                | none           |
+    /// | the next identifier past [`LARGEST_STEP_ID`]   | none: it could |
+    /// |                                                | not be counted |
+    /// |                                                | on             |
     #[must_use]
     pub(super) fn of_kept(
         base: State,
@@ -645,6 +668,7 @@ impl History {
             || ids.len() != steps.len()
             || ids.last().is_some_and(|id| *id >= next)
             || marker > steps.len()
+            || next > LARGEST_STEP_ID
         {
             return None;
         }
@@ -2278,7 +2302,9 @@ mod tests {
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
         super::seek(&mut held, 0, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
-        assert!(!held.unsaved());
+        // The values are those read, but the steps undone stand behind the
+        // marker and would go into the draft file with what they set.
+        assert!(held.unsaved());
         super::seek(&mut held, 1, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
         super::seek(&mut held, 9, false);

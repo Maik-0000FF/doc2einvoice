@@ -20,14 +20,17 @@
 //! | not of this form, or a part that cannot be   | left out: damaged         |
 //! | (a place the standard does not let stand, a  |                           |
 //! | count that cannot be, a step named twice, a  |                           |
-//! | tax law this version does not know)          |                           |
+//! | tax law this version does not know, an index |                           |
+//! | or identifier too large to count on from)    |                           |
 
-use doc2einvoice_model::{Draft, Occurrence, group_by_number, stands_at};
+use std::collections::BTreeSet;
+
+use doc2einvoice_model::{Draft, Occurrence, group_by_number, stands_at, term_by_number};
 use serde::{Deserialize, Serialize};
 
 use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
 use super::history::{Did, History, Input, Kept, State, Step, Touched};
-use super::numbering::{CountedGroup, Named, Numbering};
+use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering};
 use super::saved::{
     SavedEntry, SavedOccurrence, SavedRead, SavedScheme, SavedSlot, chosen_tax_law,
     into_occurrences, into_reads, is_sound, kept_law, occurrences_of, reads_of, saved_tax_law,
@@ -453,9 +456,67 @@ impl SavedInput {
     }
 }
 
-/// Whether a place stands where the standard lets it.
+// Whether a part of a step read from a file can be: the file comes from
+// outside, and a step behind the marker or suppressed is not made when the
+// draft is opened, so nothing would catch it before it is made later.
+//
+// | The part                               | Sound                          |
+// |----------------------------------------|--------------------------------|
+// | a place where the standard lets it     | yes                            |
+// | stand, its indexes and identifiers at  |                                |
+// | most LARGEST_ID                        |                                |
+// | a term or group the standard does not  | no                             |
+// | know, or a place it does not let stand |                                |
+// | an index or identifier past LARGEST_ID | no: one more could not be      |
+// |                                        | counted                        |
+// | a path whose identifiers are at most   | yes                            |
+// | LARGEST_ID                             |                                |
+
+/// Whether indexes are small enough to count on from.
+fn counted_on(within: &[Occurrence]) -> bool {
+    within.iter().all(|at| at.index <= LARGEST_ID)
+}
+
+/// Whether a place stands where the standard lets it, and can be counted on
+/// from.
 fn placed(slot: &Slot) -> bool {
-    stands_at(slot.term, &slot.within).is_ok()
+    counted_on(&slot.within) && stands_at(slot.term, &slot.within).is_ok()
+}
+
+/// Whether occurrences named from outside can be counted on from.
+fn named_on(within: &[Named]) -> bool {
+    within
+        .iter()
+        .all(|named| named.index <= LARGEST_ID && named.id.is_none_or(|id| id <= LARGEST_ID))
+}
+
+/// Whether a place named from outside stands where the standard lets it, by
+/// its indexes, and can be counted on from.
+fn named_placed(place: &NamedPlace) -> bool {
+    let within: Vec<Occurrence> = place
+        .within
+        .iter()
+        .map(|named| Occurrence {
+            group: named.group,
+            index: named.index,
+        })
+        .collect();
+    named_on(&place.within) && stands_at(place.term, &within).is_ok()
+}
+
+/// Whether the identifiers of a path can be counted on from.
+fn path_on(path: &[(u16, usize)]) -> bool {
+    path.iter().all(|(_, id)| *id <= LARGEST_ID)
+}
+
+/// Whether what a step asked for can be: every place it names.
+fn asked_soundly(input: &Input) -> bool {
+    match input {
+        Input::Change { place, .. } => named_placed(place),
+        Input::Add(places) => places.iter().all(named_placed),
+        Input::Discard(group) => group_by_number(group.group).is_some() && named_on(&group.within),
+        Input::Profile(_) | Input::TaxLaw(_) => true,
+    }
 }
 
 impl SavedDid {
@@ -487,7 +548,7 @@ impl SavedDid {
         }
     }
 
-    /// What it did; none where a place it names cannot stand, as the
+    /// What it did; none where a place or group it names cannot be, as the
     /// interface names the step by it.
     fn into_did(self) -> Option<Did> {
         let slot = |place: SavedSlot| Some(place.into_slot()).filter(placed);
@@ -500,8 +561,10 @@ impl SavedDid {
                 Did::Added(places.into_iter().map(slot).collect::<Option<Vec<_>>>()?)
             }
             Self::Discarded { group } => {
-                group_by_number(group.group)?;
-                let within: Vec<Occurrence> = into_occurrences(group.within);
+                let within = into_occurrences(group.within);
+                if group_by_number(group.group).is_none() || !counted_on(&within) {
+                    return None;
+                }
                 Did::Discarded(GroupAt {
                     group: group.group,
                     within,
@@ -537,26 +600,37 @@ impl SavedStep {
         }
     }
 
+    /// The step; none where a part of it cannot be.
     fn into_step(self) -> Option<Step> {
-        Some(Step {
+        let input = self.input.into_input().filter(asked_soundly)?;
+        let did = self.did.into_did()?;
+        let touched: Vec<Touched> = self
+            .touched
+            .into_iter()
+            .map(|touched| Touched {
+                term: touched.term,
+                path: into_path(touched.path),
+                before: touched.before,
+                after: touched.after,
+            })
+            .collect();
+        let occurrences: BTreeSet<Vec<(u16, usize)>> =
+            self.occurrences.into_iter().map(into_path).collect();
+        let made: BTreeSet<Vec<(u16, usize)>> = self.made.into_iter().map(into_path).collect();
+        let paths_sound = touched
+            .iter()
+            .all(|place| term_by_number(place.term).is_some() && path_on(&place.path))
+            && occurrences.iter().chain(&made).all(|path| path_on(path));
+        paths_sound.then_some(Step {
             id: self.id,
-            input: self.input.into_input()?,
-            did: self.did.into_did()?,
+            input,
+            did,
             suppressed: self.suppressed,
-            touched: self
-                .touched
-                .into_iter()
-                .map(|touched| Touched {
-                    term: touched.term,
-                    path: into_path(touched.path),
-                    before: touched.before,
-                    after: touched.after,
-                })
-                .collect(),
+            touched,
             profile: self.profile,
             law: self.law,
-            occurrences: self.occurrences.into_iter().map(into_path).collect(),
-            made: self.made.into_iter().map(into_path).collect(),
+            occurrences,
+            made,
         })
     }
 }
@@ -794,6 +868,32 @@ mod tests {
             }),
             damaged
         );
+        // The next step past the largest that can be counted on from.
+        assert_eq!(
+            read_changed(|value| value["next"] = u64::MAX.into()),
+            damaged
+        );
+        // A step behind the marker asking at a term the standard does not
+        // know, or at an index too large to count on from.
+        assert_eq!(
+            read_changed(|value| value["steps"][7]["input"]["place"]["term"] = 9999.into()),
+            damaged
+        );
+        assert_eq!(
+            read_changed(|value| {
+                value["steps"][7]["input"]["place"]["within"] =
+                    serde_json::json!([{"group": bg::LINE, "index": usize::MAX, "id": null}]);
+            }),
+            damaged
+        );
+        // A path with an identifier too large to count on from.
+        assert_eq!(
+            read_changed(|value| {
+                value["steps"][2]["made"] =
+                    serde_json::json!([[{"group": bg::LINE, "id": usize::MAX}]]);
+            }),
+            damaged
+        );
         // A tax law this version does not know.
         assert_eq!(
             read_changed(|value| {
@@ -825,7 +925,8 @@ mod tests {
         assert!(!made.contains("First"));
     }
 
-    // The table of Held::unsaved: a step moved, and moved back.
+    // The table of Held::unsaved: a step moved, moved back, and one behind
+    // the marker deleted.
     #[test]
     fn a_step_moved_is_unsaved_and_moved_back_is_not() {
         let mut held = edited().with_nothing_unsaved();
@@ -835,5 +936,35 @@ mod tests {
         assert!(held.unsaved());
         history::reorder(&mut held, first, 0, true);
         assert!(!held.unsaved());
+        // A step behind the marker deleted: the values stand as they were,
+        // but what it set leaves the file only once it is saved.
+        let behind = held.history.steps()[held.history.marker()].id;
+        history::delete(&mut held, &[behind]);
+        assert!(held.unsaved());
+    }
+
+    // The table of History::kept: a history whose every step was deleted
+    // keeps nothing, not even its base with what stood before.
+    #[test]
+    fn a_history_without_a_step_is_not_written() {
+        let mut held = edited();
+        let all: Vec<u64> = held.history.steps().iter().map(|step| step.id).collect();
+        history::delete(&mut held, &all);
+        assert!(held.history.steps().is_empty());
+        assert!(held.history.kept().is_none());
+    }
+
+    // The table of taken_up: the same values, but another country whose law
+    // was found last.
+    #[test]
+    fn a_history_that_finds_another_country_is_left_out() {
+        let held = edited();
+        let mut other = opened(&held);
+        other.law_kept = Some("FR".to_owned());
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(taken_up(&mut other, history), Err(HistoryDropped::Differs));
+        assert_eq!(other.law_kept.as_deref(), Some("FR"));
     }
 }

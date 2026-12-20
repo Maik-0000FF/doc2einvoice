@@ -39,6 +39,7 @@ use std::io::{Cursor, Read, Write};
 use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, stands_at};
 use doc2einvoice_validation::{Profile, sha256_hex};
 use serde::{Deserialize, Serialize};
+use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -428,8 +429,12 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
 fn history_entry(
     archive: &mut ZipArchive<Cursor<&[u8]>>,
 ) -> Result<Option<History>, HistoryDropped> {
-    let Ok(file) = archive.by_name(HISTORY_ENTRY) else {
-        return Ok(None);
+    // Only an archive without the entry has no history: one whose entry
+    // cannot be read is damaged, and told so, not saved over in silence.
+    let file = match archive.by_name(HISTORY_ENTRY) {
+        Ok(file) => file,
+        Err(ZipError::FileNotFound) => return Ok(None),
+        Err(_) => return Err(HistoryDropped::Damaged),
     };
     if file.size() > LARGEST_DRAFT_BYTES {
         return Err(HistoryDropped::TooLarge);
