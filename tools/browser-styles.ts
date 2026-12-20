@@ -24,10 +24,14 @@ beforeAll(async () => {
   await Promise.all(
     TYPEFACE_TOKENS.map(async (token) => {
       const family = root.getPropertyValue(token);
-      try {
-        await document.fonts.load(`1em ${family}`);
-      } catch (error) {
-        throw new Error(`the typeface of ${token} does not load: ${family}`, { cause: error });
+      const failed = `the typeface of ${token} does not load: ${family}`;
+      // A file that cannot be fetched throws; a family no face is declared
+      // for loads nothing and throws not.
+      const loaded = await document.fonts.load(`1em ${family}`).catch((error: unknown) => {
+        throw new Error(failed, { cause: error });
+      });
+      if (loaded.length === 0) {
+        throw new Error(failed);
       }
     }),
   );

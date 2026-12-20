@@ -32,7 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import {
     LAYER_CLASS,
-    LAYER_TEXT_RENDERING,
+    layerTextRendering,
     MEASURED_SIZE,
     keepSelectionToWords,
     measurerWhenLoaded,
@@ -69,7 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      at the pointer (text-layer.ts, PdfView.svelte). -->
 <div
   class={LAYER_CLASS}
-  style:text-rendering={LAYER_TEXT_RENDERING}
+  style:text-rendering={layerTextRendering()}
   draggable="true"
   {@attach (layer: HTMLElement) => {
     let kept = true;
