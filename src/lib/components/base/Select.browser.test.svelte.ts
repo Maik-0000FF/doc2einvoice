@@ -25,12 +25,6 @@
 // | the pointer on the list until its     | the hint gone once it opens, and over |
 // | hint shows, then a click              | its options                           |
 
-import '#lib/styles/fonts.css';
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';

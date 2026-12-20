@@ -29,12 +29,6 @@
 // | a tab scrolled, another shown and this one    | it stands where it was scrolled   |
 // | again                                         | to                                |
 
-import '#lib/styles/fonts.css';
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import type { InvokeArgs } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';

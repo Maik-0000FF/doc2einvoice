@@ -17,13 +17,6 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-// Keeps the region of announce.ts out of the flow, as in the window: else
-// the marker set says where it stands there and pushes the bar down.
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import HistoryBar from './HistoryBar.svelte';
 import type { HistoryStepShown, HistoryTexts } from './history-bar.ts';
 

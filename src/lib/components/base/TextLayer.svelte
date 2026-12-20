@@ -127,6 +127,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: clip;
     font-size: 0;
     line-height: 1;
+    /* Written as wide as the canvas measures (text-layer.ts): without it
+       Chromium on Linux rounds the width of each letter to whole pixels,
+       and a small word comes out up to two pixels off its print. */
+    text-rendering: geometricPrecision;
     -webkit-user-select: text;
     user-select: text;
     /* Of the selection and the page below, the darker shows: the print stays
