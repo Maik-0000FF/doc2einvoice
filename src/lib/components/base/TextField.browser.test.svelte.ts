@@ -42,6 +42,12 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
+// Keeps the region of announce.ts out of the flow, as in the window: else
+// each text said there pushes the field down.
+import '#lib/styles/base.css';
+
 import { ANNOUNCER_CLASS, announced } from './announce.ts';
 import { FIELD_MARK_ATTRIBUTE, TAKEN_TIME_TOKEN } from './field-mark.ts';
 import TextField from './TextField.svelte';
