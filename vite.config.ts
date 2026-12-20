@@ -70,7 +70,8 @@ const BROWSER_SETUP = 'tools/browser-setup.ts';
 // Lets go of the mouse before each of them.
 const BROWSER_POINTER = 'tools/browser-pointer.ts';
 
-// Loads the style sheets of the window before each of them.
+// Loads the style sheets of the window into each test file and waits for
+// its typefaces.
 const BROWSER_STYLES = 'tools/browser-styles.ts';
 
 // Where the build writes down the packages in the bundle of the window. The

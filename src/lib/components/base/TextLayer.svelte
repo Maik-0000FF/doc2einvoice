@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import {
     LAYER_CLASS,
+    LAYER_TEXT_RENDERING,
     MEASURED_SIZE,
     keepSelectionToWords,
     measurerWhenLoaded,
@@ -68,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      at the pointer (text-layer.ts, PdfView.svelte). -->
 <div
   class={LAYER_CLASS}
+  style:text-rendering={LAYER_TEXT_RENDERING}
   draggable="true"
   {@attach (layer: HTMLElement) => {
     let kept = true;
@@ -127,10 +129,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: clip;
     font-size: 0;
     line-height: 1;
-    /* Written as wide as the canvas measures (text-layer.ts): without it
-       Chromium on Linux rounds the width of each letter to whole pixels,
-       and a small word comes out up to two pixels off its print. */
-    text-rendering: geometricPrecision;
     -webkit-user-select: text;
     user-select: text;
     /* Of the selection and the page below, the darker shows: the print stays
