@@ -38,7 +38,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-use doc2einvoice_model::Occurrence;
+use doc2einvoice_model::{Occurrence, group_by_number};
 
 use super::edit::{EditError, Slot};
 use super::history::Content;
@@ -424,12 +424,15 @@ impl Numbering {
     /// | The groups                                    | The count       |
     /// |-----------------------------------------------|-----------------|
     /// | each counted once, its identifiers unique,    | of them         |
-    /// | those gone behind those that stand            |                 |
+    /// | those gone behind those that stand, every     |                 |
+    /// | group known to the standard                   |                 |
     /// | a group counted twice                         | none            |
     /// | an identifier twice within a group            | none            |
     /// | one gone before one that stands               | none            |
-    /// | an identifier past [`LARGEST_ID`]             | none: the next  |
-    /// |                                               | could not be    |
+    /// | a group, or one around it, the standard does  | none            |
+    /// | not know                                      |                 |
+    /// | an identifier, or an index around, past       | none: the next  |
+    /// | [`LARGEST_ID`]                                | could not be    |
     /// |                                               | given           |
     #[must_use]
     pub fn of_groups(groups: Vec<CountedGroup>) -> Option<Self> {
@@ -442,7 +445,12 @@ impl Numbering {
         {
             let ids: BTreeSet<OccurrenceId> = of_group.iter().map(|(id, _)| *id).collect();
             let gone_before_standing = of_group.windows(2).any(|pair| pair[0].1 && !pair[1].1);
-            if ids.len() != of_group.len()
+            let known = group_by_number(group).is_some()
+                && around
+                    .iter()
+                    .all(|at| at.index <= LARGEST_ID && group_by_number(at.group).is_some());
+            if !known
+                || ids.len() != of_group.len()
                 || gone_before_standing
                 || ids.last().is_some_and(|id| *id > LARGEST_ID)
             {

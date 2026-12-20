@@ -587,7 +587,25 @@ impl History {
     /// then ([`History::stands_as`]).
     #[must_use]
     pub fn steps_now(&self) -> StepsNow {
-        StepsNow(self.order.clone())
+        StepsNow(Order {
+            steps: self.order.steps.clone(),
+            marker: self.marker_kept(),
+        })
+    }
+
+    /// Whether a step is being revised ([`revise`]).
+    #[must_use]
+    pub const fn is_revising(&self) -> bool {
+        self.revising.is_some()
+    }
+
+    /// Where the marker stands for what is kept of the history: while a step
+    /// is revised, where it goes back to once that ends, not where the view
+    /// shows it.
+    fn marker_kept(&self) -> usize {
+        self.revising.map_or(self.order.marker, |revising| {
+            revising.back_to.min(self.order.steps.len())
+        })
     }
 
     /// Whether the steps stand as they stood, as a draft file would keep
@@ -610,17 +628,16 @@ impl History {
     /// | with the action                              |                |
     /// | the marker moved                             | no             |
     /// | the marker moved, and moved back             | yes            |
+    /// | a step taken up to be revised, the marker   | yes            |
+    /// | moved for the view alone                     |                |
     #[must_use]
     pub fn stands_as(&self, then: &StepsNow) -> bool {
-        let kept = |order: &Order| -> (Vec<(StepId, bool, Input)>, usize) {
-            let steps = order
-                .steps
-                .iter()
-                .map(|step| (step.id, step.suppressed, step.input.clone()))
-                .collect();
-            (steps, order.marker)
-        };
-        kept(&self.order) == kept(&then.0)
+        let (now, then) = (&self.order.steps, &then.0);
+        self.marker_kept() == then.marker
+            && now.len() == then.steps.len()
+            && now.iter().zip(&then.steps).all(|(one, other)| {
+                one.id == other.id && one.suppressed == other.suppressed && one.input == other.input
+            })
     }
 
     /// What a draft file keeps of the history: its base, its steps in their
@@ -637,7 +654,7 @@ impl History {
         self.base.as_deref().map(|base| Kept {
             base,
             steps: &self.order.steps,
-            marker: self.order.marker,
+            marker: self.marker_kept(),
             next: self.next,
         })
     }

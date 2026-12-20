@@ -571,7 +571,7 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// |                                        | before is as it was           |
 #[must_use]
 pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOutcome {
-    let Some(held) = session.held(id) else {
+    let Some(mut held) = session.held(id) else {
         return SaveOutcome::Closed;
     };
     match session.reserve(id, path) {
@@ -583,6 +583,9 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         }
         Reserved::Closed => return SaveOutcome::Closed,
     }
+    // A step being revised is left in the copy saved: the file keeps the
+    // marker and the values as they stand once it is.
+    history::revised(&mut held);
     let saved = saved_of(&held);
     let written =
         saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes).map(|()| bytes));
@@ -602,6 +605,17 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
 /// What a draft file of a draft held holds.
 #[must_use]
 pub fn saved_of(held: &Held) -> Saved {
+    // A step being revised moves the marker for the view alone: what is
+    // saved is the draft as it stands once the revising is left.
+    let left;
+    let held = if held.history.is_revising() {
+        let mut copy = held.clone();
+        history::revised(&mut copy);
+        left = copy;
+        &left
+    } else {
+        held
+    };
     Saved {
         file_name: held.file_name.clone(),
         pdf: held.source.to_vec(),

@@ -74,10 +74,11 @@ const MOST_ENTRIES: usize = 16;
 const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The largest a draft file is read, the PDF in it at most `largest_pdf`
-/// bytes: that and the rest of what it holds.
+/// bytes: that and the rest of what it holds, the draft and its history
+/// each at most [`LARGEST_DRAFT_BYTES`], with room for the small entries.
 #[must_use]
 pub const fn largest_file(largest_pdf: u64) -> u64 {
-    largest_pdf.saturating_add(LARGEST_DRAFT_BYTES * 2)
+    largest_pdf.saturating_add(LARGEST_DRAFT_BYTES * 3)
 }
 
 /// What a draft file holds: the draft, and the PDF it was read from.
@@ -312,8 +313,13 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
         &serde_json::to_vec_pretty(&draft).map_err(std::io::Error::other)?,
     )?;
     put(SOURCE_ENTRY, &saved.pdf)?;
+    // A history larger than an entry is read is left out: written, it would
+    // be dropped when the file is opened again.
     if let Some(kept) = saved.history.kept() {
-        put(HISTORY_ENTRY, &saved_history::write(&kept)?)?;
+        let history = saved_history::write(&kept)?;
+        if history.len() as u64 <= LARGEST_DRAFT_BYTES {
+            put(HISTORY_ENTRY, &history)?;
+        }
     }
     let written = archive.finish().map_err(std::io::Error::other)?;
     Ok(written.into_inner())

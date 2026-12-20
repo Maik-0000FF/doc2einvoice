@@ -469,8 +469,9 @@ impl SavedInput {
 // | know, or a place it does not let stand |                                |
 // | an index or identifier past LARGEST_ID | no: one more could not be      |
 // |                                        | counted                        |
-// | a path whose identifiers are at most   | yes                            |
-// | LARGEST_ID                             |                                |
+// | a path of groups the standard knows,   | yes                            |
+// | its identifiers at most LARGEST_ID     |                                |
+// | a path naming a group it does not know | no                             |
 
 /// Whether indexes are small enough to count on from.
 fn counted_on(within: &[Occurrence]) -> bool {
@@ -504,9 +505,11 @@ fn named_placed(place: &NamedPlace) -> bool {
     named_on(&place.within) && stands_at(place.term, &within).is_ok()
 }
 
-/// Whether the identifiers of a path can be counted on from.
+/// Whether a path names groups the standard knows, by identifiers that can
+/// be counted on from.
 fn path_on(path: &[(u16, usize)]) -> bool {
-    path.iter().all(|(_, id)| *id <= LARGEST_ID)
+    path.iter()
+        .all(|(group, id)| *id <= LARGEST_ID && group_by_number(*group).is_some())
 }
 
 /// Whether what a step asked for can be: every place it names.
@@ -894,6 +897,29 @@ mod tests {
             }),
             damaged
         );
+        // A count around a group the standard does not know, or at an index
+        // too large to count on from.
+        assert_eq!(
+            read_changed(|value| {
+                value["base"]["numbering"][0]["around"] =
+                    serde_json::json!([{"group": 9999, "index": 0}]);
+            }),
+            damaged
+        );
+        assert_eq!(
+            read_changed(|value| {
+                value["base"]["numbering"][0]["around"] =
+                    serde_json::json!([{"group": bg::LINE, "index": usize::MAX}]);
+            }),
+            damaged
+        );
+        // A path naming a group the standard does not know.
+        assert_eq!(
+            read_changed(|value| {
+                value["steps"][2]["made"] = serde_json::json!([[{"group": 9999, "id": 0}]]);
+            }),
+            damaged
+        );
         // A tax law this version does not know.
         assert_eq!(
             read_changed(|value| {
@@ -966,5 +992,22 @@ mod tests {
         };
         assert_eq!(taken_up(&mut other, history), Err(HistoryDropped::Differs));
         assert_eq!(other.law_kept.as_deref(), Some("FR"));
+    }
+
+    // The table of History::stands_as: a step taken up to be revised moves
+    // the marker for the view alone. Saved or backed up then, the file keeps
+    // the marker where it goes back to, and the values with every step made.
+    #[test]
+    fn a_draft_saved_while_a_step_is_revised_keeps_its_marker() {
+        let mut held = edited().with_nothing_unsaved();
+        let marker = held.history.marker();
+        let first = held.history.steps()[0].id;
+        history::revise(&mut held, first);
+        assert!(held.history.is_revising());
+        assert_ne!(held.history.marker(), marker);
+        let saved = crate::drafting::saved_of(&held);
+        assert_eq!(saved.history.kept().map(|kept| kept.marker), Some(marker));
+        assert_eq!(saved.draft, edited().draft);
+        assert!(held.history.stands_as(&edited().history.steps_now()));
     }
 }
