@@ -541,6 +541,9 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
     let as_saved = held.clone();
     history::take_up(held, history);
     if Content::of(held).same_as(&saved) && held.law_kept == as_saved.law_kept {
+        // The values stand in the order the file saved them, not in the one
+        // making the steps again left them in.
+        held.draft = as_saved.draft;
         Ok(())
     } else {
         *held = as_saved;
@@ -584,22 +587,39 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         Reserved::Closed => return SaveOutcome::Closed,
     }
     // A step being revised is left in the copy saved: the file keeps the
-    // marker and the values as they stand once it is.
+    // marker and the values as they stand once it is. Leaving it counts as
+    // a change of the copy alone: the revision saved is that of the draft
+    // held, so that the next change of it is unsaved.
+    let revision = held.revision;
     history::revised(&mut held);
+    held.revision = revision;
     let saved = saved_of(&held);
-    let written =
-        saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes).map(|()| bytes));
-    let Ok(bytes) = written else {
+    let written = saved::write_told(&saved)
+        .and_then(|written| file::write_whole(path, &written.bytes).map(|()| written));
+    let Ok(written) = written else {
         session.release(id);
         return SaveOutcome::Failed {
             reason: SaveFailure::Unwritable,
         };
     };
-    session
-        .saved_to(id, path, &held, file::stamp_holding(path, &bytes))
-        .map_or(SaveOutcome::Closed, |now| SaveOutcome::Saved {
-            draft: Box::new(described(id, &now)),
-        })
+    let stamp = file::stamp_holding(path, &written.bytes);
+    let Some(mut now) = session.saved_to(id, path, &held, stamp) else {
+        return SaveOutcome::Closed;
+    };
+    // A history left out is told, and its steps are not taken as saved: the
+    // file holds none of them.
+    if written.history_left_out {
+        now = session
+            .change(id, |held| {
+                held.history_dropped = Some(HistoryDropped::TooLarge);
+                held.saved_steps = None;
+                held.clone()
+            })
+            .unwrap_or(now);
+    }
+    SaveOutcome::Saved {
+        draft: Box::new(described(id, &now)),
+    }
 }
 
 /// What a draft file of a draft held holds.
@@ -1180,6 +1200,28 @@ mod tests {
         let _end = super::seek_history(&session, reopened, 2, false);
         assert_eq!(held_numbers(&session, reopened), numbers("RE-3"));
         assert_eq!(unsaved(&session, reopened), Some(false));
+        Ok(())
+    }
+
+    // The table of Held::unsaved: saved while a step is revised, the draft
+    // is saved; a change taken back after it is not.
+    #[test]
+    fn a_draft_saved_while_a_step_is_revised_is_saved_until_it_changes() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _changed = change_value(&session, id, &number(), set("RE-2"));
+        let _again = change_value(&session, id, &number(), set("RE-3"));
+        let first = session
+            .held(id)
+            .and_then(|held| held.history.steps().first().map(|step| step.id));
+        let _revising = super::revise_history(&session, id, first);
+        let _saved = save_draft(&session, id, &saved);
+        assert_eq!(unsaved(&session, id), Some(false));
+        let _back = back_change(&session, id);
+        assert_eq!(unsaved(&session, id), Some(true));
         Ok(())
     }
 

@@ -269,18 +269,37 @@ pub(super) fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
     }
 }
 
+/// A draft file put together: its bytes, and whether its history was left
+/// out as too large to be read again.
+#[derive(Debug)]
+pub struct Written {
+    /// The bytes to write whole.
+    pub bytes: Vec<u8>,
+    /// Whether the history of the draft was left out.
+    pub history_left_out: bool,
+}
+
 /// The draft file of `saved`, as bytes to write whole.
 ///
 /// # Errors
 ///
 /// Fails only where the archive cannot be put together in memory.
 pub fn write(saved: &Saved) -> std::io::Result<Vec<u8>> {
+    write_told(saved).map(|written| written.bytes)
+}
+
+/// The draft file of `saved`, telling whether its history was left out.
+///
+/// # Errors
+///
+/// Fails only where the archive cannot be put together in memory.
+pub fn write_told(saved: &Saved) -> std::io::Result<Written> {
     write_as(saved, FORMAT)
 }
 
 /// The draft file of `saved`, stating the version of the format given: the
 /// one written now, or another in the tests.
-fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
+fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
     let manifest = Manifest {
         format,
         program: env!("CARGO_PKG_VERSION").to_owned(),
@@ -315,14 +334,20 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
     put(SOURCE_ENTRY, &saved.pdf)?;
     // A history larger than an entry is read is left out: written, it would
     // be dropped when the file is opened again.
+    let mut history_left_out = false;
     if let Some(kept) = saved.history.kept() {
         let history = saved_history::write(&kept)?;
         if history.len() as u64 <= LARGEST_DRAFT_BYTES {
             put(HISTORY_ENTRY, &history)?;
+        } else {
+            history_left_out = true;
         }
     }
     let written = archive.finish().map_err(std::io::Error::other)?;
-    Ok(written.into_inner())
+    Ok(Written {
+        bytes: written.into_inner(),
+        history_left_out,
+    })
 }
 
 /// Whether bytes begin as a draft file does: a ZIP archive whose first entry
@@ -830,7 +855,7 @@ mod tests {
 
     #[test]
     fn a_file_of_a_later_format_is_refused_as_newer() -> std::io::Result<()> {
-        let later = write_as(&sample(), FORMAT + 1)?;
+        let later = write_as(&sample(), FORMAT + 1)?.bytes;
         assert_eq!(
             read(&later, LARGEST_PDF),
             Err(OpenRefusal::Newer { format: FORMAT + 1 })

@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
 use super::history::{Did, History, Input, Kept, State, Step, Touched};
-use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering};
+use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering, can_be_counted};
 use super::saved::{
     SavedEntry, SavedOccurrence, SavedRead, SavedScheme, SavedSlot, chosen_tax_law,
     into_occurrences, into_reads, is_sound, kept_law, occurrences_of, reads_of, saved_tax_law,
@@ -49,7 +49,7 @@ pub enum HistoryDropped {
     /// A later program wrote it, in a version this one does not know.
     Newer {
         /// The version the entry states.
-        version: u32,
+        version: u64,
     },
     /// It is larger than an entry is read.
     TooLarge,
@@ -76,13 +76,22 @@ pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
 /// The history an entry keeps, not made of the draft yet; why it is left
 /// out where it cannot be taken.
 ///
+/// | The entry                                  | Read                     |
+/// |--------------------------------------------|--------------------------|
+/// | of this version, every part sound          | the history              |
+/// | stating any whole number past this version | newer                    |
+/// | not JSON, or no whole number as version    | damaged                  |
+/// | a part that cannot be                      | damaged                  |
+/// | its places, with those of the base, more   | damaged: counting them   |
+/// | occurrences than a draft file may count    | would take all memory    |
+///
 /// # Errors
 ///
 /// Returns [`HistoryDropped::Newer`] for an entry of a later version, and
 /// [`HistoryDropped::Damaged`] for one that cannot be taken.
 pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
     let stated: Versioned = serde_json::from_slice(bytes).map_err(|_| HistoryDropped::Damaged)?;
-    if stated.version > VERSION {
+    if stated.version > u64::from(VERSION) {
         return Err(HistoryDropped::Newer {
             version: stated.version,
         });
@@ -95,13 +104,56 @@ pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
         .map(SavedStep::into_step)
         .collect::<Option<Vec<_>>>()
         .ok_or(HistoryDropped::Damaged)?;
+    let places = places_named(&base, &steps);
+    if !can_be_counted(places.iter().map(Vec::as_slice)) {
+        return Err(HistoryDropped::Damaged);
+    }
     History::of_kept(base, steps, saved.marker, saved.next).ok_or(HistoryDropped::Damaged)
+}
+
+/// Every place the base and the steps name, by the indexes of its
+/// occurrences: what making the steps may count.
+fn places_named(base: &State, steps: &[Step]) -> Vec<Vec<Occurrence>> {
+    let by_index = |within: &[Named]| -> Vec<Occurrence> {
+        within
+            .iter()
+            .map(|named| Occurrence {
+                group: named.group,
+                index: named.index,
+            })
+            .collect()
+    };
+    let mut places: Vec<Vec<Occurrence>> = base
+        .draft
+        .entries
+        .iter()
+        .map(|entry| entry.within.clone())
+        .chain(base.read.keys().map(|slot| slot.within.clone()))
+        .chain(base.added.iter().map(|slot| slot.within.clone()))
+        .collect();
+    for step in steps {
+        match &step.input {
+            Input::Change { place, .. } => places.push(by_index(&place.within)),
+            Input::Add(added) => places.extend(added.iter().map(|place| by_index(&place.within))),
+            Input::Discard(group) => places.push(by_index(&group.within)),
+            Input::Profile(_) | Input::TaxLaw(_) => {}
+        }
+        match &step.did {
+            Did::Set(slot) | Did::Emptied(slot) | Did::Removed(slot) | Did::Restored(slot) => {
+                places.push(slot.within.clone());
+            }
+            Did::Added(slots) => places.extend(slots.iter().map(|slot| slot.within.clone())),
+            Did::Discarded(group) => places.push(group.within.clone()),
+            Did::Standard | Did::TaxLaw => {}
+        }
+    }
+    places
 }
 
 /// The version an entry states, read before the rest.
 #[derive(Debug, Deserialize)]
 struct Versioned {
-    version: u32,
+    version: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -818,13 +870,14 @@ mod tests {
     // The table of the module: of a later version, and not of this form.
     #[test]
     fn a_history_of_a_later_version_or_another_form_is_left_out() {
-        let later = format!(r#"{{"version": {}, "whatever": true}}"#, VERSION + 1);
-        assert_eq!(
-            read(later.as_bytes()).err(),
-            Some(HistoryDropped::Newer {
-                version: VERSION + 1
-            })
-        );
+        // Any whole number past this version, also one past those of 32 bits.
+        for version in [u64::from(VERSION) + 1, u64::from(u32::MAX) + 1] {
+            let later = format!(r#"{{"version": {version}, "whatever": true}}"#);
+            assert_eq!(
+                read(later.as_bytes()).err(),
+                Some(HistoryDropped::Newer { version })
+            );
+        }
         assert_eq!(read(b"not json").err(), Some(HistoryDropped::Damaged));
         assert_eq!(
             read(br#"{"version": 1}"#).err(),
@@ -894,6 +947,16 @@ mod tests {
             read_changed(|value| {
                 value["steps"][2]["made"] =
                     serde_json::json!([[{"group": bg::LINE, "id": usize::MAX}]]);
+            }),
+            damaged
+        );
+        // A step before the marker at an index far behind the last: making
+        // it would count more occurrences than a draft file may.
+        assert_eq!(
+            read_changed(|value| {
+                value["steps"][0]["input"]["place"]["within"] =
+                    serde_json::json!([{"group": bg::LINE, "index": 1 << 20, "id": null}]);
+                value["steps"][0]["input"]["place"]["term"] = bt::ITEM_NAME.into();
             }),
             damaged
         );
