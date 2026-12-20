@@ -12,7 +12,9 @@ import {
   EDGE_SCROLL_FRAME_MS,
   EDGE_SCROLL_FULL_AT,
   edgeScroll,
+  layerTextRendering,
   measurerWhenLoaded,
+  measurerOf,
   nearestPlace,
   type PlacedWord,
   stretchOf,
@@ -118,6 +120,38 @@ describe('measurerWhenLoaded', () => {
     const drawn = vi.spyOn(document, 'createElement');
     await measurerWhenLoaded('Inter');
     expect(drawn).toHaveBeenCalledWith('canvas');
+  });
+});
+
+// | The canvas of the engine         | The layer writes, the canvas measures |
+// | -------------------------------- | ------------------------------------- |
+// | can be told how to write         | both at the widths the font gives     |
+// | cannot, as in WebKit             | both as the engine does by itself     |
+describe('layerTextRendering', () => {
+  // A canvas that knows how to be told how to write, or not, and the pen
+  // the layer measures with on it.
+  const canvasWith = (told: boolean): { textRendering?: string } => {
+    const pen: { font: string; textRendering?: string; measureText: () => { width: number } } = {
+      font: '',
+      measureText: () => ({ width: 0 }),
+    };
+    vi.stubGlobal('CanvasRenderingContext2D', { prototype: told ? { textRendering: '' } : {} });
+    const canvas = document.createElement('canvas');
+    vi.spyOn(canvas, 'getContext').mockReturnValue(pen as unknown as RenderingContext);
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas);
+    return pen;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([true, false])('lets the layer write as the canvas measures (told: %s)', (told) => {
+    const pen = canvasWith(told);
+    measurerOf('Inter');
+    expect(pen.textRendering).toBe(layerTextRendering());
+    expect(layerTextRendering() !== undefined).toBe(told);
   });
 });
 

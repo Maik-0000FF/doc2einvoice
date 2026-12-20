@@ -19,6 +19,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the font of the layer than printed   | printed width                   |
   // | no means to measure a word           | as wide as the font writes it   |
   // | the font of the layer not loaded yet | measured once it is loaded      |
+  // | an engine whose canvas can be told   | written and measured at the     |
+  // | how to write                         | widths the font gives           |
   // | text selected and copied             | words, spaces and line breaks,  |
   // |                                      | an empty line between blocks    |
   // | a page out of view with text of it   | its text copied all the same    |
