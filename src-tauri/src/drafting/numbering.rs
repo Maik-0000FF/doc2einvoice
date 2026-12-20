@@ -31,7 +31,9 @@
 //! aside, the places added, and the steps of the history. So a step made
 //! before others were deleted is undone at the place it was made at.
 //!
-//! The count belongs to the open draft: a draft file holds the indexes alone.
+//! The count belongs to the open draft: a draft file holds the indexes alone,
+//! and the count of the base of its history beside it, which the steps name
+//! their occurrences by (`saved_history`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
@@ -141,6 +143,24 @@ impl Renumbered {
             at.index = *index;
         }
     }
+}
+
+/// The largest identifier a count read from a draft file takes: far more
+/// occurrences than a group ever has, and far from the end of the numbers,
+/// so that the next one can always be given.
+pub const LARGEST_ID: OccurrenceId = 1 << 32;
+
+/// The occurrences of one group counted together, as a draft file keeps
+/// them: the occurrences around them, the group, and each member by its
+/// identifier with whether it is gone, in their order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountedGroup {
+    /// The occurrences around them, outermost first.
+    pub around: Vec<Occurrence>,
+    /// The number of the business group.
+    pub group: u16,
+    /// Each by its identifier, with whether it is gone, in their order.
+    pub members: Vec<(OccurrenceId, bool)>,
 }
 
 /// The count of the occurrences of a draft. What it does not name yet is
@@ -379,6 +399,68 @@ impl Numbering {
     #[must_use]
     pub fn renumbered(&self) -> &[Renumbered] {
         &self.renumbered
+    }
+
+    /// The occurrences counted together, each group with its members in
+    /// their order, as a draft file keeps them with the history of a draft.
+    #[must_use]
+    pub fn groups(&self) -> Vec<CountedGroup> {
+        self.members
+            .iter()
+            .map(|(counted, members)| CountedGroup {
+                around: counted.around.clone(),
+                group: counted.group,
+                members: members
+                    .iter()
+                    .map(|member| (member.id, member.gone))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The count of the groups given, as a draft file keeps it; none where
+    /// the groups cannot be a count.
+    ///
+    /// | The groups                                    | The count       |
+    /// |-----------------------------------------------|-----------------|
+    /// | each counted once, its identifiers unique,    | of them         |
+    /// | those gone behind those that stand            |                 |
+    /// | a group counted twice                         | none            |
+    /// | an identifier twice within a group            | none            |
+    /// | one gone before one that stands               | none            |
+    /// | an identifier past [`LARGEST_ID`]             | none: the next  |
+    /// |                                               | could not be    |
+    /// |                                               | given           |
+    #[must_use]
+    pub fn of_groups(groups: Vec<CountedGroup>) -> Option<Self> {
+        let mut members = BTreeMap::new();
+        for CountedGroup {
+            around,
+            group,
+            members: of_group,
+        } in groups
+        {
+            let ids: BTreeSet<OccurrenceId> = of_group.iter().map(|(id, _)| *id).collect();
+            let gone_before_standing = of_group.windows(2).any(|pair| pair[0].1 && !pair[1].1);
+            if ids.len() != of_group.len()
+                || gone_before_standing
+                || ids.last().is_some_and(|id| *id > LARGEST_ID)
+            {
+                return None;
+            }
+            let counted = Counted { around, group };
+            let listed = of_group
+                .into_iter()
+                .map(|(id, gone)| Member { id, gone })
+                .collect();
+            if members.insert(counted, listed).is_some() {
+                return None;
+            }
+        }
+        Some(Self {
+            members,
+            renumbered: Vec::new(),
+        })
     }
 
     /// The occurrences of a group within those named.

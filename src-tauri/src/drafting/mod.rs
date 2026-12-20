@@ -32,6 +32,7 @@ pub mod machine;
 pub mod numbering;
 pub mod pages;
 pub mod saved;
+pub mod saved_history;
 pub mod session;
 pub mod text;
 pub mod view;
@@ -44,10 +45,11 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, EditError, NamedGroup, NamedPlace};
-use self::history::{Action, Input};
+use self::history::{Action, Content, History, Input};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
+use self::saved_history::HistoryDropped;
 use self::session::{DraftSession, Held, Reserved};
 use self::text::PageText;
 use self::view::{
@@ -452,6 +454,8 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         tax_law,
         tax_law_unread,
         law_kept,
+        history,
+        history_dropped,
     } = saved;
     let document = document::of_bytes(file_name, pdf)?;
     let on_a_page = |entry: &doc2einvoice_model::Entry| {
@@ -494,6 +498,24 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.tax_law_unread = tax_law_unread;
     held.law_kept = law_kept;
     held.keep_law();
+    // A history whose base names a page the PDF has not is damaged as a
+    // draft would be.
+    let history_dropped = match history.kept() {
+        Some(kept)
+            if !kept
+                .base
+                .draft
+                .entries
+                .iter()
+                .chain(kept.base.read.values().flatten())
+                .all(on_a_page) =>
+        {
+            Some(HistoryDropped::Damaged)
+        }
+        Some(_) => taken_up(&mut held, history).err(),
+        None => history_dropped,
+    };
+    held.history_dropped = history_dropped;
     held.saved_as = Some(path.to_path_buf());
     held.saved_stamp = file::stamp_holding(path, bytes);
     let held = held.with_nothing_unsaved();
@@ -501,6 +523,28 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         Some(original) => held.with_original(original),
         None => held,
     })
+}
+
+/// Takes up the history a draft file kept, for the draft held as the file
+/// saved it: the history is made again, and kept only where it ends where
+/// the values saved stand. Those always win: a later program may make a step
+/// otherwise, and no value saved is ever changed by it.
+///
+/// | Made again, at the marker                 | The draft                    |
+/// |-------------------------------------------|------------------------------|
+/// | as the values saved                       | with its history             |
+/// | otherwise                                 | as saved, without a history: |
+/// |                                           | it differs                   |
+fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
+    let saved = Content::of(held);
+    let as_saved = held.clone();
+    history::take_up(held, history);
+    if Content::of(held).same_as(&saved) {
+        Ok(())
+    } else {
+        *held = as_saved;
+        Err(HistoryDropped::Differs)
+    }
 }
 
 /// Saves the draft named to the draft file at `path`, written whole, and
@@ -567,6 +611,8 @@ pub fn saved_of(held: &Held) -> Saved {
         tax_law: held.tax_law,
         tax_law_unread: held.tax_law_unread.clone(),
         law_kept: held.law_kept.clone(),
+        history: held.history.clone(),
+        history_dropped: None,
     }
 }
 
@@ -602,6 +648,7 @@ pub fn recover_file(
     // What the draft file holds is not known here: nothing the draft is
     // changed back to is saved.
     held.saved_content = None;
+    held.saved_steps = None;
     held.count_change();
     let draft = Box::new(described(id, &held));
     match session.hold(id, held, None) {
@@ -1083,6 +1130,44 @@ mod tests {
         Ok(())
     }
 
+    // The table of taken_up: made again as the values saved. Saved, closed
+    // and opened, the marker goes to the start and back to the end, and the
+    // draft is the same again.
+    #[test]
+    fn a_saved_draft_is_opened_again_with_its_history() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _changed = change_value(&session, id, &number(), set("RE-2"));
+        let _again = change_value(&session, id, &number(), set("RE-3"));
+        let _saved = save_draft(&session, id, &saved);
+        session.let_go(id);
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&saved)) else {
+            unreachable!("the draft file was just written")
+        };
+        let reopened = DocumentId::from_number(draft.id);
+        assert!(!draft.unsaved);
+        let steps = |session: &DraftSession| {
+            session.held(reopened).map(|held| {
+                (
+                    held.history.steps().len(),
+                    held.history.marker(),
+                    held.history_dropped,
+                )
+            })
+        };
+        assert_eq!(steps(&session), Some((2, 2, None)));
+        let numbers = |text: &str| Some(("invoice.pdf".to_owned(), vec![text.to_owned()]));
+        let _start = super::seek_history(&session, reopened, 0, false);
+        assert_eq!(held_numbers(&session, reopened), numbers("RE-1"));
+        let _end = super::seek_history(&session, reopened, 2, false);
+        assert_eq!(held_numbers(&session, reopened), numbers("RE-3"));
+        assert_eq!(unsaved(&session, reopened), Some(false));
+        Ok(())
+    }
+
     #[test]
     fn a_change_after_saving_is_unsaved_again() -> io::Result<()> {
         let directory = TempDir::new()?;
@@ -1408,6 +1493,8 @@ mod tests {
             tax_law: super::legal::TaxLawChoice::Automatic,
             tax_law_unread: None,
             law_kept: None,
+            history: super::history::History::default(),
+            history_dropped: None,
         })?;
         let path = written(&directory, "invoice.d2e", &bytes)?;
         assert_eq!(

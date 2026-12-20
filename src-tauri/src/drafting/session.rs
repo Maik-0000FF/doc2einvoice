@@ -16,10 +16,11 @@ use doc2einvoice_validation::Profile;
 
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
-use super::history::{Content, History};
+use super::history::{Content, History, StepsNow};
 use super::legal::{self, TaxLawChoice};
 use super::numbering::Numbering;
 use super::pages::Original;
+use super::saved_history::HistoryDropped;
 use super::text::PageText;
 use super::view::DraftPage;
 use crate::documents::{DocumentId, normalized};
@@ -78,6 +79,13 @@ pub struct Held {
     /// has nothing unsaved. None for a draft taken up from its backup, as
     /// what its file holds is not known.
     pub saved_content: Option<Arc<Content>>,
+    /// How the steps of the history stood then, beside the values: a step
+    /// moved, suppressed or deleted since is not saved either. None where
+    /// the content is none.
+    pub saved_steps: Option<Arc<StepsNow>>,
+    /// Why the history its draft file kept was left out when it was opened,
+    /// to be told; none where it was taken or there was none.
+    pub history_dropped: Option<HistoryDropped>,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
@@ -120,6 +128,8 @@ impl Held {
             saved_as: None,
             saved_revision: FIRST_REVISION,
             saved_content: None,
+            saved_steps: None,
+            history_dropped: None,
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,
@@ -138,6 +148,7 @@ impl Held {
     pub fn with_nothing_unsaved(mut self) -> Self {
         self.saved_revision = self.revision;
         self.saved_content = Some(Arc::new(Content::of(&self)));
+        self.saved_steps = Some(Arc::new(self.history.steps_now()));
         self
     }
 
@@ -152,13 +163,20 @@ impl Held {
     /// | changed, undone, and done again                  | yes     |
     /// | changed, saved, and the change undone            | yes     |
     /// | taken up from its backup, whatever it holds      | yes     |
+    /// | a step moved, suppressed or deleted, the values  | yes     |
+    /// | as they were                                     |         |
+    /// | the step moved back                              | no      |
     #[must_use]
     pub fn unsaved(&self) -> bool {
         self.revision != self.saved_revision
-            && self
+            && (self
                 .saved_content
                 .as_ref()
                 .is_none_or(|saved| !saved.same_as(&Content::of(self)))
+                || self
+                    .saved_steps
+                    .as_ref()
+                    .is_none_or(|saved| !self.history.stands_as(saved)))
     }
 
     /// The draft with the text of its pages, kept for the view.
@@ -387,6 +405,7 @@ impl DraftSession {
     ) -> Option<Held> {
         let normalized = normalized(path);
         let content = Arc::new(Content::of(written));
+        let steps = Arc::new(written.history.steps_now());
         {
             let mut drafts = self.drafts();
             let entry = drafts.get_mut(&id)?;
@@ -397,6 +416,7 @@ impl DraftSession {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = written.revision;
             held.saved_content = Some(content);
+            held.saved_steps = Some(steps);
             held.saved_stamp = stamp;
             // Saved to a file of its own: the draft is no longer read-only.
             held.read_only = false;

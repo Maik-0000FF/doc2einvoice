@@ -1,0 +1,839 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The history of a draft as its draft file keeps it (`history.json`): the
+//! draft before the first step kept, every step in its order with what it
+//! asked for and what it did, where the marker stands, and the identifier
+//! the next step gets. What is worked out of them (the states kept on the
+//! way, the steps that could not be made) is worked out again when the
+//! draft is opened, and the actions that can be taken back belong to the
+//! open draft alone.
+//!
+//! The entry has a version of its own, so that a history a later program
+//! wrote is told from a damaged one. Either is left out, and the draft
+//! opens with the values it was saved with.
+//!
+//! | The entry                                    | Read                      |
+//! |----------------------------------------------|---------------------------|
+//! | of this version, every part sound            | the history               |
+//! | of a later version                           | left out: newer           |
+//! | not of this form, or a part that cannot be   | left out: damaged         |
+//! | (a place the standard does not let stand, a  |                           |
+//! | count that cannot be, a step named twice, a  |                           |
+//! | tax law this version does not know)          |                           |
+
+use doc2einvoice_model::{Draft, Occurrence, group_by_number, stands_at};
+use serde::{Deserialize, Serialize};
+
+use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
+use super::history::{Did, History, Input, Kept, State, Step, Touched};
+use super::numbering::{CountedGroup, Named, Numbering};
+use super::saved::{
+    SavedEntry, SavedOccurrence, SavedRead, SavedScheme, SavedSlot, chosen_tax_law,
+    into_occurrences, into_reads, is_sound, kept_law, occurrences_of, reads_of, saved_tax_law,
+};
+use crate::checking::outcome::ProfileKind;
+
+/// The version of the entry written now.
+pub const VERSION: u32 = 1;
+
+/// Why the history a draft file kept was left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryDropped {
+    /// It is not of the form this version writes, or a part of it cannot
+    /// be.
+    Damaged,
+    /// A later program wrote it, in a version this one does not know.
+    Newer {
+        /// The version the entry states.
+        version: u32,
+    },
+    /// It is larger than an entry is read.
+    TooLarge,
+    /// Made again, it did not end where the values saved stand: those win.
+    Differs,
+}
+
+/// The entry written for a history.
+///
+/// # Errors
+///
+/// Returns an error where it cannot be written as JSON.
+pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
+    let saved = SavedHistory {
+        version: VERSION,
+        base: SavedBase::of(kept.base),
+        steps: kept.steps.iter().map(|step| SavedStep::of(step)).collect(),
+        marker: kept.marker,
+        next: kept.next,
+    };
+    serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)
+}
+
+/// The history an entry keeps, not made of the draft yet; why it is left
+/// out where it cannot be taken.
+///
+/// # Errors
+///
+/// Returns [`HistoryDropped::Newer`] for an entry of a later version, and
+/// [`HistoryDropped::Damaged`] for one that cannot be taken.
+pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
+    let stated: Versioned = serde_json::from_slice(bytes).map_err(|_| HistoryDropped::Damaged)?;
+    if stated.version > VERSION {
+        return Err(HistoryDropped::Newer {
+            version: stated.version,
+        });
+    }
+    let saved: SavedHistory = serde_json::from_slice(bytes).map_err(|_| HistoryDropped::Damaged)?;
+    let base = saved.base.into_state().ok_or(HistoryDropped::Damaged)?;
+    let steps = saved
+        .steps
+        .into_iter()
+        .map(SavedStep::into_step)
+        .collect::<Option<Vec<_>>>()
+        .ok_or(HistoryDropped::Damaged)?;
+    History::of_kept(base, steps, saved.marker, saved.next).ok_or(HistoryDropped::Damaged)
+}
+
+/// The version an entry states, read before the rest.
+#[derive(Debug, Deserialize)]
+struct Versioned {
+    version: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedHistory {
+    version: u32,
+    base: SavedBase,
+    steps: Vec<SavedStep>,
+    marker: usize,
+    next: u64,
+}
+
+/// The draft before the first step kept.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedBase {
+    entries: Vec<SavedEntry>,
+    read: Vec<SavedRead>,
+    added: Vec<SavedSlot>,
+    profile: ProfileKind,
+    tax_law: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    law_kept: Option<String>,
+    numbering: Vec<SavedCounted>,
+}
+
+/// The occurrences of one group counted together.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedCounted {
+    around: Vec<SavedOccurrence>,
+    group: u16,
+    members: Vec<SavedMember>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedMember {
+    id: usize,
+    gone: bool,
+}
+
+/// An occurrence and those around it, each by its group and identifier.
+type SavedPath = Vec<SavedLink>;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedLink {
+    group: u16,
+    id: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedStep {
+    id: u64,
+    input: SavedInput,
+    did: SavedDid,
+    suppressed: bool,
+    touched: Vec<SavedTouched>,
+    profile: bool,
+    law: bool,
+    occurrences: Vec<SavedPath>,
+    made: Vec<SavedPath>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedTouched {
+    term: u16,
+    path: SavedPath,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum SavedInput {
+    Change {
+        place: SavedNamedPlace,
+        change: SavedChange,
+    },
+    Add {
+        places: Vec<SavedNamedPlace>,
+    },
+    Discard {
+        group: SavedNamedGroup,
+    },
+    Profile {
+        profile: ProfileKind,
+    },
+    #[serde(rename_all = "camelCase")]
+    TaxLaw {
+        tax_law: String,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum SavedChange {
+    Set {
+        text: String,
+        scheme: Option<SavedScheme>,
+    },
+    Remove,
+    Restore,
+    Add,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedNamed {
+    group: u16,
+    index: usize,
+    id: Option<usize>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedNamedPlace {
+    term: u16,
+    within: Vec<SavedNamed>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedNamedGroup {
+    group: u16,
+    within: Vec<SavedNamed>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum SavedDid {
+    Set { place: SavedSlot },
+    Emptied { place: SavedSlot },
+    Removed { place: SavedSlot },
+    Restored { place: SavedSlot },
+    Added { places: Vec<SavedSlot> },
+    Discarded { group: SavedGroupAt },
+    Standard,
+    TaxLaw,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedGroupAt {
+    group: u16,
+    within: Vec<SavedOccurrence>,
+}
+
+impl SavedBase {
+    fn of(state: &State) -> Self {
+        Self {
+            entries: state.draft.entries.iter().map(SavedEntry::of).collect(),
+            read: reads_of(&state.read),
+            added: state.added.iter().map(SavedSlot::of).collect(),
+            profile: state.profile.into(),
+            tax_law: saved_tax_law(state.tax_law, state.tax_law_unread.as_deref()),
+            law_kept: state.law_kept.clone(),
+            numbering: state
+                .numbering
+                .groups()
+                .into_iter()
+                .map(|counted| SavedCounted {
+                    around: occurrences_of(&counted.around),
+                    group: counted.group,
+                    members: counted
+                        .members
+                        .into_iter()
+                        .map(|(id, gone)| SavedMember { id, gone })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The draft it keeps; none where it is not sound, as a draft file
+    /// must be ([`is_sound`]), or its count cannot be.
+    fn into_state(self) -> Option<State> {
+        let draft = Draft {
+            entries: self
+                .entries
+                .into_iter()
+                .map(SavedEntry::into_entry)
+                .collect(),
+        };
+        let read = into_reads(self.read);
+        let added = self.added.into_iter().map(SavedSlot::into_slot).collect();
+        if !is_sound(&draft, &read, &added) {
+            return None;
+        }
+        let numbering = Numbering::of_groups(
+            self.numbering
+                .into_iter()
+                .map(|counted| CountedGroup {
+                    around: into_occurrences(counted.around),
+                    group: counted.group,
+                    members: counted
+                        .members
+                        .into_iter()
+                        .map(|member| (member.id, member.gone))
+                        .collect(),
+                })
+                .collect(),
+        )?;
+        let (tax_law, tax_law_unread) = chosen_tax_law(&self.tax_law);
+        Some(State {
+            draft,
+            read,
+            added,
+            profile: self.profile.into(),
+            tax_law,
+            tax_law_unread,
+            law_kept: kept_law(self.law_kept),
+            numbering,
+        })
+    }
+}
+
+fn path_of(path: &[(u16, usize)]) -> SavedPath {
+    path.iter()
+        .map(|(group, id)| SavedLink {
+            group: *group,
+            id: *id,
+        })
+        .collect()
+}
+
+fn into_path(path: SavedPath) -> Vec<(u16, usize)> {
+    path.into_iter().map(|link| (link.group, link.id)).collect()
+}
+
+fn named_of(within: &[Named]) -> Vec<SavedNamed> {
+    within
+        .iter()
+        .map(|named| SavedNamed {
+            group: named.group,
+            index: named.index,
+            id: named.id,
+        })
+        .collect()
+}
+
+fn into_named(within: Vec<SavedNamed>) -> Vec<Named> {
+    within
+        .into_iter()
+        .map(|named| Named {
+            group: named.group,
+            index: named.index,
+            id: named.id,
+        })
+        .collect()
+}
+
+impl SavedNamedPlace {
+    fn of(place: &NamedPlace) -> Self {
+        Self {
+            term: place.term,
+            within: named_of(&place.within),
+        }
+    }
+
+    fn into_place(self) -> NamedPlace {
+        NamedPlace {
+            term: self.term,
+            within: into_named(self.within),
+        }
+    }
+}
+
+impl SavedNamedGroup {
+    fn of(group: &NamedGroup) -> Self {
+        Self {
+            group: group.group,
+            within: named_of(&group.within),
+        }
+    }
+
+    fn into_group(self) -> NamedGroup {
+        NamedGroup {
+            group: self.group,
+            within: into_named(self.within),
+        }
+    }
+}
+
+impl SavedInput {
+    fn of(input: &Input) -> Self {
+        match input {
+            Input::Change { place, change } => Self::Change {
+                place: SavedNamedPlace::of(place),
+                change: match change {
+                    Change::Set { text, scheme } => SavedChange::Set {
+                        text: text.clone(),
+                        scheme: scheme.as_ref().map(SavedScheme::of),
+                    },
+                    Change::Remove => SavedChange::Remove,
+                    Change::Restore => SavedChange::Restore,
+                    Change::Add => SavedChange::Add,
+                },
+            },
+            Input::Add(places) => Self::Add {
+                places: places.iter().map(SavedNamedPlace::of).collect(),
+            },
+            Input::Discard(group) => Self::Discard {
+                group: SavedNamedGroup::of(group),
+            },
+            Input::Profile(profile) => Self::Profile {
+                profile: (*profile).into(),
+            },
+            Input::TaxLaw(choice) => Self::TaxLaw {
+                tax_law: saved_tax_law(*choice, None),
+            },
+        }
+    }
+
+    /// What it asked for; none for a tax law this version does not know,
+    /// which no step can choose.
+    fn into_input(self) -> Option<Input> {
+        Some(match self {
+            Self::Change { place, change } => Input::Change {
+                place: place.into_place(),
+                change: match change {
+                    SavedChange::Set { text, scheme } => Change::Set {
+                        text,
+                        scheme: scheme.map(SavedScheme::into_scheme),
+                    },
+                    SavedChange::Remove => Change::Remove,
+                    SavedChange::Restore => Change::Restore,
+                    SavedChange::Add => Change::Add,
+                },
+            },
+            Self::Add { places } => Input::Add(
+                places
+                    .into_iter()
+                    .map(SavedNamedPlace::into_place)
+                    .collect(),
+            ),
+            Self::Discard { group } => Input::Discard(group.into_group()),
+            Self::Profile { profile } => Input::Profile(profile.into()),
+            Self::TaxLaw { tax_law } => {
+                // Only a name this version writes itself: a draft file
+                // takes another as automatic, a step would choose wrongly.
+                let (choice, _) = chosen_tax_law(&tax_law);
+                if saved_tax_law(choice, None) != tax_law {
+                    return None;
+                }
+                Input::TaxLaw(choice)
+            }
+        })
+    }
+}
+
+/// Whether a place stands where the standard lets it.
+fn placed(slot: &Slot) -> bool {
+    stands_at(slot.term, &slot.within).is_ok()
+}
+
+impl SavedDid {
+    fn of(did: &Did) -> Self {
+        match did {
+            Did::Set(slot) => Self::Set {
+                place: SavedSlot::of(slot),
+            },
+            Did::Emptied(slot) => Self::Emptied {
+                place: SavedSlot::of(slot),
+            },
+            Did::Removed(slot) => Self::Removed {
+                place: SavedSlot::of(slot),
+            },
+            Did::Restored(slot) => Self::Restored {
+                place: SavedSlot::of(slot),
+            },
+            Did::Added(slots) => Self::Added {
+                places: slots.iter().map(SavedSlot::of).collect(),
+            },
+            Did::Discarded(group) => Self::Discarded {
+                group: SavedGroupAt {
+                    group: group.group,
+                    within: occurrences_of(&group.within),
+                },
+            },
+            Did::Standard => Self::Standard,
+            Did::TaxLaw => Self::TaxLaw,
+        }
+    }
+
+    /// What it did; none where a place it names cannot stand, as the
+    /// interface names the step by it.
+    fn into_did(self) -> Option<Did> {
+        let slot = |place: SavedSlot| Some(place.into_slot()).filter(placed);
+        Some(match self {
+            Self::Set { place } => Did::Set(slot(place)?),
+            Self::Emptied { place } => Did::Emptied(slot(place)?),
+            Self::Removed { place } => Did::Removed(slot(place)?),
+            Self::Restored { place } => Did::Restored(slot(place)?),
+            Self::Added { places } => {
+                Did::Added(places.into_iter().map(slot).collect::<Option<Vec<_>>>()?)
+            }
+            Self::Discarded { group } => {
+                group_by_number(group.group)?;
+                let within: Vec<Occurrence> = into_occurrences(group.within);
+                Did::Discarded(GroupAt {
+                    group: group.group,
+                    within,
+                })
+            }
+            Self::Standard => Did::Standard,
+            Self::TaxLaw => Did::TaxLaw,
+        })
+    }
+}
+
+impl SavedStep {
+    fn of(step: &Step) -> Self {
+        Self {
+            id: step.id,
+            input: SavedInput::of(&step.input),
+            did: SavedDid::of(&step.did),
+            suppressed: step.suppressed,
+            touched: step
+                .touched
+                .iter()
+                .map(|touched| SavedTouched {
+                    term: touched.term,
+                    path: path_of(&touched.path),
+                    before: touched.before.clone(),
+                    after: touched.after.clone(),
+                })
+                .collect(),
+            profile: step.profile,
+            law: step.law,
+            occurrences: step.occurrences.iter().map(|path| path_of(path)).collect(),
+            made: step.made.iter().map(|path| path_of(path)).collect(),
+        }
+    }
+
+    fn into_step(self) -> Option<Step> {
+        Some(Step {
+            id: self.id,
+            input: self.input.into_input()?,
+            did: self.did.into_did()?,
+            suppressed: self.suppressed,
+            touched: self
+                .touched
+                .into_iter()
+                .map(|touched| Touched {
+                    term: touched.term,
+                    path: into_path(touched.path),
+                    before: touched.before,
+                    after: touched.after,
+                })
+                .collect(),
+            profile: self.profile,
+            law: self.law,
+            occurrences: self.occurrences.into_iter().map(into_path).collect(),
+            made: self.made.into_iter().map(into_path).collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, bg, bt};
+    use doc2einvoice_validation::Profile;
+
+    use super::{HistoryDropped, VERSION, read, write};
+    use crate::drafting::conversion::judge;
+    use crate::drafting::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
+    use crate::drafting::history::{self, Content, History, Input, record};
+    use crate::drafting::legal::TaxLawChoice;
+    use crate::drafting::session::Held;
+    use crate::drafting::taken_up;
+
+    fn line(index: usize) -> Vec<Occurrence> {
+        vec![Occurrence {
+            group: bg::LINE,
+            index,
+        }]
+    }
+
+    fn slot(term: u16, within: Vec<Occurrence>) -> Slot {
+        Slot { term, within }
+    }
+
+    fn set(held: &mut Held, place: &Slot, text: &str) {
+        let input = Input::Change {
+            place: NamedPlace::from(place.clone()),
+            change: Change::Set {
+                text: text.to_owned(),
+                scheme: None,
+            },
+        };
+        assert_eq!(record(held, input), Ok(()));
+    }
+
+    fn recorded(held: &mut Held, input: Input) {
+        assert_eq!(record(held, input), Ok(()));
+    }
+
+    /// A draft of two lines, read as a reader leaves it.
+    fn read_draft() -> Held {
+        let entry = |term, within: Vec<Occurrence>, text: &str| {
+            Entry::new(term, text, Origin::Rule).in_occurrences(within)
+        };
+        Held::read_from(
+            "invoice.pdf".to_owned(),
+            Arc::default(),
+            Vec::new(),
+            Draft {
+                entries: vec![
+                    entry(bt::INVOICE_NUMBER, Vec::new(), "RE-1"),
+                    entry(bt::BUYER_NAME, Vec::new(), "Buyer"),
+                    entry(bt::ITEM_NAME, line(0), "First"),
+                    entry(bt::ITEM_NAME, line(1), "Second"),
+                ],
+            },
+        )
+    }
+
+    /// A draft with a step of every kind, one suppressed, and the marker
+    /// before the last: a line discarded, so that the occurrences are counted
+    /// otherwise than by their indexes.
+    fn edited() -> Held {
+        let mut held = read_draft();
+        let number = slot(bt::INVOICE_NUMBER, Vec::new());
+        set(&mut held, &number, "RE-2");
+        recorded(
+            &mut held,
+            Input::Discard(NamedGroup::from(GroupAt {
+                group: bg::LINE,
+                within: line(0),
+            })),
+        );
+        recorded(
+            &mut held,
+            Input::Add(vec![NamedPlace::from(slot(bt::ITEM_NAME, line(1)))]),
+        );
+        set(&mut held, &slot(bt::ITEM_NAME, line(1)), "Third");
+        recorded(
+            &mut held,
+            Input::Change {
+                place: NamedPlace::from(slot(bt::BUYER_NAME, Vec::new())),
+                change: Change::Remove,
+            },
+        );
+        recorded(&mut held, Input::Profile(Profile::XRechnung));
+        recorded(&mut held, Input::TaxLaw(TaxLawChoice::Unchecked));
+        set(&mut held, &number, "RE-3");
+        let suppressed = held.history.steps()[4].id;
+        history::suppress(&mut held, &[suppressed], true);
+        let before_last = held.history.steps().len() - 1;
+        history::seek(&mut held, before_last, false);
+        held
+    }
+
+    /// The draft as a draft file opens it: its values as saved, a count of
+    /// its own, and no history yet.
+    fn opened(held: &Held) -> Held {
+        let mut opened = Held::read_from(
+            held.file_name.clone(),
+            Arc::default(),
+            Vec::new(),
+            held.draft.clone(),
+        );
+        opened.read.clone_from(&held.read);
+        opened.added.clone_from(&held.added);
+        opened.profile = held.profile;
+        opened.tax_law = held.tax_law;
+        opened.tax_law_unread.clone_from(&held.tax_law_unread);
+        opened.law_kept.clone_from(&held.law_kept);
+        opened
+    }
+
+    fn written(held: &Held) -> Vec<u8> {
+        let Some(kept) = held.history.kept() else {
+            unreachable!("the draft of the test has a history");
+        };
+        let Ok(bytes) = write(&kept) else {
+            unreachable!("a history is written");
+        };
+        bytes
+    }
+
+    /// What the steps are, as the interface lists them.
+    fn listed(history: &History) -> Vec<(u64, bool)> {
+        history
+            .steps()
+            .iter()
+            .map(|step| (step.id, step.suppressed))
+            .collect()
+    }
+
+    // The table of the module: of this version, every part sound.
+    #[test]
+    fn a_history_written_is_taken_up_as_it_was() {
+        let held = edited();
+        let mut again = opened(&held);
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(taken_up(&mut again, history), Ok(()));
+        assert_eq!(listed(&again.history), listed(&held.history));
+        assert_eq!(again.history.marker(), held.history.marker());
+        assert!(Content::of(&again).same_as(&Content::of(&held)));
+        // Each step is made again from the base, as it was made first.
+        for at in [0, again.history.steps().len()] {
+            history::seek(&mut again, at, false);
+            let mut first = held.clone();
+            history::seek(&mut first, at, false);
+            assert!(Content::of(&again).same_as(&Content::of(&first)));
+        }
+    }
+
+    // The table of taken_up: made again otherwise than the values saved.
+    #[test]
+    fn a_history_that_ends_elsewhere_is_left_out_and_the_values_saved_win() {
+        let held = edited();
+        let mut changed = opened(&held);
+        changed.draft.entries.push(Entry::new(
+            bt::BUYER_REFERENCE,
+            "Not made by a step",
+            Origin::User,
+        ));
+        let saved = Content::of(&changed);
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(
+            taken_up(&mut changed, history),
+            Err(HistoryDropped::Differs)
+        );
+        assert!(Content::of(&changed).same_as(&saved));
+        assert!(changed.history.kept().is_none());
+    }
+
+    // The table of the module: of a later version, and not of this form.
+    #[test]
+    fn a_history_of_a_later_version_or_another_form_is_left_out() {
+        let later = format!(r#"{{"version": {}, "whatever": true}}"#, VERSION + 1);
+        assert_eq!(
+            read(later.as_bytes()).err(),
+            Some(HistoryDropped::Newer {
+                version: VERSION + 1
+            })
+        );
+        assert_eq!(read(b"not json").err(), Some(HistoryDropped::Damaged));
+        assert_eq!(
+            read(br#"{"version": 1}"#).err(),
+            Some(HistoryDropped::Damaged)
+        );
+    }
+
+    /// The history of the test, as JSON, changed by `change`, read again.
+    fn read_changed(change: impl FnOnce(&mut serde_json::Value)) -> Option<HistoryDropped> {
+        let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&written(&edited())) else {
+            unreachable!("the history is JSON");
+        };
+        change(&mut value);
+        let Ok(bytes) = serde_json::to_vec(&value) else {
+            unreachable!("the history is written again");
+        };
+        read(&bytes).err()
+    }
+
+    // The table of the module: a part that cannot be.
+    #[test]
+    fn a_history_with_a_part_that_cannot_be_is_left_out_as_damaged() {
+        let damaged = Some(HistoryDropped::Damaged);
+        assert_eq!(read_changed(|_| {}), None);
+        // A step named twice.
+        assert_eq!(
+            read_changed(|value| value["steps"][1]["id"] = value["steps"][0]["id"].clone()),
+            damaged
+        );
+        // The marker behind the last step.
+        assert_eq!(read_changed(|value| value["marker"] = 99.into()), damaged);
+        // An identifier not before the next.
+        assert_eq!(read_changed(|value| value["next"] = 0.into()), damaged);
+        // A place in the base the standard does not let stand.
+        assert_eq!(
+            read_changed(|value| value["base"]["entries"][0]["term"] = 9999.into()),
+            damaged
+        );
+        // A count with an identifier twice.
+        assert_eq!(
+            read_changed(|value| {
+                let members = &mut value["base"]["numbering"][0]["members"];
+                members[1]["id"] = members[0]["id"].clone();
+            }),
+            damaged
+        );
+        // A tax law this version does not know.
+        assert_eq!(
+            read_changed(|value| {
+                for step in value["steps"].as_array_mut().into_iter().flatten() {
+                    if step["input"]["kind"] == "taxLaw" {
+                        step["input"]["taxLaw"] = "later-law".into();
+                    }
+                }
+            }),
+            damaged
+        );
+    }
+
+    // The values of a history never reach the invoice: what the conversion
+    // makes, from which every invoice is written, is the same with the
+    // history as without it.
+    #[test]
+    fn what_a_history_holds_never_reaches_the_invoice() {
+        let held = edited();
+        let mut taken = opened(&held);
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(taken_up(&mut taken, history), Ok(()));
+        let without = opened(&held);
+        assert_eq!(judge(&taken).converted(), judge(&without).converted());
+        let made = format!("{:?}", judge(&taken).converted());
+        assert!(!made.contains("RE-2"));
+        assert!(!made.contains("First"));
+    }
+
+    // The table of Held::unsaved: a step moved, and moved back.
+    #[test]
+    fn a_step_moved_is_unsaved_and_moved_back_is_not() {
+        let mut held = edited().with_nothing_unsaved();
+        assert!(!held.unsaved());
+        let first = held.history.steps()[0].id;
+        history::reorder(&mut held, first, 2, true);
+        assert!(held.unsaved());
+        history::reorder(&mut held, first, 0, true);
+        assert!(!held.unsaved());
+    }
+}

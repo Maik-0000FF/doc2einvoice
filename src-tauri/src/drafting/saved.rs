@@ -17,6 +17,10 @@
 //! |                 | `unchecked` or the code of a country; a file without it |
 //! |                 | is checked automatically), and the checksum of the PDF  |
 //! | `source.pdf`    | the PDF the draft was read from, as it was read          |
+//! | `history.json`  | the history of the draft, where it has one, with a      |
+//! |                 | version of its own (`saved_history`): what cannot be    |
+//! |                 | taken of it is left out, and the draft opens all the    |
+//! |                 | same                                                    |
 //!
 //! The draft is kept whole, not as the changes of the user alone: opening the
 //! file reads nothing of the PDF anew but its pages, so that a reader that
@@ -39,8 +43,10 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::edit::Slot;
+use super::history::History;
 use super::legal::{TaxLawChoice, country_code};
 use super::numbering::can_be_counted;
+use super::saved_history::{self, HistoryDropped};
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -57,8 +63,9 @@ const MEDIA_TYPE_ENTRY: &str = "mimetype";
 const MANIFEST_ENTRY: &str = "manifest.json";
 const DRAFT_ENTRY: &str = "draft.json";
 const SOURCE_ENTRY: &str = "source.pdf";
+const HISTORY_ENTRY: &str = "history.json";
 
-/// The most entries a draft file is read with; it writes four.
+/// The most entries a draft file is read with; it writes four or five.
 const MOST_ENTRIES: usize = 16;
 
 /// The largest the entries other than the PDF are read: the draft of an
@@ -96,6 +103,10 @@ pub struct Saved {
     /// The country whose law was found last, checked on while the draft
     /// names none ([`super::legal::law_check`]).
     pub law_kept: Option<String>,
+    /// The history of the draft; one without a step is not written.
+    pub history: History,
+    /// Why the history the file kept was left out, where it was.
+    pub history_dropped: Option<HistoryDropped>,
 }
 
 /// Why a draft file was not opened.
@@ -145,7 +156,7 @@ struct SavedDraft {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum SavedOrigin {
+pub(super) enum SavedOrigin {
     Rule,
     Derived,
     Model,
@@ -154,21 +165,21 @@ enum SavedOrigin {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedOccurrence {
+pub(super) struct SavedOccurrence {
     group: u16,
     index: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedScheme {
+pub(super) struct SavedScheme {
     identifier: String,
     version: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedLocation {
+pub(super) struct SavedLocation {
     page: usize,
     left: f64,
     top: f64,
@@ -178,7 +189,7 @@ struct SavedLocation {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedEntry {
+pub(super) struct SavedEntry {
     term: u16,
     within: Vec<SavedOccurrence>,
     text: String,
@@ -189,14 +200,14 @@ struct SavedEntry {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedSlot {
+pub(super) struct SavedSlot {
     term: u16,
     within: Vec<SavedOccurrence>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedRead {
+pub(super) struct SavedRead {
     place: SavedSlot,
     entries: Vec<SavedEntry>,
 }
@@ -222,7 +233,7 @@ fn automatic() -> String {
 /// | automatic   | `AT`                     | `AT`          |
 /// | `DE`        | anything                 | `DE`          |
 /// | unchecked   | anything                 | `unchecked`   |
-fn saved_tax_law(choice: TaxLawChoice, unread: Option<&str>) -> String {
+pub(super) fn saved_tax_law(choice: TaxLawChoice, unread: Option<&str>) -> String {
     match choice {
         TaxLawChoice::Automatic => unread.map_or_else(automatic, str::to_owned),
         TaxLawChoice::Unchecked => UNCHECKED.to_owned(),
@@ -241,7 +252,7 @@ fn saved_tax_law(choice: TaxLawChoice, unread: Option<&str>) -> String {
 /// | `AT`                     | automatic: a law this version does not hold, as a later one may write, is found anew | `AT`, kept |
 /// | `at`                     | the same                                 | `at`, kept as written |
 /// | `XX`, `Automatic`, empty | automatic: no version writes such a name  | none: a damaged value is not kept |
-fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
+pub(super) fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
     match named {
         AUTOMATIC => (TaxLawChoice::Automatic, None),
         UNCHECKED => (TaxLawChoice::Unchecked, None),
@@ -279,14 +290,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
         tax_law: saved_tax_law(saved.tax_law, saved.tax_law_unread.as_deref()),
         law_kept: saved.law_kept.clone(),
         entries: saved.draft.entries.iter().map(SavedEntry::of).collect(),
-        read: saved
-            .read
-            .iter()
-            .map(|(place, entries)| SavedRead {
-                place: SavedSlot::of(place),
-                entries: entries.iter().map(SavedEntry::of).collect(),
-            })
-            .collect(),
+        read: reads_of(&saved.read),
         added: saved.added.iter().map(SavedSlot::of).collect(),
     };
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -307,6 +311,9 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
         &serde_json::to_vec_pretty(&draft).map_err(std::io::Error::other)?,
     )?;
     put(SOURCE_ENTRY, &saved.pdf)?;
+    if let Some(kept) = saved.history.kept() {
+        put(HISTORY_ENTRY, &saved_history::write(&kept)?)?;
+    }
     let written = archive.finish().map_err(std::io::Error::other)?;
     Ok(written.into_inner())
 }
@@ -395,56 +402,105 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
                 .map(SavedEntry::into_entry)
                 .collect(),
         },
-        read: draft
-            .read
-            .into_iter()
-            .map(|saved| {
-                (
-                    saved.place.into_slot(),
-                    saved
-                        .entries
-                        .into_iter()
-                        .map(SavedEntry::into_entry)
-                        .collect(),
-                )
-            })
-            .collect(),
+        read: into_reads(draft.read),
         added: draft.added.into_iter().map(SavedSlot::into_slot).collect(),
         profile: draft.profile.into(),
         tax_law,
         tax_law_unread,
-        // Only the code of a country is kept: anything else is dropped.
-        law_kept: draft.law_kept.filter(|code| country_code(code).is_some()),
+        law_kept: kept_law(draft.law_kept),
+        history: History::default(),
+        history_dropped: None,
     };
-    if is_sound(&saved) {
-        Ok(saved)
-    } else {
-        Err(OpenRefusal::Damaged)
+    if !is_sound(&saved.draft, &saved.read, &saved.added) {
+        return Err(OpenRefusal::Damaged);
     }
+    let mut saved = saved;
+    match history_entry(&mut archive) {
+        Ok(None) => {}
+        Ok(Some(history)) => saved.history = history,
+        Err(dropped) => saved.history_dropped = Some(dropped),
+    }
+    Ok(saved)
+}
+
+/// The history the archive keeps, if it keeps one; why it is left out
+/// where it cannot be taken: the draft opens all the same.
+fn history_entry(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+) -> Result<Option<History>, HistoryDropped> {
+    let Ok(file) = archive.by_name(HISTORY_ENTRY) else {
+        return Ok(None);
+    };
+    if file.size() > LARGEST_DRAFT_BYTES {
+        return Err(HistoryDropped::TooLarge);
+    }
+    let mut read = Vec::new();
+    file.take(LARGEST_DRAFT_BYTES + 1)
+        .read_to_end(&mut read)
+        .map_err(|_| HistoryDropped::Damaged)?;
+    if read.len() as u64 > LARGEST_DRAFT_BYTES {
+        return Err(HistoryDropped::TooLarge);
+    }
+    saved_history::read(&read).map(Some)
+}
+
+/// The country whose law was found last, as a file names it: only the code
+/// of a country is kept, anything else is dropped.
+pub(super) fn kept_law(named: Option<String>) -> Option<String> {
+    named.filter(|code| country_code(code).is_some())
+}
+
+/// What stood at each place before the user first changed it, as a draft
+/// file writes it.
+pub(super) fn reads_of(read: &BTreeMap<Slot, Vec<Entry>>) -> Vec<SavedRead> {
+    read.iter()
+        .map(|(place, entries)| SavedRead {
+            place: SavedSlot::of(place),
+            entries: entries.iter().map(SavedEntry::of).collect(),
+        })
+        .collect()
+}
+
+/// What stood at each place before the user first changed it, as a draft
+/// file wrote it.
+pub(super) fn into_reads(read: Vec<SavedRead>) -> BTreeMap<Slot, Vec<Entry>> {
+    read.into_iter()
+        .map(|saved| {
+            (
+                saved.place.into_slot(),
+                saved
+                    .entries
+                    .into_iter()
+                    .map(SavedEntry::into_entry)
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 /// Whether every value and every place of a draft read from a file stands
 /// where the standard lets it, in occurrences that can be counted
 /// ([`can_be_counted`]): the file comes from outside, and nothing the reader
 /// of the program would not have made is taken in.
-fn is_sound(saved: &Saved) -> bool {
+pub(super) fn is_sound(
+    draft: &Draft,
+    read: &BTreeMap<Slot, Vec<Entry>>,
+    added: &BTreeSet<Slot>,
+) -> bool {
     let placed = |term: u16, within: &[Occurrence]| stands_at(term, within).is_ok();
     let entry_placed = |entry: &Entry| placed(entry.term, &entry.within);
-    saved.draft.entries.iter().all(entry_placed)
-        && saved
-            .added
-            .iter()
-            .all(|slot| placed(slot.term, &slot.within))
-        && saved.read.iter().all(|(slot, entries)| {
+    draft.entries.iter().all(entry_placed)
+        && added.iter().all(|slot| placed(slot.term, &slot.within))
+        && read.iter().all(|(slot, entries)| {
             placed(slot.term, &slot.within)
                 && entries
                     .iter()
                     .all(|entry| entry.term == slot.term && entry.within == slot.within)
         })
         && can_be_counted(
-            (saved.draft.entries.iter().map(|entry| &entry.within))
-                .chain(saved.added.iter().map(|slot| &slot.within))
-                .chain(saved.read.keys().map(|slot| &slot.within))
+            (draft.entries.iter().map(|entry| &entry.within))
+                .chain(added.iter().map(|slot| &slot.within))
+                .chain(read.keys().map(|slot| &slot.within))
                 .map(Vec::as_slice),
         )
 }
@@ -469,7 +525,7 @@ impl SavedOrigin {
     }
 }
 
-fn occurrences_of(within: &[Occurrence]) -> Vec<SavedOccurrence> {
+pub(super) fn occurrences_of(within: &[Occurrence]) -> Vec<SavedOccurrence> {
     within
         .iter()
         .map(|occurrence| SavedOccurrence {
@@ -479,7 +535,7 @@ fn occurrences_of(within: &[Occurrence]) -> Vec<SavedOccurrence> {
         .collect()
 }
 
-fn into_occurrences(within: Vec<SavedOccurrence>) -> Vec<Occurrence> {
+pub(super) fn into_occurrences(within: Vec<SavedOccurrence>) -> Vec<Occurrence> {
     within
         .into_iter()
         .map(|occurrence| Occurrence {
@@ -490,15 +546,12 @@ fn into_occurrences(within: Vec<SavedOccurrence>) -> Vec<Occurrence> {
 }
 
 impl SavedEntry {
-    fn of(entry: &Entry) -> Self {
+    pub(super) fn of(entry: &Entry) -> Self {
         Self {
             term: entry.term,
             within: occurrences_of(&entry.within),
             text: entry.text.clone(),
-            scheme: entry.scheme.as_ref().map(|scheme| SavedScheme {
-                identifier: scheme.identifier.clone(),
-                version: scheme.version.clone(),
-            }),
+            scheme: entry.scheme.as_ref().map(SavedScheme::of),
             origin: SavedOrigin::of(entry.origin),
             location: entry.location.map(|location| SavedLocation {
                 page: location.page,
@@ -510,15 +563,12 @@ impl SavedEntry {
         }
     }
 
-    fn into_entry(self) -> Entry {
+    pub(super) fn into_entry(self) -> Entry {
         Entry {
             term: self.term,
             within: into_occurrences(self.within),
             text: self.text,
-            scheme: self.scheme.map(|scheme| Scheme {
-                identifier: scheme.identifier,
-                version: scheme.version,
-            }),
+            scheme: self.scheme.map(SavedScheme::into_scheme),
             origin: self.origin.into_origin(),
             location: self.location.map(|location| Location {
                 page: location.page,
@@ -531,15 +581,31 @@ impl SavedEntry {
     }
 }
 
+impl SavedScheme {
+    pub(super) fn of(scheme: &Scheme) -> Self {
+        Self {
+            identifier: scheme.identifier.clone(),
+            version: scheme.version.clone(),
+        }
+    }
+
+    pub(super) fn into_scheme(self) -> Scheme {
+        Scheme {
+            identifier: self.identifier,
+            version: self.version,
+        }
+    }
+}
+
 impl SavedSlot {
-    fn of(slot: &Slot) -> Self {
+    pub(super) fn of(slot: &Slot) -> Self {
         Self {
             term: slot.term,
             within: occurrences_of(&slot.within),
         }
     }
 
-    fn into_slot(self) -> Slot {
+    pub(super) fn into_slot(self) -> Slot {
         Slot {
             term: self.term,
             within: into_occurrences(self.within),
@@ -634,6 +700,8 @@ mod tests {
             tax_law: TaxLawChoice::Automatic,
             tax_law_unread: None,
             law_kept: None,
+            history: super::History::default(),
+            history_dropped: None,
         }
     }
 
@@ -879,6 +947,88 @@ mod tests {
     fn a_pdf_larger_than_is_read_is_refused() -> std::io::Result<()> {
         let bytes = write(&sample())?;
         assert_eq!(read(&bytes, 4), Err(OpenRefusal::TooLarge));
+        Ok(())
+    }
+
+    /// The sample draft with a step made of it: a value set.
+    fn with_a_step() -> Saved {
+        let mut saved = sample();
+        let mut held = crate::drafting::session::Held::read_from(
+            saved.file_name.clone(),
+            std::sync::Arc::new(saved.pdf.clone()),
+            Vec::new(),
+            saved.draft.clone(),
+        );
+        let input = crate::drafting::history::Input::Change {
+            place: crate::drafting::edit::NamedPlace::from(Slot {
+                term: bt::BUYER_REFERENCE,
+                within: Vec::new(),
+            }),
+            change: crate::drafting::edit::Change::Set {
+                text: "Reference".to_owned(),
+                scheme: None,
+            },
+        };
+        assert_eq!(crate::drafting::history::record(&mut held, input), Ok(()));
+        saved.draft = held.draft.clone();
+        saved.history = held.history;
+        saved
+    }
+
+    // The table of the module: the history, where the draft has one.
+    #[test]
+    fn a_history_is_written_with_the_draft_and_read_back() -> std::io::Result<()> {
+        let saved = with_a_step();
+        let Ok(again) = read(&write(&saved)?, LARGEST_PDF) else {
+            unreachable!("the draft file is read");
+        };
+        assert_eq!(again.history_dropped, None);
+        assert_eq!(again.history.steps().len(), 1);
+        assert_eq!(again.history.steps(), saved.history.steps());
+        // A draft without a step writes no history, and reads none.
+        let Ok(plain) = read(&write(&sample())?, LARGEST_PDF) else {
+            unreachable!("the draft file is read");
+        };
+        assert!(plain.history.kept().is_none());
+        assert_eq!(plain.history_dropped, None);
+        Ok(())
+    }
+
+    // The table of the module: a history larger than an entry is read is
+    // left out, the draft opens all the same.
+    #[test]
+    fn a_history_too_large_is_left_out_and_the_draft_opens() -> std::io::Result<()> {
+        use std::io::{Cursor, Read, Write};
+
+        let written = write(&sample())?;
+        let mut archive =
+            zip::ZipArchive::new(Cursor::new(written.as_slice())).map_err(std::io::Error::other)?;
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut larger = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..archive.len() {
+            let mut file = archive.by_index(index).map_err(std::io::Error::other)?;
+            let name = file.name().map_err(std::io::Error::other)?.into_owned();
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            larger
+                .start_file(name, stored)
+                .map_err(std::io::Error::other)?;
+            larger.write_all(&bytes)?;
+        }
+        larger
+            .start_file(super::HISTORY_ENTRY, stored)
+            .map_err(std::io::Error::other)?;
+        let too_large =
+            usize::try_from(super::LARGEST_DRAFT_BYTES).map_err(std::io::Error::other)? + 1;
+        larger.write_all(&vec![b' '; too_large])?;
+        let bytes = larger.finish().map_err(std::io::Error::other)?.into_inner();
+        let Ok(again) = read(&bytes, LARGEST_PDF) else {
+            unreachable!("the draft opens without its history");
+        };
+        assert_eq!(again.history_dropped, Some(super::HistoryDropped::TooLarge));
+        assert!(again.history.kept().is_none());
+        assert_eq!(again.draft, sample().draft);
         Ok(())
     }
 }
