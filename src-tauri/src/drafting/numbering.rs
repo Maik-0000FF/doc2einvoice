@@ -40,7 +40,7 @@ use std::mem;
 
 use doc2einvoice_model::{Occurrence, group_by_number};
 
-use super::edit::{EditError, Slot};
+use super::edit::{EditError, Slot, group_stands};
 use super::history::Content;
 use super::session::Held;
 
@@ -477,6 +477,47 @@ impl Numbering {
         })
     }
 
+    /// Whether the count fits a draft, as a count read from a draft file
+    /// must fit the draft it is kept with: each occurrence the draft names is
+    /// counted, those that stand as standing, and each group counted can stand
+    /// where it is counted.
+    ///
+    /// | The count                                      | Fits           |
+    /// |------------------------------------------------|----------------|
+    /// | as the draft names its occurrences, with gone  | yes            |
+    /// | ones behind those it names                     |                |
+    /// | an occurrence the draft names not counted      | no             |
+    /// | more or fewer standing than the draft names    | no             |
+    /// | a group counted that holds nothing of the      | only where all |
+    /// | draft                                          | of it is gone  |
+    /// | a group counted where it cannot stand          | no             |
+    #[must_use]
+    pub fn fits<'a>(
+        &self,
+        standing: impl Iterator<Item = &'a [Occurrence]>,
+        set_aside: impl Iterator<Item = &'a [Occurrence]>,
+    ) -> bool {
+        let mut counts = Counts::default();
+        for within in standing {
+            counts.add(within, true);
+        }
+        for within in set_aside {
+            counts.add(within, false);
+        }
+        let named = counts.0.iter().all(|(counted, (all, stands))| {
+            self.members.get(counted).is_some_and(|members| {
+                members.len() >= *all
+                    && members.iter().filter(|member| !member.gone).count() == *stands
+            })
+        });
+        let placed = self.members.iter().all(|(counted, members)| {
+            let groups = counted.around.iter().map(|at| at.group);
+            group_stands(counted.group, groups.chain([counted.group]))
+                && (counts.0.contains_key(counted) || members.iter().all(|member| member.gone))
+        });
+        named && placed
+    }
+
     /// The occurrences of a group within those named.
     fn beside(&self, around: &[Occurrence], group: u16) -> &[Member] {
         let counted = Counted {
@@ -531,7 +572,7 @@ pub fn empty_ones(held: &Held, standing: &BTreeSet<Vec<Occurrence>>) -> BTreeSet
 /// The most occurrences a draft file may count, all groups together. An
 /// invoice has far fewer; a damaged file could name one so far behind the
 /// last that counting up to it would take all memory.
-const OCCURRENCES_LIMIT: usize = 100_000;
+pub(super) const OCCURRENCES_LIMIT: usize = 100_000;
 
 /// Whether the occurrences named in a draft file can be counted.
 ///

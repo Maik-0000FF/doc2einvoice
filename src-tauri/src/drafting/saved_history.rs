@@ -365,6 +365,17 @@ impl SavedBase {
                 })
                 .collect(),
         )?;
+        // The count must be that of the base: a step behind the marker made
+        // later by another would otherwise reach another line than it did.
+        let standing = draft
+            .entries
+            .iter()
+            .map(|entry| entry.within.as_slice())
+            .chain(added.iter().map(|slot: &Slot| slot.within.as_slice()));
+        let set_aside = read.keys().map(|slot| slot.within.as_slice());
+        if !numbering.fits(standing, set_aside) {
+            return None;
+        }
         let (tax_law, tax_law_unread) = chosen_tax_law(&self.tax_law);
         Some(State {
             draft,
@@ -737,6 +748,7 @@ mod tests {
     use crate::drafting::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
     use crate::drafting::history::{self, Content, History, Input, record};
     use crate::drafting::legal::TaxLawChoice;
+    use crate::drafting::numbering::OCCURRENCES_LIMIT;
     use crate::drafting::session::Held;
     use crate::drafting::taken_up;
 
@@ -941,6 +953,26 @@ mod tests {
     #[test]
     fn a_history_whose_order_or_base_cannot_be_is_left_out_as_damaged() {
         let damaged = Some(HistoryDropped::Damaged);
+        // A count that does not fit the base: an occurrence it names counted
+        // as gone, or not counted at all.
+        assert_eq!(
+            read_changed(|value| {
+                for counted in value["base"]["numbering"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                {
+                    if counted["group"] == bg::LINE {
+                        counted["members"][0]["gone"] = true.into();
+                    }
+                }
+            }),
+            damaged
+        );
+        assert_eq!(
+            read_changed(|value| value["base"]["numbering"] = serde_json::json!([])),
+            damaged
+        );
         assert_eq!(read_changed(|_| {}), None);
         // A step named twice.
         assert_eq!(
@@ -1014,7 +1046,7 @@ mod tests {
         // More members in the count than a draft file may count.
         assert_eq!(
             read_changed(|value| {
-                let many: Vec<serde_json::Value> = (0..=100_000)
+                let many: Vec<serde_json::Value> = (0..=OCCURRENCES_LIMIT)
                     .map(|id| serde_json::json!({"id": id, "gone": false}))
                     .collect();
                 value["base"]["numbering"][0]["members"] = many.into();
@@ -1037,8 +1069,7 @@ mod tests {
         // it would count more occurrences than a draft file may.
         assert_eq!(
             read_changed(|value| {
-                value["steps"][0]["input"]["place"]["within"] =
-                    serde_json::json!([{"group": bg::LINE, "index": 1 << 20, "id": null}]);
+                value["steps"][0]["input"]["place"]["within"] = serde_json::json!([{"group": bg::LINE, "index": OCCURRENCES_LIMIT + 1, "id": null}]);
                 value["steps"][0]["input"]["place"]["term"] = bt::ITEM_NAME.into();
             }),
             damaged

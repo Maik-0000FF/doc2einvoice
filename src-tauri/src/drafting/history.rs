@@ -724,6 +724,7 @@ impl History {
     fn take(&mut self, action: Action) {
         self.settle_moving();
         self.revising = None;
+        self.left = None;
         self.back.push(Taken {
             action,
             before: self.order.clone(),
@@ -1482,6 +1483,7 @@ pub fn revised(held: &mut Held) {
     let Some(revising) = held.history.revising.take() else {
         return;
     };
+    held.history.left = None;
     let back_to = revising.back_to.min(held.history.order.steps.len());
     let now = held.history.order.marker;
     if back_to != now {
@@ -1495,6 +1497,7 @@ pub fn revised(held: &mut Held) {
 pub fn back(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
     held.history.revising = None;
+    held.history.left = None;
     let taken = held.history.back.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -1511,6 +1514,7 @@ pub fn back(held: &mut Held) -> Option<Action> {
 pub fn on(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
     held.history.revising = None;
+    held.history.left = None;
     let taken = held.history.on.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);

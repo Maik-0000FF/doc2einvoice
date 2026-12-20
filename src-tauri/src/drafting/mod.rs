@@ -559,6 +559,9 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// | held, the file written                 | saved: nothing unsaved, the   |
 /// |                                        | file noted as where it is     |
 /// |                                        | saved                         |
+/// | a step of it being revised             | the revising left first, in   |
+/// |                                        | the draft held as well, then  |
+/// |                                        | saved                         |
 /// | changed while it was written           | saved as it was when asked;   |
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | closed; nothing written       |
@@ -574,9 +577,9 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// |                                        | before is as it was           |
 #[must_use]
 pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOutcome {
-    let Some(mut held) = session.held(id) else {
+    if session.held(id).is_none() {
         return SaveOutcome::Closed;
-    };
+    }
     match session.reserve(id, path) {
         Reserved::Yes => {}
         Reserved::Taken(_) => {
@@ -586,13 +589,16 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         }
         Reserved::Closed => return SaveOutcome::Closed,
     }
-    // A step being revised is left in the copy saved: the file keeps the
-    // marker and the values as they stand once it is. Leaving it counts as
-    // a change of the copy alone: the revision saved is that of the draft
-    // held, so that the next change of it is unsaved.
-    let revision = held.revision;
-    history::revised(&mut held);
-    held.revision = revision;
+    // Saving leaves a step being revised, in the draft held as well: what is
+    // saved and what is shown are then the same draft, the marker back where
+    // it stood.
+    let Some(held) = session.change(id, |held| {
+        history::revised(held);
+        held.clone()
+    }) else {
+        session.release(id);
+        return SaveOutcome::Closed;
+    };
     let saved = saved_of(&held);
     let written = saved::write_told(&saved)
         .and_then(|written| file::write_whole(path, &written.bytes).map(|()| written));
@@ -1227,6 +1233,11 @@ mod tests {
         });
         let _saved = save_draft(&session, id, &saved);
         assert_eq!(unsaved(&session, id), Some(false));
+        // Saving left the revising, in the draft held as well.
+        assert_eq!(
+            session.held(id).map(|held| held.history.is_revising()),
+            Some(false)
+        );
         assert_eq!(
             session.held(id).map(|held| held.history_dropped),
             Some(None)

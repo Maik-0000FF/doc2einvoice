@@ -178,9 +178,9 @@ impl Held {
     /// | a step taken up to be revised, nothing changed   | no      |
     /// | a step revised, its field changed                | yes     |
     /// | a step revised, its field changed and back again | no      |
-    /// | saved while a step is revised                    | no      |
-    /// | saved while a step is revised, then a change     | yes     |
-    /// | undone                                           |         |
+    /// | saved while a step is revised: saving leaves the | no      |
+    /// | revising first                                   |         |
+    /// | saved so, then a change undone                   | yes     |
     #[must_use]
     pub fn unsaved(&self) -> bool {
         if self.revision == self.saved_revision {
