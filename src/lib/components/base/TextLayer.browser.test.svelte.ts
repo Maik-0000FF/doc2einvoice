@@ -213,6 +213,7 @@ import {
 import {
   DRAGGED_KIND,
   edgeScroll,
+  layerTextRendering,
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
@@ -346,6 +347,12 @@ afterEach(clear);
 describe('the text laid over a drawn page', () => {
   it('stands each word over its printed box, as wide as printed', async () => {
     const page = await draw(1);
+    // Written as the canvas measures (text-layer.ts); a keyword of CSS is
+    // matched without regard to case.
+    const layer = page.firstElementChild;
+    expect(layer === null ? undefined : getComputedStyle(layer).textRendering.toLowerCase()).toBe(
+      (layerTextRendering() ?? 'auto').toLowerCase(),
+    );
     const placed = boxes(page);
     expect(placed.map((each) => each.text)).toEqual(['Invoice', '4711', 'Total', 'EUR']);
     const printed = TEXT.lines.flatMap((line) => line.words);
