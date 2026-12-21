@@ -347,6 +347,9 @@ pub type Path = numbering::IdPath;
 /// What names a step in the history of its draft.
 pub type StepId = u64;
 
+/// The step that makes each occurrence, of those a step made.
+type Makers<'a> = BTreeMap<&'a [(u16, OccurrenceId)], StepId>;
+
 /// A change made of a draft, kept to be made again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
@@ -378,6 +381,9 @@ pub struct Step {
     /// apart from those it made, as one of these is no sign that it brought
     /// another back.
     pub(super) stands_in: BTreeSet<Path>,
+    /// Those it made when it was made last: of all it ever made, and of those
+    /// it stands in for, the ones that are there by it.
+    pub(super) gives: BTreeSet<Path>,
 }
 
 /// A place a step touched.
@@ -513,34 +519,70 @@ impl Step {
     /// | touch the same place                             | yes                |
     /// | both change the profile, or both the tax law     | yes                |
     /// | one brings or takes an occurrence of a group,    | yes                |
-    /// | the other touches a place in it                  |                    |
+    /// | the other touches a place in it, or stands at    |                    |
+    /// | one there it found as it asks for                |                    |
     /// | the same, a place in another occurrence of the   | no                 |
     /// | group                                            |                    |
     /// | touch different places of one occurrence that    | no                 |
     /// | stood before and after both                      |                    |
     /// | a place and the profile or the tax law           | no                 |
-    fn rests_with(&self, other: &Self) -> bool {
+    ///
+    /// Several steps may have made one occurrence: one in the stead of another
+    /// that was not made, or one that brought it back only for as long as it
+    /// was gone. It counts for the one that makes it now, given by `makers`
+    /// ([`History::makers`]), and for no other:
+    ///
+    /// | The step                                         | An occurrence it   |
+    /// |                                                  | made, or stands in |
+    /// |                                                  | for, counts        |
+    /// |--------------------------------------------------|--------------------|
+    /// | makes it now                                     | yes                |
+    /// | does not, another makes it                       | no                 |
+    /// | does not, nor does any other: suppressed,        | yes                |
+    /// | failed, behind the marker or deleted             |                    |
+    fn rests_with(&self, other: &Self, makers: &Makers<'_>) -> bool {
         (self.profile && other.profile)
             || (self.law && other.law)
-            || self.touched.iter().any(|one| {
+            || self.touches(makers).any(|one| {
                 other
-                    .touched
-                    .iter()
+                    .touches(makers)
                     .any(|another| one.term == another.term && one.path == another.path)
             })
-            || self.carries(other)
-            || other.carries(self)
+            || self.carries(other, makers)
+            || other.carries(self, makers)
+    }
+
+    /// Whether an occurrence it made, or stands in for, is there by another
+    /// step now.
+    fn left_to_another(&self, named: &[(u16, OccurrenceId)], makers: &Makers<'_>) -> bool {
+        (self.made.contains(named) || self.stands_in.contains(named))
+            && makers.get(named).is_some_and(|maker| *maker != self.id)
+    }
+
+    /// The places it touches: its own, and those that came or went with it,
+    /// but for those in an occurrence left to another step.
+    fn touches<'a>(&'a self, makers: &'a Makers<'_>) -> impl Iterator<Item = &'a Touched> {
+        self.touched.iter().filter(|touched| {
+            self.at.contains(&touched.path)
+                || !(1..=touched.path.len())
+                    .any(|length| self.left_to_another(&touched.path[..length], makers))
+        })
     }
 
     /// Whether the other step touches a place in an occurrence this one
-    /// brings or takes.
-    fn carries(&self, other: &Self) -> bool {
-        self.occurrences.iter().any(|named| {
-            other
-                .touched
-                .iter()
-                .any(|touched| touched.path.starts_with(named))
-        })
+    /// brings or takes, or stands at one there that it left as it was.
+    fn carries(&self, other: &Self, makers: &Makers<'_>) -> bool {
+        self.occurrences
+            .iter()
+            .filter(|named| !self.left_to_another(named, makers))
+            .any(|named| {
+                let touched = other.touches(makers).map(|touched| &touched.path);
+                other
+                    .at
+                    .iter()
+                    .chain(touched)
+                    .any(|path| path.starts_with(named))
+            })
     }
 }
 
@@ -583,9 +625,13 @@ impl State {
     }
 }
 
-/// How the steps of a history stood at a moment ([`History::steps_now`]).
+/// How the steps of a history stood at a moment, and the draft before the
+/// first of them ([`History::steps_now`]).
 #[derive(Debug, Clone, PartialEq)]
-pub struct StepsNow(Order);
+pub struct StepsNow {
+    base: Option<Arc<State>>,
+    order: Order,
+}
 
 /// What a draft file keeps of a history ([`History::kept`]).
 #[derive(Debug, Clone, Copy)]
@@ -691,6 +737,16 @@ impl History {
         )
     }
 
+    /// Which step makes each occurrence now, of those a step made.
+    fn makers(&self) -> Makers<'_> {
+        let marker = self.order.marker.min(self.order.steps.len());
+        self.order.steps[..marker]
+            .iter()
+            .filter(|step| !step.suppressed && !self.failed.contains(&step.id))
+            .flat_map(|step| step.gives.iter().map(|path| (path.as_slice(), step.id)))
+            .collect()
+    }
+
     /// Whether a step could not be made where it stands.
     #[must_use]
     pub fn has_failed(&self, id: StepId) -> bool {
@@ -701,10 +757,13 @@ impl History {
     /// then ([`History::stands_as`]).
     #[must_use]
     pub fn steps_now(&self) -> StepsNow {
-        StepsNow(Order {
-            steps: self.order.steps.clone(),
-            marker: self.marker_kept(),
-        })
+        StepsNow {
+            base: self.base.clone(),
+            order: Order {
+                steps: self.order.steps.clone(),
+                marker: self.marker_kept(),
+            },
+        }
     }
 
     /// Whether a step is being revised ([`revise`]).
@@ -750,10 +809,19 @@ impl History {
     /// | the marker moved, and moved back             | yes            |
     /// | a step taken up to be revised, the marker   | yes            |
     /// | moved for the view alone                     |                |
+    /// | the same steps, others over the limit gone   | no             |
+    /// | into the base before them                    |                |
     #[must_use]
     pub fn stands_as(&self, then: &StepsNow) -> bool {
-        let (now, then) = (&self.order.steps, &then.0);
-        self.marker_kept() == then.marker
+        let same_base = match (&self.base, &then.base) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other) || one == other,
+            (None, None) => true,
+            _ => false,
+        };
+        let (now, then) = (&self.order.steps, &then.order);
+        // Without a step the draft is its base, which its values tell.
+        (same_base || now.is_empty())
+            && self.marker_kept() == then.marker
             && now.len() == then.steps.len()
             && now
                 .iter()
@@ -1017,7 +1085,8 @@ impl Changed {
 /// |                                         | whatever number of places it       |
 /// |                                         | changed; those behind the marker   |
 /// |                                         | stay behind it                     |
-/// | leaves it as it was (a value set again) | as it was                          |
+/// | leaves it as it was (a value set again) | as it was; a step being revised    |
+/// |                                         | still is                           |
 /// | is refused                              | as it was, the draft as well; a    |
 /// |                                         | step being revised still is        |
 /// | is one step over the limit              | the oldest goes into the base, and |
@@ -1031,11 +1100,11 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
         return revise_in_place(held, at, change);
     }
     if !held.history.is_revising() {
-        return record_elsewhere(held, input);
+        return record_elsewhere(held, input).map(|_| ());
     }
     // A change elsewhere while a step is revised ends the revising first: the
     // marker goes back, so that the change follows every step made. One
-    // refused leaves the revising as it was.
+    // refused, or that changes nothing, leaves the revising as it was.
     let whole = held.clone();
     let shown_as = held.numbering.revised().cloned();
     revised(held);
@@ -1043,17 +1112,22 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
     if let Some(path) = shown_as {
         name_anew(held, &mut input, &path);
     }
-    record_elsewhere(held, input).inspect_err(|_| *held = whole)
+    let recorded = record_elsewhere(held, input);
+    if !matches!(recorded, Ok(true)) {
+        *held = whole;
+    }
+    recorded.map(|_| ())
 }
 
 /// Makes a change and keeps it as a step of its own, no step being revised.
-fn record_elsewhere(held: &mut Held, input: Input) -> Result<(), EditError> {
+/// Returns whether it changed the draft, and so became a step.
+fn record_elsewhere(held: &mut Held, input: Input) -> Result<bool, EditError> {
     let made = made(held, |held| input.make(held))?;
     if made.before.same_as(&Content::of(held)) {
         // A value set again went to the end of all: no step tells of it, so
         // that it stays where the steps find it.
         held.draft.entries = made.whole.draft.entries;
-        return Ok(());
+        return Ok(false);
     }
     let input = resolved(input, &made.did, &made.whole, held);
     let step = Arc::new(step_of(held, held.history.next, input, &made));
@@ -1073,7 +1147,7 @@ fn record_elsewhere(held: &mut Held, input: Input) -> Result<(), EditError> {
     }
     held.history.tell_places(&held.numbering);
     held.history.keep_given(&mut held.numbering);
-    Ok(())
+    Ok(true)
 }
 
 /// Names an occurrence that was demanded, and shown as that of the step being
@@ -1146,6 +1220,7 @@ fn step_of(held: &Held, id: StepId, input: Input, made: &Changed) -> Step {
         law: before.law != after.law,
         occurrences,
         made: given_since(numbering, whole),
+        gives: given_since(numbering, whole),
         stands_in: BTreeSet::new(),
     }
 }
@@ -1517,11 +1592,8 @@ fn replay(held: &mut Held, from: usize) {
                 step.at = places;
                 // One that brings back what was gone only now, as the steps
                 // before it changed, made that occurrence from now on.
-                // One it stood in for came with it only where it made it now:
-                // where its own step made it, others there rest on that one.
-                let stands_in = &step.stands_in;
-                step.occurrences.retain(|path| !stands_in.contains(path));
                 step.occurrences.extend(gave.iter().cloned());
+                step.gives.clone_from(&gave);
                 step.made.extend(
                     gave.into_iter()
                         .filter(|path| !step.stands_in.contains(path)),
@@ -1704,15 +1776,50 @@ pub fn suppress(held: &mut Held, ids: &[StepId], suppressed: bool) {
 /// The steps that rest on those named and go with them where they are
 /// deleted: each later one that rests on one that goes, in their order,
 /// without those named.
+///
+/// | A step                                     | Goes along                   |
+/// |--------------------------------------------|------------------------------|
+/// | rests on one that goes                     | yes                          |
+/// | cannot be made any more without those that | yes: as where its line was   |
+/// | go                                         | kept by a value of theirs    |
+/// |                                            | alone                        |
+/// | could not be made before either            | only where it rests on one   |
+/// | any other                                  | no                           |
 #[must_use]
 pub fn dependents(held: &Held, ids: &[StepId]) -> Vec<StepId> {
+    let mut left = held.clone();
+    revised(&mut left);
+    let failed = left.history.failed.clone();
+    let mut going = ids.to_vec();
+    loop {
+        going.extend(resting_on(held, &going));
+        // Whether the others can still be made is found by trying: what keeps
+        // an occurrence there is not to be told by the steps one by one.
+        let mut without = left.clone();
+        delete(&mut without, &going);
+        let before = going.len();
+        going.extend(without.history.failed.difference(&failed));
+        if going.len() == before {
+            break;
+        }
+    }
+    let steps = held.history.order.steps.iter().map(|step| step.id);
+    steps
+        .filter(|id| going.contains(id) && !ids.contains(id))
+        .collect()
+}
+
+/// The steps that rest on those named by what they touched
+/// ([`Step::rests_with`]), each later one, and those that rest on them.
+fn resting_on(held: &Held, ids: &[StepId]) -> Vec<StepId> {
     let steps = &held.history.order.steps;
+    let makers = held.history.makers();
     let mut going: Vec<&Step> = Vec::new();
     let mut along = Vec::new();
     for step in steps {
         if ids.contains(&step.id) {
             going.push(step);
-        } else if going.iter().any(|each| each.rests_with(step)) {
+        } else if going.iter().any(|each| each.rests_with(step, &makers)) {
             going.push(step);
             along.push(step.id);
         }
@@ -1728,10 +1835,21 @@ fn founded_on(held: &Held, id: StepId) -> Vec<StepId> {
     let Some(at) = steps.iter().position(|step| step.id == id) else {
         return Vec::new();
     };
+    // What stands without any made again needs none; of several that could
+    // make an occurrence, the one whose own it is does.
+    let mut makers: Makers<'_> = BTreeMap::new();
+    for step in steps[..at].iter().filter(|step| !step.suppressed) {
+        makers.extend(step.gives.iter().map(|path| (path.as_slice(), step.id)));
+    }
+    for step in steps[..at].iter().filter(|step| step.suppressed) {
+        for path in &step.made {
+            makers.entry(path.as_slice()).or_insert(step.id);
+        }
+    }
     let mut needed: Vec<&Step> = vec![&steps[at]];
     let mut found = Vec::new();
     for step in steps[..at].iter().rev() {
-        if step.suppressed && needed.iter().any(|each| step.rests_with(each)) {
+        if step.suppressed && needed.iter().any(|each| step.rests_with(each, &makers)) {
             needed.push(step);
             found.push(step.id);
         }
@@ -1764,6 +1882,52 @@ pub fn take_alone(held: &mut Held, id: StepId, back: bool) {
     let mut ids = vec![id];
     ids.extend(along);
     suppress(held, &ids, back);
+}
+
+/// Sees to it that a step is made: no longer suppressed, with the suppressed
+/// ones it rests on, and before the marker, all as one action.
+///
+/// | The step                             | Afterwards                          |
+/// |--------------------------------------|-------------------------------------|
+/// | behind the marker                    | the marker just behind it           |
+/// | before the marker                    | the marker where it is              |
+/// | suppressed, or one it rests on is    | those no longer suppressed          |
+/// | made already                         | as it was; nothing is taken         |
+/// | not in the history                   | as it was; nothing is taken         |
+pub fn apply(held: &mut Held, id: StepId) {
+    revised(held);
+    held.history.settle_moving();
+    let order = &held.history.order;
+    let Some(at) = order.steps.iter().position(|step| step.id == id) else {
+        return;
+    };
+    let mut ids = founded_on(held, id);
+    if order.steps[at].suppressed {
+        ids.push(id);
+    }
+    let marker = order.marker.max(at + 1);
+    let from = order
+        .steps
+        .iter()
+        .position(|step| ids.contains(&step.id))
+        .unwrap_or(usize::MAX)
+        .min(order.marker);
+    if ids.is_empty() && marker == order.marker {
+        return;
+    }
+    held.history.take(if ids.is_empty() {
+        Action::Moved
+    } else {
+        Action::Suppressed(ids.clone())
+    });
+    let order = &mut held.history.order;
+    for step in &mut order.steps {
+        if ids.contains(&step.id) {
+            Arc::make_mut(step).suppressed = false;
+        }
+    }
+    order.marker = marker;
+    replay(held, from);
 }
 
 /// Deletes the steps named; the draft is made again. Those that rest on
@@ -2688,6 +2852,19 @@ mod tests {
         };
     }
 
+    /// Whether each step that fails once one is deleted alone is named as
+    /// resting on it.
+    fn names_what_rests_on(held: &Held, id: StepId) {
+        let mut without = held.clone();
+        super::revised(&mut without);
+        let along = super::dependents(&without, &[id]);
+        let failed = without.history.failed.clone();
+        super::delete(&mut without, &[id]);
+        for step in without.history.failed.difference(&failed) {
+            assert!(along.contains(step), "{step} rests on {id}: {along:?}");
+        }
+    }
+
     /// Whether a change refused, of a field of spaces, leaves the draft, the
     /// steps and the revising as they were.
     fn leaves_all_when_refused(held: &mut Held) {
@@ -2709,8 +2886,13 @@ mod tests {
 
     /// Whether a step takes no others along after another value was set in it
     /// than before, once every step is made: also where it was revised while
-    /// its line was not there.
-    fn takes_no_more_along(before: &Held, after: &Held, id: StepId) {
+    /// its line was not there. One that did not fail takes the same along as
+    /// before, neither more nor fewer, suppressed or not.
+    fn takes_no_more_along(before: &Held, after: &Held, id: StepId, failed: bool) {
+        if !failed {
+            let along = [before, after].map(|held| super::dependents(held, &[id]));
+            assert_eq!(along[0], along[1]);
+        }
         let along = |held: &Held| {
             let mut held = held.clone();
             let ids = order(&held);
@@ -2811,7 +2993,7 @@ mod tests {
             assert_eq!(again.history.marker(), left.history.marker());
             assert_eq!(left.history.marker(), saved.history.marker());
             if matches!((&own, &asked), (Change::Set { .. }, Change::Set { .. })) {
-                takes_no_more_along(&alone, &left, id);
+                takes_no_more_along(&alone, &left, id, failed);
             }
             undone.saved_content = saved.saved_content;
             undone.saved_steps = saved.saved_steps;
@@ -2878,6 +3060,7 @@ mod tests {
     /// there what a step set or brought back, or the step is marked as failed.
     fn tells_its_places(held: &Held) -> bool {
         let history = &held.history;
+        let makers = history.makers();
         let made: Vec<_> = history.steps()[..history.marker()]
             .iter()
             .filter(|step| !step.suppressed || history.step_revised() == Some(step.id))
@@ -2887,10 +3070,83 @@ mod tests {
             let (Did::Set(slot) | Did::Restored(slot)) = &step.did else {
                 return true;
             };
-            let later = made[at + 1..].iter().any(|other| step.rests_with(other));
+            let later = made[at + 1..]
+                .iter()
+                .any(|other| step.rests_with(other, &makers));
             let shown = texts(held, slot.term, &slot.within);
             later || shown.first().map(String::as_str) == step.value_at_its_place()
         })
+    }
+
+    /// One action drawn by chance: a change, or one on the history.
+    fn act_by_chance(held: &mut Held, draw: &mut impl FnMut(usize) -> usize, count: usize) {
+        let steps: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
+        let any = |draw: &mut dyn FnMut(usize) -> usize| steps.get(draw(steps.len())).copied();
+        match draw(17) {
+            16 => {
+                if let Some(id) = any(draw) {
+                    super::apply(held, id);
+                    let history = &held.history;
+                    let at = history.steps().iter().position(|step| step.id == id);
+                    assert!(at.is_some_and(|at| at < history.marker()));
+                    assert!(at.is_some_and(|at| !history.steps()[at].suppressed));
+                }
+            }
+            12..=14 => {
+                if let Some(id) = any(draw) {
+                    revise_by_chance(held, draw, id, count);
+                }
+            }
+            4 => {
+                let slot = draw(steps.len() + 1);
+                super::seek(held, slot, false);
+            }
+            5 => {
+                if let Some(id) = any(draw) {
+                    let (slot, before) = (draw(steps.len() + 1), draw(2) == 0);
+                    super::reorder(held, id, slot, before);
+                }
+            }
+            6 => {
+                if let Some(id) = any(draw) {
+                    super::suppress(held, &[id], draw(2) == 0);
+                }
+            }
+            7 => {
+                if let Some(id) = any(draw) {
+                    let mut ids = vec![id];
+                    ids.extend(super::dependents(held, &ids));
+                    super::delete(held, &ids);
+                }
+            }
+            8 => {
+                let moved = super::back(held);
+                assert!(tells_what_moved(moved));
+            }
+            9 => {
+                let moved = super::on(held);
+                assert!(tells_what_moved(moved));
+            }
+            15 => {
+                // Alone: what rests on it is left, and fails.
+                if let Some(id) = any(draw) {
+                    super::delete(held, &[id]);
+                }
+            }
+            0 => {
+                if let Some(id) = any(draw) {
+                    let mut ids = vec![id];
+                    ids.extend(super::dependents(held, &ids));
+                    super::suppress(held, &ids, true);
+                }
+            }
+            1 => {
+                if let Some(id) = any(draw) {
+                    super::suppress(held, &[id], false);
+                }
+            }
+            _ => change_by_chance(held, draw, count),
+        }
     }
 
     /// Lines and allowances within them, added, changed, deleted at any
@@ -2916,70 +3172,16 @@ mod tests {
                 );
             }
             for count in 0..CHANGES {
-                let steps: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
-                let any =
-                    |draw: &mut dyn FnMut(usize) -> usize| steps.get(draw(steps.len())).copied();
-                match draw(16) {
-                    12..=14 => {
-                        if let Some(id) = any(&mut draw) {
-                            revise_by_chance(&mut held, &mut draw, id, count);
-                        }
-                    }
-                    4 => {
-                        let slot = draw(steps.len() + 1);
-                        super::seek(&mut held, slot, false);
-                    }
-                    5 => {
-                        if let Some(id) = any(&mut draw) {
-                            let (slot, before) = (draw(steps.len() + 1), draw(2) == 0);
-                            super::reorder(&mut held, id, slot, before);
-                        }
-                    }
-                    6 => {
-                        if let Some(id) = any(&mut draw) {
-                            super::suppress(&mut held, &[id], draw(2) == 0);
-                        }
-                    }
-                    7 => {
-                        if let Some(id) = any(&mut draw) {
-                            let mut ids = vec![id];
-                            ids.extend(super::dependents(&held, &ids));
-                            super::delete(&mut held, &ids);
-                        }
-                    }
-                    8 => {
-                        let moved = super::back(&mut held);
-                        assert!(tells_what_moved(moved), "run {seed}, change {count}");
-                    }
-                    9 => {
-                        let moved = super::on(&mut held);
-                        assert!(tells_what_moved(moved), "run {seed}, change {count}");
-                    }
-                    15 => {
-                        // Alone: what rests on it is left, and fails.
-                        if let Some(id) = any(&mut draw) {
-                            super::delete(&mut held, &[id]);
-                        }
-                    }
-                    0 => {
-                        if let Some(id) = any(&mut draw) {
-                            let mut ids = vec![id];
-                            ids.extend(super::dependents(&held, &ids));
-                            super::suppress(&mut held, &ids, true);
-                        }
-                    }
-                    1 => {
-                        if let Some(id) = any(&mut draw) {
-                            super::suppress(&mut held, &[id], false);
-                        }
-                    }
-                    _ => change_by_chance(&mut held, &mut draw, count),
-                }
+                act_by_chance(&mut held, &mut draw, count);
                 let at = format!("run {seed}, change {count}");
                 assert!(without_a_gap(&held), "gap, {at}");
                 assert!(is_made_by_its_steps(&held), "{at}");
                 assert!(tells_its_places(&held), "places, {at}");
                 assert!(tells_steps_apart(&held), "told apart, {at}");
+                let steps = order(&held);
+                if let Some(id) = steps.get(draw(steps.len())).copied() {
+                    names_what_rests_on(&held, id);
+                }
                 let kept = held.read.iter();
                 let mut kept =
                     kept.flat_map(|(slot, read)| read.iter().map(move |each| (slot, each)));
@@ -4785,6 +4987,258 @@ mod tests {
         assert_eq!(
             format!("{:?}", moved.step.path),
             format!("{:?}", bar.steps[1].path)
+        );
+    }
+
+    /// A step that brought its line back while that was gone, and does not any
+    /// more: the line it had made is there by the step that stands in for it.
+    /// What rests on that one is named, and nothing on the other.
+    #[test]
+    fn a_line_counts_for_the_step_that_makes_it_now() {
+        let mut held = lines_read();
+        assert_eq!(discard(&mut held, line_at(1)), Ok(()));
+        let input = Input::Change {
+            place: name_gone(&held),
+            change: Change::Restore,
+        };
+        assert_eq!(record(&mut held, input), Ok(()));
+        let line = [at(bg::LINE, 2)];
+        for (term, text) in [(bt::INVOICED_QUANTITY, "5"), (bt::ITEM_DESCRIPTION, "D")] {
+            assert_eq!(change(&mut held, &slot(term, &line), set(text)), Ok(()));
+        }
+        let ids = order(&held);
+        assert_eq!(super::dependents(&held, &[ids[1]]), [ids[2], ids[3]]);
+        // The line stands as read without the discard: the name is brought
+        // back there, and the quantity makes the line that was new.
+        super::delete(&mut held, &[ids[0]]);
+        super::revise(&mut held, ids[2]);
+        let input = Input::Change {
+            place: field_of(&held, ids[2]),
+            change: set("6"),
+        };
+        assert_eq!(record(&mut held, input), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(super::dependents(&held, &[ids[2]]), [ids[3]]);
+        assert!(super::dependents(&held, &[ids[1]]).is_empty());
+    }
+
+    /// The table of `Step::rests_with`: places added together, one of them in
+    /// an allowance that has it already. The step changes nothing there, and
+    /// rests on the one that made the allowance all the same: without that, it
+    /// cannot be made.
+    #[test]
+    fn a_step_rests_on_the_group_of_a_place_it_found_there() {
+        let mut held = lines_read();
+        let allowance = [at(bg::LINE, 1), at(bg::LINE_ALLOWANCE, 0)];
+        let reason = slot(bt::INVOICE_LINE_ALLOWANCE_REASON, &allowance);
+        assert_eq!(change(&mut held, &reason, set("R")), Ok(()));
+        let places = [&reason, &slot(bt::ITEM_DESCRIPTION, &allowance[..1])]
+            .map(|place| named(&held, place));
+        assert_eq!(record(&mut held, Input::Add(places.to_vec())), Ok(()));
+        let ids = order(&held);
+        assert_eq!(super::dependents(&held, &[ids[0]]), [ids[1]]);
+        super::delete(&mut held, &[ids[0]]);
+        assert!(held.history.has_failed(ids[1]));
+    }
+
+    /// The table of `dependents`: a line stands by its name alone once its
+    /// quantity is removed. What is typed in it then goes with the name, though
+    /// that did not make the line and touches another field.
+    #[test]
+    fn a_step_in_a_line_kept_by_a_value_alone_goes_with_that_value() {
+        let mut held = lines_read();
+        let line = [at(bg::LINE, 3)];
+        let quantity = slot(bt::INVOICED_QUANTITY, &line);
+        assert_eq!(change(&mut held, &quantity, set("5")), Ok(()));
+        let name = slot(bt::ITEM_NAME, &line);
+        assert_eq!(change(&mut held, &name, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &quantity, Change::Remove), Ok(()));
+        let description = slot(bt::ITEM_DESCRIPTION, &line);
+        assert_eq!(change(&mut held, &description, set("D")), Ok(()));
+        let ids = order(&held);
+        assert_eq!(super::dependents(&held, &[ids[1]]), [ids[3]]);
+    }
+
+    /// The second table of `Step::rests_with`, row by row: a quantity revised
+    /// while its line was not made stands in for the step that made it. What
+    /// else stands in the line rests on the quantity only while that step does
+    /// not make it, whether the quantity itself is made or not.
+    #[test]
+    fn a_line_made_in_the_stead_of_a_step_counts_only_while_that_does_not_make_it() {
+        type Then = fn(&mut Held, StepId);
+        let made: Then = |held, id| super::suppress(held, &[id], false);
+        let suppressed: Then = |_, _| {};
+        let deleted: Then = |held, id| super::delete(held, &[id]);
+        let behind: Then = |held, id| {
+            super::suppress(held, &[id], false);
+            super::reorder(held, id, 3, false);
+            super::seek(held, 2, false);
+        };
+        let rows: [(&str, Then, bool); 4] = [
+            ("made", made, false),
+            ("suppressed", suppressed, true),
+            ("deleted", deleted, true),
+            ("behind the marker", behind, true),
+        ];
+        let line = [at(bg::LINE, 3)];
+        let quantity = slot(bt::INVOICED_QUANTITY, &line);
+        for (row, then, rests) in rows {
+            for quantity_made in [true, false] {
+                let mut held = lines_read();
+                let name = slot(bt::ITEM_NAME, &line);
+                let description = slot(bt::ITEM_DESCRIPTION, &line);
+                for (place, text) in [(&name, "A"), (&quantity, "5"), (&description, "D")] {
+                    assert_eq!(change(&mut held, place, set(text)), Ok(()));
+                }
+                let ids = order(&held);
+                assert!(super::dependents(&held, &[ids[1]]).is_empty());
+                super::suppress(&mut held, &[ids[0]], true);
+                super::revise(&mut held, ids[1]);
+                let input = Input::Change {
+                    place: field_of(&held, ids[1]),
+                    change: set("6"),
+                };
+                assert_eq!(record(&mut held, input), Ok(()));
+                super::revised(&mut held);
+                then(&mut held, ids[0]);
+                super::suppress(&mut held, &[ids[1]], !quantity_made);
+                let along = super::dependents(&held, &[ids[1]]);
+                assert_eq!(
+                    along.contains(&ids[2]),
+                    rests,
+                    "{row}, made: {quantity_made}"
+                );
+            }
+        }
+    }
+
+    /// The table of `apply`, row by row, and that each is one action.
+    #[test]
+    fn a_step_is_applied_by_one_action_wherever_it_stands() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let reference = slot(bt::BUYER_REFERENCE, &[]);
+        let mut held = held();
+        for (place, text) in [
+            (&number, "A"),
+            (&reference, "X"),
+            (&number, "B"),
+            (&number, "C"),
+        ] {
+            assert_eq!(change(&mut held, place, set(text)), Ok(()));
+        }
+        let ids = order(&held);
+        super::suppress(&mut held, &[ids[0], ids[2]], true);
+        super::seek(&mut held, 1, false);
+        let (before, actions) = (by_identifiers(&held), held.history.back.len());
+        // Suppressed and behind the marker, as is the one it rests on.
+        super::apply(&mut held, ids[2]);
+        assert_eq!(held.history.marker(), 3);
+        assert!(held.history.steps().iter().all(|step| !step.suppressed));
+        assert_eq!(texts(&held, number.term, &[]), ["B"]);
+        assert_eq!(held.history.back.len(), actions + 1);
+        assert!(undo(&mut held));
+        assert_eq!(by_identifiers(&held), before);
+        assert_eq!(held.history.marker(), 1);
+        assert!(redo(&mut held));
+        // Made already, before the marker or not in the history: nothing.
+        for id in [ids[0], ids[2], 99] {
+            super::apply(&mut held, id);
+            assert_eq!(held.history.marker(), 3);
+            assert_eq!(held.history.back.len(), actions + 1);
+        }
+        // Behind the marker alone.
+        super::apply(&mut held, ids[3]);
+        assert_eq!(held.history.marker(), 4);
+        assert_eq!(texts(&held, number.term, &[]), ["C"]);
+    }
+
+    /// The line made in the stead of its step goes with the value: what stood in
+    /// it is still named as resting on the step.
+    #[test]
+    fn a_step_standing_in_keeps_what_rests_on_it_when_its_value_goes() {
+        let mut held = lines_read();
+        let line = [at(bg::LINE, 3)];
+        let quantity = slot(bt::INVOICED_QUANTITY, &line);
+        assert_eq!(
+            change(&mut held, &slot(bt::ITEM_NAME, &line), set("A")),
+            Ok(())
+        );
+        assert_eq!(change(&mut held, &quantity, set("5")), Ok(()));
+        assert_eq!(
+            change(&mut held, &slot(bt::ITEM_DESCRIPTION, &line), set("D")),
+            Ok(())
+        );
+        let ids = order(&held);
+        super::suppress(&mut held, &[ids[0]], true);
+        for asked in [set("6"), Change::Remove] {
+            super::revise(&mut held, ids[1]);
+            let place = named(&held, &quantity);
+            assert_eq!(
+                record(
+                    &mut held,
+                    Input::Change {
+                        place,
+                        change: asked
+                    }
+                ),
+                Ok(())
+            );
+            super::revised(&mut held);
+            assert_eq!(
+                super::dependents(&held, &[ids[1]]),
+                [ids[2]],
+                "failed: {}",
+                held.history.has_failed(ids[2])
+            );
+        }
+    }
+
+    /// The table of `History::stands_as`: a step deleted, the draft saved, the
+    /// step brought back and then folded into the base: the steps are those
+    /// saved, the draft before them is not.
+    #[test]
+    fn a_value_gone_into_the_base_since_saving_is_unsaved_while_revising() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let reference = slot(bt::BUYER_REFERENCE, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &reference, set("X")), Ok(()));
+        for count in 1..super::STEPS_LIMIT {
+            assert_eq!(
+                change(&mut held, &number, set(&format!("N{count}"))),
+                Ok(())
+            );
+        }
+        let ids = order(&held);
+        super::delete(&mut held, &[ids[0]]);
+        let mut held = held.with_nothing_unsaved();
+        assert!(!held.unsaved());
+        assert!(super::back(&mut held).is_some());
+        assert_eq!(change(&mut held, &number, set("Z")), Ok(()));
+        assert!(super::back(&mut held).is_some());
+        assert_eq!(texts(&held, reference.term, &[]), ["X"]);
+        assert!(held.unsaved(), "before editing");
+        let last = order(&held)[5];
+        super::revise(&mut held, last);
+        assert!(held.unsaved(), "while editing");
+    }
+
+    /// The table of `record`: a value set again in another field changes
+    /// nothing, and leaves the step being revised.
+    #[test]
+    fn the_value_there_set_again_elsewhere_leaves_the_revising() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let reference = slot(bt::BUYER_REFERENCE, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &reference, set("Y")), Ok(()));
+        assert_eq!(change(&mut held, &reference, set("Z")), Ok(()));
+        let id = order(&held)[1];
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(order(&held).len(), 3);
+        assert_eq!(
+            (held.history.step_revised(), held.history.marker()),
+            (Some(id), 2)
         );
     }
 }

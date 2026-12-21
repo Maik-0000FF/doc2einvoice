@@ -944,6 +944,23 @@ pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: boo
     .await
 }
 
+/// Sees to it that a step of the history of the draft named is made: no
+/// longer suppressed, with those it rests on, and before the marker.
+#[tauri::command]
+pub async fn history_apply(app: AppHandle, draft: u64, step: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::apply_in_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Deletes the steps named of the history of the draft named.
 #[tauri::command]
 pub async fn history_delete(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {

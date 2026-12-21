@@ -218,6 +218,10 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     movedSteps.push(`${back ? 'take back' : 'make again'} ${String(step)}`);
     return Promise.resolve(changed);
   },
+  historyApply: (_draft: number, step: number): Promise<EditOutcome> => {
+    movedSteps.push(`apply ${String(step)}`);
+    return Promise.resolve(changed);
+  },
   historyDelete: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
     movedSteps.push(`delete ${steps.join(',')}`);
     return Promise.resolve(changed);
@@ -3583,6 +3587,9 @@ describe('InvoiceDraft and undoing', () => {
     flushSync();
     expect(movedSteps).toEqual(['revise 1', 'revise null']);
     expect(toast.shown?.action.label).toBe(i18n.t('draft.history.markerPast'));
+    toast.shown?.action.run();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'apply 1']);
   });
 
   it('edits a suppressed step, then says it is not applied, with a way to unsuppress it', async () => {
@@ -3599,7 +3606,7 @@ describe('InvoiceDraft and undoing', () => {
     );
     toast.shown?.action.run();
     await vi.advanceTimersByTimeAsync(0);
-    expect(movedSteps).toEqual(['revise 1', 'revise null', 'make again 1']);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'apply 1']);
   });
 
   it('edits a suppressed step behind the marker, then offers to apply it by one button', async () => {
@@ -3618,7 +3625,7 @@ describe('InvoiceDraft and undoing', () => {
     );
     toast.shown?.action.run();
     await vi.advanceTimersByTimeAsync(0);
-    expect(movedSteps).toEqual(['revise 1', 'revise null', 'make again 1', 'seek 1']);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'apply 1']);
   });
 
   it('says aloud alone that an edited step is not applied while the draft is covered', async () => {
@@ -3666,6 +3673,17 @@ describe('InvoiceDraft and undoing', () => {
     flushSync();
     await readNext();
     expect(target.querySelector('.history-bar')).toBeNull();
+  });
+
+  it('leads to the field demanded in the stead of a step undone', async () => {
+    const undone = step({
+      place: { number: 1, within: [{ group: 17, index: 0, id: 0 }] },
+      inStead: { number: 1, within: [] },
+    });
+    await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0)], undone);
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(marked()).toBe('1');
   });
 
   it('does again what the notification names by its button', async () => {

@@ -220,6 +220,17 @@ pub fn take_alone_in_history(
     edited_history(session, id, |held| history::take_alone(held, step, back))
 }
 
+/// Sees to it that a step of the history of a draft is made, unsuppressed and
+/// before the marker, with those it rests on: one action.
+#[must_use]
+pub fn apply_in_history(
+    session: &DraftSession,
+    id: DocumentId,
+    step: history::StepId,
+) -> EditOutcome {
+    edited_history(session, id, |held| history::apply(held, step))
+}
+
 /// Deletes the steps named of the history of a draft: one action.
 #[must_use]
 pub fn delete_history(

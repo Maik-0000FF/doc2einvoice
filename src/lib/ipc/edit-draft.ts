@@ -24,6 +24,7 @@ export const HISTORY_ON_COMMAND = 'history_on';
 export const HISTORY_SEEK_COMMAND = 'history_seek';
 export const HISTORY_SUPPRESS_COMMAND = 'history_suppress';
 export const HISTORY_TAKE_ALONE_COMMAND = 'history_take_alone';
+export const HISTORY_APPLY_COMMAND = 'history_apply';
 export const HISTORY_DELETE_COMMAND = 'history_delete';
 export const HISTORY_CLEAR_COMMAND = 'history_clear';
 export const HISTORY_REORDER_COMMAND = 'history_reorder';
@@ -102,6 +103,14 @@ export function historySuppress(
  */
 export function historyTakeAlone(draft: number, step: number, back: boolean): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_TAKE_ALONE_COMMAND, { draft, step, back });
+}
+
+/**
+ * Sees to it that a step of the history of a draft is made: no longer
+ * suppressed, with those it rests on, and before the marker. One action.
+ */
+export function historyApply(draft: number, step: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_APPLY_COMMAND, { draft, step });
 }
 
 /** Deletes steps of the history of a draft: one action. */

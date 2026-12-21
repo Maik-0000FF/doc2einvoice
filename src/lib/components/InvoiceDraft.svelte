@@ -227,6 +227,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     historyRevise,
     historySeek,
     historySuppress,
+    historyApply,
     historyTakeAlone,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
@@ -1697,11 +1698,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const { step, places } = moved;
     showForm();
-    forgetTyping(places.map((place) => placeKey(place.number, place.within)));
-    const position =
-      step.place === null
-        ? -1
-        : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
+    forgetTyping([
+      ...places.map((place) => placeKey(place.number, place.within)),
+      ...stepKeys(step),
+    ]);
+    const position = fieldsBefore.findIndex((key) => stepKeys(step).includes(key));
+    const field = stepFieldKey(step);
     const text = i18n.t(said, { step: stepName(step) });
     if (covered) {
       announce(text);
@@ -1725,8 +1727,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     } else {
       announce(text);
     }
-    if (step.place !== null) {
-      const there = await showField(placeKey(step.place.number, step.place.within));
+    if (field !== undefined) {
+      const there = await showField(field);
       if (!there && !focusFieldAt(formPane, position)) {
         focusWindowPart(formPane);
       }
@@ -1782,6 +1784,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function stepFieldKey(step: StepView): string | undefined {
     const place = step.inStead ?? step.place;
     return place === null ? undefined : placeKey(place.number, place.within);
+  }
+
+  // Both keys a step may be known by: that of its place, and of the field in
+  // its stead. What is typed at either stands for a value that is another one
+  // once the step is made, or not made any more.
+  function stepKeys(step: StepView): string[] {
+    return [stepKey(step), stepFieldKey(step)].filter((key) => key !== undefined);
   }
 
   // The step under the pointer or the focus in the bar of the history: its
@@ -2109,23 +2118,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
       announce(message);
       return;
     }
-    const apply = async (): Promise<void> => {
-      if (step.suppressed) {
-        await change(WHOLE_DRAFT, (draftId) => historyTakeAlone(draftId, step.id, false));
-      }
-      if (behind) {
-        await seekHistory(at + 1, false);
-      }
-    };
     toast.tell({
       text: message,
       action: {
         label: i18n.t(label),
         run: () => {
-          void apply();
+          void applyStep(ended.id);
         },
       },
     });
+  }
+
+  // Applies a step as it stands when that is asked for: the marker may have
+  // moved since, and steps before it may have come or gone.
+  async function applyStep(id: number): Promise<void> {
+    const made = (history: InvoiceDraftData['history'] | undefined): StepView[] =>
+      (history?.steps ?? []).filter((step, at) => at < (history?.marker ?? 0) && !step.suppressed);
+    const before = made(draft?.history);
+    await change(WHOLE_DRAFT, (draftId) => historyApply(draftId, id), { fromHistory: true });
+    const known = new Set(before.map((step) => step.id));
+    forgetTyping(
+      made(draft?.history)
+        .filter((step) => !known.has(step.id))
+        .flatMap(stepKeys),
+    );
   }
 
   // The field of the step being edited lost the focus, once it had it: the
@@ -2196,7 +2212,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await change(WHOLE_DRAFT, (draftId) => historySeek(draftId, slot, moving), {
       fromHistory: true,
     });
-    forgetTyping(passed.map(stepKey).filter((key) => key !== undefined));
+    forgetTyping(passed.flatMap(stepKeys));
   }
 
   // Shows the field a step changed, opened and in view, and leaves the focus
