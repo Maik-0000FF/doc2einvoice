@@ -223,6 +223,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     historyClear,
     historyDelete,
     historyDependents,
+    historyFoundedOn,
     historyReorder,
     historyRevise,
     historySeek,
@@ -2078,13 +2079,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the draft covered                    | stand over what it is not about   |
   // | of no field                          | nothing                           |
   async function editStep(id: number): Promise<void> {
-    const step = draft?.history.steps.find((each) => each.id === id);
-    const key = step === undefined ? undefined : stepKey(step);
-    if (key === undefined) {
+    const keyNow = (): string | undefined => {
+      const step = draft?.history.steps.find((each) => each.id === id);
+      return step === undefined ? undefined : stepKey(step);
+    };
+    if (keyNow() === undefined) {
       return;
     }
     await endRevising();
     await change(WHOLE_DRAFT, (draftId) => historyRevise(draftId, id));
+    // Its field as the draft shows it now: a step before it that was made
+    // again may have led it to another line.
+    const key = keyNow();
+    if (key === undefined) {
+      return;
+    }
     revising = { id, key, reached: false };
     if (!(await showField(key))) {
       await endRevising();
@@ -2108,8 +2117,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!behind && !step.suppressed) {
       return;
     }
+    // Suppressed ones it cannot be made without are made again with it: the
+    // button then says more than that the marker moves.
+    const sentFor = draft?.id;
+    const alone =
+      sentFor === undefined ||
+      (await sendInTurn(() => historyFoundedOn(sentFor, step.id))).length === 0;
     const [text, label] = !step.suppressed
-      ? (['draft.history.editedRolledBack', 'draft.history.markerPast'] as const)
+      ? ([
+          'draft.history.editedRolledBack',
+          alone ? 'draft.history.markerPast' : 'draft.history.apply',
+        ] as const)
       : behind
         ? (['draft.history.editedSuppressedRolledBack', 'draft.history.apply'] as const)
         : (['draft.history.editedSuppressed', 'draft.history.unsuppress'] as const);

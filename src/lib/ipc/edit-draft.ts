@@ -30,6 +30,7 @@ export const HISTORY_CLEAR_COMMAND = 'history_clear';
 export const HISTORY_REORDER_COMMAND = 'history_reorder';
 export const HISTORY_REVISE_COMMAND = 'history_revise';
 export const HISTORY_DEPENDENTS_COMMAND = 'history_dependents';
+export const HISTORY_FOUNDED_ON_COMMAND = 'history_founded_on';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -144,6 +145,11 @@ export function historyRevise(draft: number, step: number | null): Promise<EditO
 /** The steps that rest on those named and would be deleted with them. */
 export function historyDependents(draft: number, steps: readonly number[]): Promise<number[]> {
   return invoke<number[]>(HISTORY_DEPENDENTS_COMMAND, { draft, steps });
+}
+
+/** The suppressed steps a step cannot be made without: applied with it. */
+export function historyFoundedOn(draft: number, step: number): Promise<number[]> {
+  return invoke<number[]>(HISTORY_FOUNDED_ON_COMMAND, { draft, step });
 }
 
 /** Discards a group of the draft whole, with everything in it. */

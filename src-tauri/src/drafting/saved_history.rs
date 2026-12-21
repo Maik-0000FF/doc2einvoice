@@ -751,8 +751,7 @@ impl SavedStep {
             profile: self.profile,
             law: self.law,
             occurrences,
-            // Until it is made again: as if it had just made all of them.
-            gives: made.clone(),
+            gives: BTreeSet::new(),
             made,
             stands_in,
         })

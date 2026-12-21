@@ -1047,6 +1047,23 @@ pub async fn history_dependents(app: AppHandle, draft: u64, steps: Vec<u64>) -> 
     .await
 }
 
+/// The suppressed steps of the history of the draft named that a step cannot
+/// be made without: applying it makes them again as well.
+#[tauri::command]
+pub async fn history_founded_on(app: AppHandle, draft: u64, step: u64) -> Vec<u64> {
+    off_the_event_loop(
+        move || {
+            drafting::history_founded_on(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+            )
+        },
+        Vec::new(),
+    )
+    .await
+}
+
 /// Moves the marker of the history of the draft named to the place given,
 /// counted among its steps; `moving` while it is dragged or played.
 #[tauri::command]

@@ -263,6 +263,19 @@ pub fn history_dependents(
         .unwrap_or_default()
 }
 
+/// The suppressed steps of the history of a draft a step cannot be made
+/// without: applied, they are made again with it.
+#[must_use]
+pub fn history_founded_on(
+    session: &DraftSession,
+    id: DocumentId,
+    step: history::StepId,
+) -> Vec<history::StepId> {
+    session
+        .change(id, |held| history::founded_on(held, step))
+        .unwrap_or_default()
+}
+
 /// Puts a step of the history of a draft at another place: one action.
 #[must_use]
 pub fn reorder_history(

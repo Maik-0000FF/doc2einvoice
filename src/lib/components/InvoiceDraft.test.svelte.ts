@@ -163,6 +163,8 @@ const discarded: string[] = [];
 const addedTerms: number[] = [];
 // How often the core was asked to take an action back, or to do one again.
 const movedSteps: string[] = [];
+// The suppressed steps a step cannot be made without.
+let foundedOn: number[] = [];
 
 // What the core answers to a place added; at once with `changed` unless a
 // test holds the answer back.
@@ -228,6 +230,7 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
   },
   historyDependents: (_draft: number, steps: readonly number[]): Promise<number[]> =>
     Promise.resolve(steps.includes(1) ? [2] : []),
+  historyFoundedOn: (): Promise<number[]> => Promise.resolve(foundedOn),
   historyRevise: (_draft: number, step: number | null): Promise<EditOutcome> => {
     movedSteps.push(`revise ${String(step)}`);
     return Promise.resolve(changed);
@@ -416,6 +419,7 @@ afterEach(() => {
   closedDrafts.length = 0;
   addedTerms.length = 0;
   movedSteps.length = 0;
+  foundedOn = [];
   discarded.length = 0;
   removedTerms.length = 0;
   sentValues.length = 0;
@@ -3590,6 +3594,41 @@ describe('InvoiceDraft and undoing', () => {
     toast.shown?.action.run();
     await vi.advanceTimersByTimeAsync(0);
     expect(movedSteps).toEqual(['revise 1', 'revise null', 'apply 1']);
+  });
+
+  it('offers to apply an edited step where suppressed ones have to come along', async () => {
+    await twoSteps(0);
+    foundedOn = [2];
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]')?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(toast.shown?.action.label).toBe(i18n.t('draft.history.apply'));
+  });
+
+  it('edits a step at the field it has once the marker stands behind it', async () => {
+    await twoSteps(0, { place: { number: 2, within: [{ group: 25, index: 0, id: 7 }] } });
+    if (changed.kind === 'changed') {
+      const { history } = changed.draft;
+      const [first, ...others] = history.steps;
+      if (first !== undefined) {
+        const moved = { ...first, place: { number: 2, within: [] } };
+        changed = {
+          ...changed,
+          draft: { ...changed.draft, history: { ...history, steps: [moved, ...others] } },
+        };
+      }
+    }
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual(['revise 1']);
+    expect(document.activeElement).toBe(
+      target.querySelector('[data-field="2"] input[data-field-value]'),
+    );
   });
 
   it('edits a suppressed step, then says it is not applied, with a way to unsuppress it', async () => {
