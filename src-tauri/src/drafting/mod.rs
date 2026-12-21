@@ -45,7 +45,7 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, EditError, NamedGroup, NamedPlace};
-use self::history::{Action, Content, History, Input};
+use self::history::{Action, Content, History, Input, StepId};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
@@ -560,9 +560,11 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// |                                        | file noted as where it is     |
 /// |                                        | saved                         |
 /// | a step of it being revised             | saved as it stands once the   |
-/// |                                        | revising is left, which it is |
-/// |                                        | in the draft held as well     |
-/// |                                        | once the file is written      |
+/// |                                        | revising is left; the draft   |
+/// |                                        | held leaves it once the file  |
+/// |                                        | is written                    |
+/// | its history too large for the file     | saved without it, which is    |
+/// |                                        | noted; nothing unsaved        |
 /// | changed while it was written           | saved as it was when asked;   |
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | closed; nothing written       |
@@ -591,20 +593,12 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         }
         Reserved::Closed => return SaveOutcome::Closed,
     }
-    let Some(mut held) = session.held(id) else {
+    let Some(asked) = session.held(id) else {
         session.release(id);
         return SaveOutcome::Closed;
     };
-    // Saving leaves a step being revised, here in the copy written alone: the
-    // draft held leaves it once the file is written, and keeps it where that
-    // fails. The copy keeps the revision it was taken at, so that a change
-    // made meanwhile never has the revision noted as saved.
-    let was_revising = held.history.is_revising();
-    let taken_at = held.revision;
-    history::revised(&mut held);
-    held.revision = taken_at;
-    let saved = saved_of(&held);
-    let written = saved::write_told(&saved)
+    let copy = as_left(&asked);
+    let written = saved::write_told(&saved_of(&copy))
         .and_then(|written| file::write_whole(path, &written.bytes).map(|()| written));
     let Ok(written) = written else {
         session.release(id);
@@ -613,43 +607,66 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         };
     };
     let stamp = file::stamp_holding(path, &written.bytes);
-    let Some(mut now) = session.saved_to(id, path, &held, stamp) else {
+    if session.saved_to(id, path, &copy, stamp).is_none() {
+        return SaveOutcome::Closed;
+    }
+    let step = asked.history.step_revised();
+    let Some(now) = after_writing(session, id, step, written.history_left_out) else {
         return SaveOutcome::Closed;
     };
-    // What is saved and what is shown are the same draft again, the marker
-    // back where it stood. A history left out is told, and its steps are not
-    // taken as saved: the file holds none of them. One written whole ends
-    // what was told before, when it was left out or the file was opened
-    // without it.
-    now = session
-        .change(id, |held| {
-            if was_revising {
-                history::revised(held);
-            }
-            if written.history_left_out {
-                held.history_dropped = Some(HistoryDropped::TooLarge);
-                held.saved_steps = None;
-            } else {
-                held.history_dropped = None;
-            }
-            held.clone()
-        })
-        .unwrap_or(now);
     SaveOutcome::Saved {
         draft: Box::new(described(id, &now)),
     }
 }
 
+/// The draft as it stands once the revising of a step is left: what is saved
+/// of it, as a step being revised moves the marker for the view alone. It
+/// keeps the revision of the draft held, so that saving never notes the
+/// revision of a change made meanwhile as the one saved.
+fn as_left(held: &Held) -> Held {
+    let mut left = held.clone();
+    history::revised(&mut left);
+    left.revision = held.revision;
+    left
+}
+
+/// Brings the draft held in line with the file just written of it: leaves the
+/// revising of `step`, the one revised when saving was asked for, and notes
+/// whether the history was left out of the file. Answers the draft as it is
+/// then; nothing if it is not held any more.
+///
+/// | Revised when asked | Meanwhile             | Revised after | Unsaved      |
+/// |--------------------|-----------------------|---------------|--------------|
+/// | nothing            | nothing               | nothing       | no           |
+/// | nothing            | a value changed       | nothing       | yes          |
+/// | nothing            | a step taken up       | that step     | no           |
+/// | a step             | nothing               | nothing       | no           |
+/// | a step             | its field changed     | nothing       | yes          |
+/// | a step             | the revising left     | nothing       | no           |
+/// | a step             | another step taken up | the other     | no           |
+///
+/// Each of them stands the same whether the history was left out or not.
+fn after_writing(
+    session: &DraftSession,
+    id: DocumentId,
+    step: Option<StepId>,
+    history_left_out: bool,
+) -> Option<Held> {
+    session.change(id, |held| {
+        if step.is_some() && held.history.step_revised() == step {
+            history::revised(held);
+        }
+        held.history_dropped = history_left_out.then_some(HistoryDropped::TooLarge);
+        held.clone()
+    })
+}
+
 /// What a draft file of a draft held holds.
 #[must_use]
 pub fn saved_of(held: &Held) -> Saved {
-    // A step being revised moves the marker for the view alone: what is
-    // saved is the draft as it stands once the revising is left.
     let left;
     let held = if held.history.is_revising() {
-        let mut copy = held.clone();
-        history::revised(&mut copy);
-        left = copy;
+        left = as_left(held);
         &left
     } else {
         held
@@ -761,6 +778,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::edit::{Change, NamedPlace};
+    use super::history::StepId;
     use super::legal::TaxLawChoice;
     use super::numbering::Named;
     use super::session::{DraftSession, Reserved};
@@ -1236,8 +1254,8 @@ mod tests {
             .held(id)
             .and_then(|held| held.history.steps().first().map(|step| step.id));
         let _revising = super::revise_history(&session, id, first);
-        // What was told of the history before ends once it is saved whole.
-        let _told = session.change(id, |held| {
+        // What was noted of the history before ends once it is saved whole.
+        let _noted = session.change(id, |held| {
             held.history_dropped = Some(super::HistoryDropped::Differs);
         });
         let _saved = save_draft(&session, id, &saved);
@@ -1413,6 +1431,79 @@ mod tests {
         let id = DocumentId::from_number(1);
         assert!(matches!(back_change(&session, id), EditOutcome::Closed));
         assert!(matches!(on_change(&session, id), EditOutcome::Closed));
+    }
+
+    // The table of after_writing, each row with the history written and left
+    // out, the step revised just before the marker and further before it.
+    #[test]
+    fn a_draft_written_stands_as_its_file_whatever_happened_meanwhile() -> io::Result<()> {
+        type Meanwhile = fn(&DraftSession, DocumentId, &[StepId]);
+        let nothing: Meanwhile = |_, _, _| {};
+        let value: Meanwhile = |session, id, _| {
+            let _changed = change_value(session, id, &number(), set("RE-9"));
+        };
+        let take_up: Meanwhile = |session, id, steps| {
+            let _other = super::revise_history(session, id, Some(steps[1]));
+        };
+        let leave: Meanwhile = |session, id, _| {
+            let _left = super::revise_history(session, id, None);
+        };
+        // The step revised when asked, what happens meanwhile, the step
+        // revised after it, and whether the draft is unsaved then.
+        let rows: [(Option<usize>, Meanwhile, Option<usize>, bool); 10] = [
+            (None, nothing, None, false),
+            (None, value, None, true),
+            (None, take_up, Some(1), false),
+            (Some(0), nothing, None, false),
+            (Some(2), nothing, None, false),
+            (Some(0), value, None, true),
+            (Some(2), value, None, true),
+            (Some(0), leave, None, false),
+            (Some(0), take_up, Some(1), false),
+            (Some(2), take_up, Some(1), false),
+        ];
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let path = directory.path().join("invoice.d2e");
+        for (row, (revised, meanwhile, after, is_unsaved)) in rows.into_iter().enumerate() {
+            for left_out in [false, true] {
+                let session = DraftSession::default();
+                let id = drafted_id(&session, &pdf);
+                for text in ["RE-2", "RE-3", "RE-4"] {
+                    let _changed = change_value(&session, id, &number(), set(text));
+                }
+                let Some(held) = session.held(id) else {
+                    unreachable!("the draft is held");
+                };
+                let steps: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
+                let step = revised.map(|at| steps[at]);
+                if step.is_some() {
+                    let _revising = super::revise_history(&session, id, step);
+                }
+                let Some(asked) = session.held(id) else {
+                    unreachable!("the draft is held");
+                };
+                meanwhile(&session, id, &steps);
+                let _saved = session.saved_to(id, &path, &super::as_left(&asked), None);
+                let now = super::after_writing(&session, id, step, left_out);
+                assert_eq!(
+                    now.map(|held| {
+                        (
+                            held.history.step_revised(),
+                            held.unsaved(),
+                            held.history_dropped,
+                        )
+                    }),
+                    Some((
+                        after.map(|at| steps[at]),
+                        is_unsaved,
+                        left_out.then_some(super::HistoryDropped::TooLarge),
+                    )),
+                    "row {row}, history left out: {left_out}"
+                );
+            }
+        }
+        Ok(())
     }
 
     // The table of save_draft: the file not written, a step still revised.

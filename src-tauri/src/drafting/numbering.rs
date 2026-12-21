@@ -496,6 +496,8 @@ impl Numbering {
     /// | a group counted that holds nothing of the      | yes            |
     /// | draft, its members standing empty or gone      |                |
     /// | a group counted where it cannot stand          | no             |
+    /// | a group counted within an occurrence that is   | no             |
+    /// | not counted itself                             |                |
     #[must_use]
     pub fn fits<'a>(
         &self,
@@ -518,6 +520,9 @@ impl Numbering {
         let placed = self.members.keys().all(|counted| {
             let groups = counted.around.iter().map(|at| at.group);
             group_stands(counted.group, groups.chain([counted.group]))
+                && counted.around.iter().enumerate().all(|(depth, at)| {
+                    at.index < self.beside(&counted.around[..depth], at.group).len()
+                })
         });
         named && placed
     }
@@ -555,22 +560,6 @@ pub fn paths(numbering: &Numbering) -> BTreeSet<Vec<(u16, OccurrenceId)>> {
 pub fn begin(held: &mut Held) {
     cover(held);
     held.numbering.renumbered.clear();
-}
-
-/// The occurrences that hold nothing though none of them went: an index
-/// without anything in the draft as it was read.
-#[must_use]
-pub fn empty_ones(held: &Held, standing: &BTreeSet<Vec<Occurrence>>) -> BTreeSet<Vec<Occurrence>> {
-    let mut empty = BTreeSet::new();
-    for (counted, members) in &held.numbering.members {
-        for (index, _) in members.iter().enumerate().filter(|(_, each)| !each.gone) {
-            let named = counted.at(index);
-            if !standing.contains(&named) {
-                empty.insert(named);
-            }
-        }
-    }
-    empty
 }
 
 /// The most occurrences a draft file may count, all groups together. An
@@ -868,19 +857,15 @@ fn hand_over(held: &mut Held, from: &[Occurrence], to: &[Occurrence]) {
 
 /// Puts the count in order after a change: an occurrence that held something
 /// in `stood` and holds nothing now goes behind the last, one that holds
-/// something stands where its identifier says. Those in `empty` hold nothing
-/// and stay all the same, as before they were filled.
-pub fn settle(
-    held: &mut Held,
-    stood: &BTreeSet<Vec<Occurrence>>,
-    empty: &BTreeSet<Vec<Occurrence>>,
-) {
+/// something stands where its identifier says. One that held nothing before
+/// either, as an index without anything in the draft as it was read, stays.
+pub fn settle(held: &mut Held, stood: &BTreeSet<Vec<Occurrence>>) {
     cover(held);
     let stands = Content::of(held).occurrences();
     for (counted, members) in &mut held.numbering.members {
         for (index, member) in members.iter_mut().enumerate() {
             let named = counted.at(index);
-            if stands.contains(&named) || empty.contains(&named) {
+            if stands.contains(&named) {
                 member.gone = false;
             } else if stood.contains(&named) {
                 member.gone = true;

@@ -954,22 +954,36 @@ mod tests {
     #[test]
     fn a_history_whose_order_or_base_cannot_be_is_left_out_as_damaged() {
         let damaged = Some(HistoryDropped::Damaged);
-        // A count that does not fit the base: an occurrence it names counted
-        // as gone, or not counted at all.
-        assert_eq!(
-            read_changed(|value| {
-                for counted in value["base"]["numbering"]
-                    .as_array_mut()
-                    .into_iter()
-                    .flatten()
-                {
-                    if counted["group"] == bg::LINE {
-                        counted["members"][0]["gone"] = true.into();
+        // A line the base names counted as gone: the first, before one that
+        // stands, and the last, which only the draft shows to stand.
+        for member in [0, 1] {
+            assert_eq!(
+                read_changed(|value| {
+                    let lines = &mut value["base"]["numbering"][0];
+                    assert_eq!(lines["group"], bg::LINE);
+                    assert_eq!(lines["members"].as_array().map(Vec::len), Some(2));
+                    lines["members"][member]["gone"] = true.into();
+                }),
+                damaged
+            );
+        }
+        // Allowances counted within a line that is counted, and within one
+        // that is not.
+        for (index, dropped) in [(1, None), (2, damaged)] {
+            assert_eq!(
+                read_changed(|value| {
+                    if let Some(groups) = value["base"]["numbering"].as_array_mut() {
+                        groups.push(serde_json::json!({
+                            "around": [{"group": bg::LINE, "index": index}],
+                            "group": bg::LINE_ALLOWANCE,
+                            "members": [{"id": 0, "gone": true}],
+                        }));
                     }
-                }
-            }),
-            damaged
-        );
+                }),
+                dropped
+            );
+        }
+        // No occurrence counted at all.
         assert_eq!(
             read_changed(|value| value["base"]["numbering"] = serde_json::json!([])),
             damaged
@@ -1112,23 +1126,37 @@ mod tests {
     }
 
     // The values of a history never reach the invoice. A draft that becomes
-    // one has its number set twice and the second set undone: the number
-    // read and the one undone stand only in the history and beside the
-    // draft, the invoice holds the one before the marker. What the
-    // conversion makes, from which every invoice is written, is the same with
-    // the history as without it.
+    // one has a line discarded, a step suppressed and one behind the marker:
+    // what was read, discarded, suppressed and undone stands only in the
+    // history and beside the draft, the invoice holds the number set before
+    // the marker. What the conversion makes, from which every invoice is
+    // written, is the same with the history as without it.
     #[test]
     fn what_a_history_holds_never_reaches_the_invoice() {
+        let mut entries = least();
+        entries.push(
+            Entry::new(bt::ITEM_NAME, "LINE-DISCARDED", Origin::Rule).in_occurrences(line(1)),
+        );
         let mut held = Held::read_from(
             "invoice.pdf".to_owned(),
             Arc::default(),
             Vec::new(),
-            Draft { entries: least() },
+            Draft { entries },
         );
         let number = slot(bt::INVOICE_NUMBER, Vec::new());
-        set(&mut held, &number, "RE-KEPT");
-        set(&mut held, &number, "RE-UNDONE");
-        history::seek(&mut held, 1, false);
+        recorded(
+            &mut held,
+            Input::Discard(NamedGroup::from(GroupAt {
+                group: bg::LINE,
+                within: line(1),
+            })),
+        );
+        for text in ["RE-KEPT", "RE-SUPPRESSED", "RE-UNDONE"] {
+            set(&mut held, &number, text);
+        }
+        let suppressed = held.history.steps()[2].id;
+        history::suppress(&mut held, &[suppressed], true);
+        history::seek(&mut held, 3, false);
         let mut taken = opened(&held);
         let Ok(history) = read(&written(&held)) else {
             unreachable!("the history is read");
@@ -1141,8 +1169,14 @@ mod tests {
         assert_eq!(judged.converted(), judge(&opened(&held)).converted());
         let made = format!("{:?}", judged.converted());
         assert!(made.contains("RE-KEPT"));
-        assert!(!made.contains("RE-2026-001"));
-        assert!(!made.contains("RE-UNDONE"));
+        for left_out in [
+            "RE-2026-001",
+            "LINE-DISCARDED",
+            "RE-SUPPRESSED",
+            "RE-UNDONE",
+        ] {
+            assert!(!made.contains(left_out), "{left_out}");
+        }
     }
 
     // The table of Numbering::fits: empty ones standing behind the last the
@@ -1276,18 +1310,15 @@ mod tests {
         assert!(!held.unsaved());
     }
 
-    // What History::rename leaves alone: the first line discarded after a
-    // name was set in the second, the step that set it is revised and its
-    // value removed. The lines behind move up in the view; what the draft
-    // holds once the revising is left keeps the indexes it had.
-    #[test]
-    fn what_a_draft_holds_once_a_revising_is_left_keeps_its_indexes() {
+    /// Three lines, the name of the second set and then the first discarded:
+    /// the lines are counted otherwise behind the first step than at the
+    /// marker.
+    fn renumbered() -> Held {
         let mut held = read_draft();
         held.draft
             .entries
             .push(Entry::new(bt::ITEM_NAME, "Third", Origin::Rule).in_occurrences(line(2)));
-        let second = slot(bt::ITEM_NAME, line(1));
-        set(&mut held, &second, "Changed");
+        set(&mut held, &slot(bt::ITEM_NAME, line(1)), "Changed");
         recorded(
             &mut held,
             Input::Discard(NamedGroup::from(GroupAt {
@@ -1295,13 +1326,51 @@ mod tests {
                 within: line(0),
             })),
         );
+        held
+    }
+
+    // The table of History::rename: the revising left with nothing changed,
+    // and with the field changed and back again, the marker moved for the
+    // view or just behind the step from the first.
+    #[test]
+    fn a_draft_comes_back_to_the_indexes_it_had_when_a_revising_is_left() {
+        for marker in [2, 1] {
+            for changed_and_back in [false, true] {
+                let mut held = renumbered();
+                history::seek(&mut held, marker, false);
+                let began = Content::of(&held);
+                let step = held.history.steps()[0].id;
+                history::revise(&mut held, step);
+                if changed_and_back {
+                    let second = slot(bt::ITEM_NAME, line(1));
+                    set(&mut held, &second, "Another");
+                    set(&mut held, &second, "Changed");
+                }
+                assert!(
+                    held.history
+                        .content_left()
+                        .is_some_and(|left| left.same_as(&began))
+                );
+                history::revised(&mut held);
+                assert!(!held.history.is_revising());
+                assert!(Content::of(&held).same_as(&began));
+            }
+        }
+    }
+
+    // What History::rename leaves alone: the value of the step revised
+    // removed, the line behind moves up in the view; what the draft held when
+    // the revising began keeps its indexes.
+    #[test]
+    fn what_a_draft_held_when_a_revising_began_is_not_renumbered() {
+        let mut held = renumbered();
         let began = Content::of(&held);
         let step = held.history.steps()[0].id;
         history::revise(&mut held, step);
         recorded(
             &mut held,
             Input::Change {
-                place: NamedPlace::from(second),
+                place: NamedPlace::from(slot(bt::ITEM_NAME, line(1))),
                 change: Change::Remove,
             },
         );
@@ -1311,8 +1380,5 @@ mod tests {
                 .content_left()
                 .is_some_and(|left| left.same_as(&began))
         );
-        // Taken back, the draft stands as when the revising began.
-        history::back(&mut held);
-        assert!(Content::of(&held).same_as(&began));
     }
 }

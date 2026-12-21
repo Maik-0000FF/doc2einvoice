@@ -603,6 +603,12 @@ impl History {
         self.revising.is_some()
     }
 
+    /// The step being revised, if one is.
+    #[must_use]
+    pub fn step_revised(&self) -> Option<StepId> {
+        self.revising.map(|revising| revising.id)
+    }
+
     /// While a step is revised, what the draft held when the revising
     /// began; none otherwise. Changing the step revised changes what it asks
     /// for, which [`History::stands_as`] tells, so this is what the draft
@@ -717,9 +723,18 @@ impl History {
     /// what the steps tell the interface is named by indexes.
     ///
     /// What the draft held when a revising began ([`History::content_left`])
-    /// keeps its indexes: leaving the revising makes the steps again from a
-    /// state kept, with the count of that state, and so counts as then. What
-    /// is renumbered meanwhile belongs to the view of the step revised.
+    /// keeps its indexes. It counts only as long as the steps stand as then,
+    /// and the draft comes back to those very indexes:
+    ///
+    /// | Leaving the revising, the steps as then       | The draft counts      |
+    /// |-----------------------------------------------|-----------------------|
+    /// | the marker moved for the view                 | as then: made again   |
+    /// |                                               | from a state kept,    |
+    /// |                                               | with its count        |
+    /// | the marker just behind the step from the      | as then: never        |
+    /// | first, nothing changed                        | counted anew          |
+    /// | the same, the field changed and back again    | as then: each change  |
+    /// |                                               | made the steps again  |
     pub fn rename(&mut self, renumbered: &Renumbered) {
         for step in &mut self.order.steps {
             Arc::make_mut(step).did.rename(renumbered);
@@ -839,7 +854,7 @@ fn made(
     for renumbered in &made_ready {
         before.rename(renumbered);
     }
-    numbering::settle(held, &before.occurrences(), &BTreeSet::new());
+    numbering::settle(held, &before.occurrences());
     for renumbered in &held.numbering.renumbered()[made_ready.len()..] {
         before.rename(renumbered);
         did.rename(renumbered);

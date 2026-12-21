@@ -80,13 +80,16 @@ pub struct Held {
     /// what its file holds is not known.
     pub saved_content: Option<Arc<Content>>,
     /// How the steps of the history stood then, beside the values: a step
-    /// moved, suppressed or deleted since is not saved either. None where
-    /// the content is none, and where the history was too large and left out
-    /// of the file: none of its steps is saved then.
+    /// moved, suppressed or deleted since is not saved either. Where the
+    /// history was too large for the file and left out, they are noted all
+    /// the same: saving again would keep no more of them, and
+    /// [`Held::history_dropped`] says that they are missing. None where the
+    /// content is none.
     pub saved_steps: Option<Arc<StepsNow>>,
-    /// Why its history was left out, to be told: that of its draft file when
-    /// it was opened, or its own when it was saved, being too large. None
-    /// where it was taken up or saved whole, or there was none.
+    /// Why its history was left out: that of its draft file when it was
+    /// opened, or its own when it was saved, being too large. None where it
+    /// was taken up or saved whole, or there was none. It is noted here
+    /// alone; the interface does not show it yet.
     pub history_dropped: Option<HistoryDropped>,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
@@ -180,8 +183,10 @@ impl Held {
     /// | a step taken up to be revised, nothing changed   | no      |
     /// | a step revised, its field changed                | yes     |
     /// | a step revised, its field changed and back again | no      |
-    /// | saved while a step is revised: saving leaves the | no      |
-    /// | revising first                                   |         |
+    /// | saved while a step is revised: the revising is   | no      |
+    /// | left once the file is written                    |         |
+    /// | saved, the history too large and left out, a     | no      |
+    /// | step revised or not                              |         |
     /// | saved so, then a change undone                   | yes     |
     #[must_use]
     pub fn unsaved(&self) -> bool {
