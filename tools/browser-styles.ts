@@ -6,33 +6,33 @@
 // one, the region of announce.ts stands in the flow and pushes what is
 // tested down each time a text is said there.
 //
-// The typefaces are loaded by name before the first test of each file:
-// text set in the font standing in for them would move once they arrive,
-// between a place a test measures and the drag it makes there. A typeface
-// that cannot be loaded stops the file with its name, as its tests would
-// lay out in another font.
+// Every typeface the style sheets ship is loaded before the first test of
+// each file: text set in the font standing in for one would move once it
+// arrives, between a place a test measures and the drag it makes there.
+// That they are those the window writes in, a test of the style sheets
+// sees to (tokens.test.ts).
+//
+// | The typefaces                | Before the tests                         |
+// | ---------------------------- | ---------------------------------------- |
+// | all load                     | waited for                               |
+// | one does not load            | the file stops, naming it                |
+// | none declared to the page    | the file stops: nothing could be waited  |
+// |                              | for                                      |
 
 import { beforeAll } from 'vitest';
 
 import '#lib/styles/window.ts';
 
-/** The values of the look that name the typefaces of the window (look.css). */
-const TYPEFACE_TOKENS = ['--look-font-family-base', '--look-font-family-mono'] as const;
-
 beforeAll(async () => {
-  const root = getComputedStyle(document.documentElement);
+  const faces = [...document.fonts];
+  if (faces.length === 0) {
+    throw new Error('no typeface of the window is declared to the page');
+  }
   await Promise.all(
-    TYPEFACE_TOKENS.map(async (token) => {
-      const family = root.getPropertyValue(token);
-      const failed = `the typeface of ${token} does not load: ${family}`;
-      // A file that cannot be fetched throws; a family no face is declared
-      // for loads nothing and throws not.
-      const loaded = await document.fonts.load(`1em ${family}`).catch((error: unknown) => {
-        throw new Error(failed, { cause: error });
-      });
-      if (loaded.length === 0) {
-        throw new Error(failed);
-      }
-    }),
+    faces.map((face) =>
+      face.load().catch((error: unknown) => {
+        throw new Error(`the typeface ${face.family} does not load`, { cause: error });
+      }),
+    ),
   );
 });

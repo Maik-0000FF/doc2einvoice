@@ -530,3 +530,32 @@ describe('the roles', () => {
     expect(unknown).toEqual([]);
   });
 });
+
+// The typefaces shipped (fonts.css) and the families of the look that name
+// them (look.css): each family of the look begins with a typeface shipped,
+// and each typeface shipped begins a family of the look. So the tests in a
+// real browser, which load every typeface shipped, wait for every one the
+// window writes in.
+describe('the typefaces', () => {
+  const firstOf = (families: string): string =>
+    (families.split(',')[0] ?? '').trim().replace(/^['"]|['"]$/gu, '');
+  const shipped = new Set<string>();
+  postcss
+    .parse(readFileSync(new URL('./fonts.css', import.meta.url), 'utf8'))
+    .walkAtRules('font-face', (rule) => {
+      rule.walkDecls('font-family', (declaration) => {
+        shipped.add(firstOf(declaration.value));
+      });
+    });
+  const named = new Set<string>();
+  postcss
+    .parse(readFileSync(new URL('./look.css', import.meta.url), 'utf8'))
+    .walkDecls(/^--look-font-family-/u, (declaration) => {
+      named.add(firstOf(declaration.value));
+    });
+
+  it('shipped are those the look names first', () => {
+    expect(shipped.size).toBeGreaterThan(0);
+    expect([...named].sort()).toEqual([...shipped].sort());
+  });
+});

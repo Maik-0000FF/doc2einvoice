@@ -36,8 +36,9 @@
 //! |                                          | stay behind it                    |
 //! | over the limit                           | the oldest goes into the base     |
 //!
-//! The history belongs to its draft while that is open: it is neither saved
-//! nor backed up yet.
+//! The draft file keeps the history with the draft (`saved_history`): its
+//! base, its steps and the marker. The actions that can be taken back, and
+//! what is worked out of the steps, belong to the open draft alone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -54,6 +55,11 @@ use super::session::Held;
 /// Far more than anyone goes back through, and no more than a draft edited
 /// all day needs.
 pub const STEPS_LIMIT: usize = 1_000;
+
+/// The largest identifier of the next step a draft file is read with: more
+/// steps than are ever made, and far from the end of the numbers, so that
+/// one more can always be counted.
+pub const LARGEST_STEP_ID: StepId = 1 << 48;
 
 /// The most actions on the history kept to be taken back.
 pub const ACTIONS_LIMIT: usize = 1_000;
@@ -330,24 +336,24 @@ pub struct Step {
     pub suppressed: bool,
     /// What it touched: each place by its path, with the values found there
     /// before and left there after it (the first of each, as text).
-    touched: Vec<Touched>,
+    pub(super) touched: Vec<Touched>,
     /// Whether it changed the profile, the tax law.
-    profile: bool,
-    law: bool,
+    pub(super) profile: bool,
+    pub(super) law: bool,
     /// The occurrences that came with it or went, by their paths.
-    occurrences: BTreeSet<Path>,
+    pub(super) occurrences: BTreeSet<Path>,
     /// The occurrences it made: given again when it is made again.
-    made: BTreeSet<Path>,
+    pub(super) made: BTreeSet<Path>,
 }
 
 /// A place a step touched.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Touched {
-    term: u16,
-    path: Path,
+pub(super) struct Touched {
+    pub(super) term: u16,
+    pub(super) path: Path,
     /// The first value there before the step, and after it.
-    before: Option<String>,
-    after: Option<String>,
+    pub(super) before: Option<String>,
+    pub(super) after: Option<String>,
 }
 
 impl Step {
@@ -426,15 +432,15 @@ impl Step {
 
 /// The draft as the steps find it: everything a step can change.
 #[derive(Debug, Clone, PartialEq)]
-struct State {
-    draft: Draft,
-    read: BTreeMap<Slot, Vec<Entry>>,
-    added: BTreeSet<Slot>,
-    profile: Profile,
-    tax_law: TaxLawChoice,
-    tax_law_unread: Option<String>,
-    law_kept: Option<String>,
-    numbering: Numbering,
+pub(super) struct State {
+    pub(super) draft: Draft,
+    pub(super) read: BTreeMap<Slot, Vec<Entry>>,
+    pub(super) added: BTreeSet<Slot>,
+    pub(super) profile: Profile,
+    pub(super) tax_law: TaxLawChoice,
+    pub(super) tax_law_unread: Option<String>,
+    pub(super) law_kept: Option<String>,
+    pub(super) numbering: Numbering,
 }
 
 impl State {
@@ -461,6 +467,23 @@ impl State {
         held.law_kept.clone_from(&self.law_kept);
         held.numbering.clone_from(&self.numbering);
     }
+}
+
+/// How the steps of a history stood at a moment ([`History::steps_now`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepsNow(Order);
+
+/// What a draft file keeps of a history ([`History::kept`]).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Kept<'a> {
+    /// The draft before the first step kept.
+    pub(super) base: &'a State,
+    /// The steps in their order.
+    pub(super) steps: &'a [Arc<Step>],
+    /// The number of steps before the marker.
+    pub(super) marker: usize,
+    /// The identifier of the next step.
+    pub(super) next: StepId,
 }
 
 /// The steps and where the marker stands: what an action on the history
@@ -516,6 +539,10 @@ pub struct History {
     moving: Option<Order>,
     /// The step being revised, while its field is edited ([`revise`]).
     revising: Option<Revising>,
+    /// What the draft held when the revising began: what it holds once the
+    /// revising is left, as long as no step changed since. Read only while a
+    /// step is revised.
+    left: Option<Arc<Content>>,
     /// The identifier of the next step.
     next: StepId,
 }
@@ -560,8 +587,154 @@ impl History {
         self.failed.contains(&id)
     }
 
+    /// How the steps stand now, to be told apart later from how they stand
+    /// then ([`History::stands_as`]).
+    #[must_use]
+    pub fn steps_now(&self) -> StepsNow {
+        StepsNow(Order {
+            steps: self.order.steps.clone(),
+            marker: self.marker_kept(),
+        })
+    }
+
+    /// Whether a step is being revised ([`revise`]).
+    #[must_use]
+    pub const fn is_revising(&self) -> bool {
+        self.revising.is_some()
+    }
+
+    /// The step being revised, if one is.
+    #[must_use]
+    pub fn step_revised(&self) -> Option<StepId> {
+        self.revising.map(|revising| revising.id)
+    }
+
+    /// While a step is revised, what the draft held when the revising
+    /// began; none otherwise. Changing the step revised changes what it asks
+    /// for, which [`History::stands_as`] tells, so this is what the draft
+    /// holds once the revising is left as long as the steps stand as then.
+    #[must_use]
+    pub fn content_left(&self) -> Option<&Content> {
+        self.revising.and(self.left.as_deref())
+    }
+
+    /// Where the marker stands for what is kept of the history: while a step
+    /// is revised, where it goes back to once that ends, not where the view
+    /// shows it.
+    fn marker_kept(&self) -> usize {
+        self.revising.map_or(self.order.marker, |revising| {
+            revising.back_to.min(self.order.steps.len())
+        })
+    }
+
+    /// Whether the steps stand as they stood, as a draft file would keep
+    /// them: the same steps, also those behind the marker, in the same order,
+    /// each asking for the same and suppressed or not as then, and the marker
+    /// at the same place. What a step did is not compared: making it again
+    /// may name its places anew, and it is still the same step. A step behind
+    /// the marker goes into the file with what it set, so it counts as much as
+    /// one before it.
+    ///
+    /// | Since then                                   | Stands as then |
+    /// |----------------------------------------------|----------------|
+    /// | nothing                                      | yes            |
+    /// | a step moved, suppressed or deleted, also    | no             |
+    /// | one behind the marker                        |                |
+    /// | moved back, or suppressed and let again      | yes            |
+    /// | a step changed in place, whatever it makes   | no             |
+    /// | a change made                                | no             |
+    /// | a change made and undone: the step goes      | yes            |
+    /// | with the action                              |                |
+    /// | the marker moved                             | no             |
+    /// | the marker moved, and moved back             | yes            |
+    /// | a step taken up to be revised, the marker   | yes            |
+    /// | moved for the view alone                     |                |
+    #[must_use]
+    pub fn stands_as(&self, then: &StepsNow) -> bool {
+        let (now, then) = (&self.order.steps, &then.0);
+        self.marker_kept() == then.marker
+            && now.len() == then.steps.len()
+            && now.iter().zip(&then.steps).all(|(one, other)| {
+                one.id == other.id && one.suppressed == other.suppressed && one.input == other.input
+            })
+    }
+
+    /// What a draft file keeps of the history: its base, its steps in their
+    /// order, where the marker stands, and the identifier of the next step;
+    /// none while it has no step, also once all were deleted: the base, with
+    /// what stood before, is then not written either. What is worked out of
+    /// them, and the actions that can be taken back, belong to the open draft
+    /// alone.
+    #[must_use]
+    pub(super) fn kept(&self) -> Option<Kept<'_>> {
+        if self.order.steps.is_empty() {
+            return None;
+        }
+        self.base.as_deref().map(|base| Kept {
+            base,
+            steps: &self.order.steps,
+            marker: self.marker_kept(),
+            next: self.next,
+        })
+    }
+
+    /// A history as a draft file kept it, not made of a draft yet
+    /// ([`take_up`]); none where the parts cannot be one.
+    ///
+    /// | The parts                                      | The history    |
+    /// |------------------------------------------------|----------------|
+    /// | at most [`STEPS_LIMIT`] steps, each identifier | of them        |
+    /// | once and before the next, the marker among the |                |
+    /// | steps                                          |                |
+    /// | more steps than kept                           | none           |
+    /// | an identifier twice, or not before the next    | none           |
+    /// | the marker behind the last step                | none           |
+    /// | the next identifier past [`LARGEST_STEP_ID`]   | none: it could |
+    /// |                                                | not be counted |
+    /// |                                                | on             |
+    #[must_use]
+    pub(super) fn of_kept(
+        base: State,
+        steps: Vec<Step>,
+        marker: usize,
+        next: StepId,
+    ) -> Option<Self> {
+        let ids: BTreeSet<StepId> = steps.iter().map(|step| step.id).collect();
+        if steps.len() > STEPS_LIMIT
+            || ids.len() != steps.len()
+            || ids.last().is_some_and(|id| *id >= next)
+            || marker > steps.len()
+            || next > LARGEST_STEP_ID
+        {
+            return None;
+        }
+        Some(Self {
+            base: Some(Arc::new(base)),
+            order: Order {
+                steps: steps.into_iter().map(Arc::new).collect(),
+                marker,
+            },
+            next,
+            ..Self::default()
+        })
+    }
+
     /// Names the places of its steps as they are counted from now on. Only
     /// what the steps tell the interface is named by indexes.
+    ///
+    /// What the draft held when a revising began ([`History::content_left`])
+    /// keeps its indexes. It counts only as long as the steps stand as then,
+    /// and the draft comes back to those very indexes:
+    ///
+    /// | Leaving the revising, the steps as then       | The draft counts      |
+    /// |-----------------------------------------------|-----------------------|
+    /// | the marker moved for the view                 | as then: made again   |
+    /// |                                               | from a state kept,    |
+    /// |                                               | with its count        |
+    /// | the marker just behind the step from the      | as then: never        |
+    /// | first, nothing changed                        | counted anew          |
+    /// | the same, the field changed and back again    | as then: each change  |
+    /// |                                               | made the steps again  |
     pub fn rename(&mut self, renumbered: &Renumbered) {
         for step in &mut self.order.steps {
             Arc::make_mut(step).did.rename(renumbered);
@@ -571,6 +744,7 @@ impl History {
     fn take(&mut self, action: Action) {
         self.settle_moving();
         self.revising = None;
+        self.left = None;
         self.back.push(Taken {
             action,
             before: self.order.clone(),
@@ -680,7 +854,7 @@ fn made(
     for renumbered in &made_ready {
         before.rename(renumbered);
     }
-    numbering::settle(held, &before.occurrences(), &BTreeSet::new());
+    numbering::settle(held, &before.occurrences());
     for renumbered in &held.numbering.renumbered()[made_ready.len()..] {
         before.rename(renumbered);
         did.rename(renumbered);
@@ -917,6 +1091,14 @@ fn given_again(held: &mut Held, counted: &BTreeSet<Path>, made: &BTreeSet<Path>,
             }
         }
     }
+}
+
+/// Takes up a history a draft file kept ([`History::of_kept`]): the draft is
+/// made again of its base by every step before the marker, as it is after
+/// any action on the history.
+pub(super) fn take_up(held: &mut Held, history: History) {
+    held.history = history;
+    replay(held, 0);
 }
 
 /// Makes the draft again: every step before the marker, in its order, but
@@ -1305,6 +1487,7 @@ pub fn revise(held: &mut Held, id: StepId) {
         return;
     };
     let back_to = held.history.order.marker;
+    held.history.left = Some(Arc::new(Content::of(held)));
     held.history.revising = Some(Revising { id, back_to });
     let to = at + 1;
     if to != back_to {
@@ -1320,6 +1503,7 @@ pub fn revised(held: &mut Held) {
     let Some(revising) = held.history.revising.take() else {
         return;
     };
+    held.history.left = None;
     let back_to = revising.back_to.min(held.history.order.steps.len());
     let now = held.history.order.marker;
     if back_to != now {
@@ -1333,6 +1517,7 @@ pub fn revised(held: &mut Held) {
 pub fn back(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
     held.history.revising = None;
+    held.history.left = None;
     let taken = held.history.back.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -1349,6 +1534,7 @@ pub fn back(held: &mut Held) -> Option<Action> {
 pub fn on(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
     held.history.revising = None;
+    held.history.left = None;
     let taken = held.history.on.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -2171,7 +2357,9 @@ mod tests {
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
         super::seek(&mut held, 0, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
-        assert!(!held.unsaved());
+        // The values are those read, but the steps undone stand behind the
+        // marker and would go into the draft file with what they set.
+        assert!(held.unsaved());
         super::seek(&mut held, 1, false);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
         super::seek(&mut held, 9, false);

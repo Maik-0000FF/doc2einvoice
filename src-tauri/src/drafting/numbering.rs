@@ -31,14 +31,16 @@
 //! aside, the places added, and the steps of the history. So a step made
 //! before others were deleted is undone at the place it was made at.
 //!
-//! The count belongs to the open draft: a draft file holds the indexes alone.
+//! The count belongs to the open draft: a draft file holds the indexes alone,
+//! and the count of the base of its history beside it, which the steps name
+//! their occurrences by (`saved_history`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-use doc2einvoice_model::Occurrence;
+use doc2einvoice_model::{Occurrence, group_by_number};
 
-use super::edit::{EditError, Slot};
+use super::edit::{EditError, Slot, group_stands};
 use super::history::Content;
 use super::session::Held;
 
@@ -141,6 +143,24 @@ impl Renumbered {
             at.index = *index;
         }
     }
+}
+
+/// The largest identifier a count read from a draft file takes: far more
+/// occurrences than a group ever has, and far from the end of the numbers,
+/// so that the next one can always be given.
+pub const LARGEST_ID: OccurrenceId = 1 << 30;
+
+/// The occurrences of one group counted together, as a draft file keeps
+/// them: the occurrences around them, the group, and each member by its
+/// identifier with whether it is gone, in their order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountedGroup {
+    /// The occurrences around them, outermost first.
+    pub around: Vec<Occurrence>,
+    /// The number of the business group.
+    pub group: u16,
+    /// Each by its identifier, with whether it is gone, in their order.
+    pub members: Vec<(OccurrenceId, bool)>,
 }
 
 /// The count of the occurrences of a draft. What it does not name yet is
@@ -381,6 +401,132 @@ impl Numbering {
         &self.renumbered
     }
 
+    /// The occurrences counted together, each group with its members in
+    /// their order, as a draft file keeps them with the history of a draft.
+    #[must_use]
+    pub fn groups(&self) -> Vec<CountedGroup> {
+        self.members
+            .iter()
+            .map(|(counted, members)| CountedGroup {
+                around: counted.around.clone(),
+                group: counted.group,
+                members: members
+                    .iter()
+                    .map(|member| (member.id, member.gone))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The count of the groups given, as a draft file keeps it; none where
+    /// the groups cannot be a count.
+    ///
+    /// | The groups                                    | The count       |
+    /// |-----------------------------------------------|-----------------|
+    /// | each counted once, its identifiers unique,    | of them         |
+    /// | those gone behind those that stand, every     |                 |
+    /// | group known to the standard                   |                 |
+    /// | a group counted twice                         | none            |
+    /// | an identifier twice within a group            | none            |
+    /// | one gone before one that stands               | none            |
+    /// | more members, all groups together, than a      | none: counting  |
+    /// | draft file may count                          | them would take |
+    /// |                                               | all the time    |
+    /// | a group, or one around it, the standard does  | none            |
+    /// | not know                                      |                 |
+    /// | an identifier, or an index around, past       | none: the next  |
+    /// | [`LARGEST_ID`]                                | could not be    |
+    /// |                                               | given           |
+    #[must_use]
+    pub fn of_groups(groups: Vec<CountedGroup>) -> Option<Self> {
+        let mut members = BTreeMap::new();
+        let mut counted_all: usize = 0;
+        for CountedGroup {
+            around,
+            group,
+            members: of_group,
+        } in groups
+        {
+            let ids: BTreeSet<OccurrenceId> = of_group.iter().map(|(id, _)| *id).collect();
+            let gone_before_standing = of_group.windows(2).any(|pair| pair[0].1 && !pair[1].1);
+            counted_all = counted_all.saturating_add(of_group.len());
+            let known = group_by_number(group).is_some()
+                && around
+                    .iter()
+                    .all(|at| at.index <= LARGEST_ID && group_by_number(at.group).is_some());
+            if !known
+                || counted_all > OCCURRENCES_LIMIT
+                || ids.len() != of_group.len()
+                || gone_before_standing
+                || ids.last().is_some_and(|id| *id > LARGEST_ID)
+            {
+                return None;
+            }
+            let counted = Counted { around, group };
+            let listed = of_group
+                .into_iter()
+                .map(|(id, gone)| Member { id, gone })
+                .collect();
+            if members.insert(counted, listed).is_some() {
+                return None;
+            }
+        }
+        Some(Self {
+            members,
+            renumbered: Vec::new(),
+        })
+    }
+
+    /// Whether the count fits a draft, as a count read from a draft file
+    /// must fit the draft it is kept with: each occurrence the draft names is
+    /// counted, those that stand as standing, and each group counted can stand
+    /// where it is counted. One without anything that never went stays
+    /// standing ([`settle`]), also once nothing stands behind it any more, so
+    /// more may stand than the draft names.
+    ///
+    /// | The count                                      | Fits           |
+    /// |------------------------------------------------|----------------|
+    /// | as the draft names its occurrences, with gone  | yes            |
+    /// | ones behind those it names                     |                |
+    /// | an occurrence the draft names not counted      | no             |
+    /// | one that stands in the draft, or one before    | no             |
+    /// | it, counted as gone                            |                |
+    /// | empty ones standing behind the last the draft  | yes            |
+    /// | names                                          |                |
+    /// | a group counted that holds nothing of the      | yes            |
+    /// | draft, its members standing empty or gone      |                |
+    /// | a group counted where it cannot stand          | no             |
+    /// | a group counted within an occurrence that is   | no             |
+    /// | not counted itself                             |                |
+    #[must_use]
+    pub fn fits<'a>(
+        &self,
+        standing: impl Iterator<Item = &'a [Occurrence]>,
+        set_aside: impl Iterator<Item = &'a [Occurrence]>,
+    ) -> bool {
+        let mut counts = Counts::default();
+        for within in standing {
+            counts.add(within, true);
+        }
+        for within in set_aside {
+            counts.add(within, false);
+        }
+        let named = counts.0.iter().all(|(counted, (all, stands))| {
+            self.members.get(counted).is_some_and(|members| {
+                members.len() >= *all
+                    && members.iter().filter(|member| !member.gone).count() >= *stands
+            })
+        });
+        let placed = self.members.keys().all(|counted| {
+            let groups = counted.around.iter().map(|at| at.group);
+            group_stands(counted.group, groups.chain([counted.group]))
+                && counted.around.iter().enumerate().all(|(depth, at)| {
+                    at.index < self.beside(&counted.around[..depth], at.group).len()
+                })
+        });
+        named && placed
+    }
+
     /// The occurrences of a group within those named.
     fn beside(&self, around: &[Occurrence], group: u16) -> &[Member] {
         let counted = Counted {
@@ -416,26 +562,10 @@ pub fn begin(held: &mut Held) {
     held.numbering.renumbered.clear();
 }
 
-/// The occurrences that hold nothing though none of them went: an index
-/// without anything in the draft as it was read.
-#[must_use]
-pub fn empty_ones(held: &Held, standing: &BTreeSet<Vec<Occurrence>>) -> BTreeSet<Vec<Occurrence>> {
-    let mut empty = BTreeSet::new();
-    for (counted, members) in &held.numbering.members {
-        for (index, _) in members.iter().enumerate().filter(|(_, each)| !each.gone) {
-            let named = counted.at(index);
-            if !standing.contains(&named) {
-                empty.insert(named);
-            }
-        }
-    }
-    empty
-}
-
 /// The most occurrences a draft file may count, all groups together. An
 /// invoice has far fewer; a damaged file could name one so far behind the
 /// last that counting up to it would take all memory.
-const OCCURRENCES_LIMIT: usize = 100_000;
+pub(super) const OCCURRENCES_LIMIT: usize = 100_000;
 
 /// Whether the occurrences named in a draft file can be counted.
 ///
@@ -727,19 +857,15 @@ fn hand_over(held: &mut Held, from: &[Occurrence], to: &[Occurrence]) {
 
 /// Puts the count in order after a change: an occurrence that held something
 /// in `stood` and holds nothing now goes behind the last, one that holds
-/// something stands where its identifier says. Those in `empty` hold nothing
-/// and stay all the same, as before they were filled.
-pub fn settle(
-    held: &mut Held,
-    stood: &BTreeSet<Vec<Occurrence>>,
-    empty: &BTreeSet<Vec<Occurrence>>,
-) {
+/// something stands where its identifier says. One that held nothing before
+/// either, as an index without anything in the draft as it was read, stays.
+pub fn settle(held: &mut Held, stood: &BTreeSet<Vec<Occurrence>>) {
     cover(held);
     let stands = Content::of(held).occurrences();
     for (counted, members) in &mut held.numbering.members {
         for (index, member) in members.iter_mut().enumerate() {
             let named = counted.at(index);
-            if stands.contains(&named) || empty.contains(&named) {
+            if stands.contains(&named) {
                 member.gone = false;
             } else if stood.contains(&named) {
                 member.gone = true;

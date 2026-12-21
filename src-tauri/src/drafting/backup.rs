@@ -962,6 +962,8 @@ mod tests {
             tax_law: crate::drafting::legal::TaxLawChoice::Automatic,
             tax_law_unread: None,
             law_kept: None,
+            history: crate::drafting::history::History::default(),
+            history_dropped: None,
         }
     }
 

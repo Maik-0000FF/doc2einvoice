@@ -291,7 +291,7 @@ impl Judged {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, ProblemKind, Subject, bg, bt};
@@ -310,7 +310,7 @@ mod tests {
     /// The values EN 16931 and its rules ask of every invoice at the standard
     /// rate, and nothing else: one line and one row of the VAT breakdown, the
     /// seller in Germany.
-    fn least() -> Vec<Entry> {
+    pub(in crate::drafting) fn least() -> Vec<Entry> {
         let row = [Occurrence {
             group: bg::VAT_BREAKDOWN,
             index: 0,

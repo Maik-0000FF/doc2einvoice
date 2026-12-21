@@ -1386,8 +1386,9 @@ pub enum SaveOutcome {
     ChangedElsewhere,
     /// The user closed the file dialog without choosing a file.
     Cancelled,
-    /// The draft named is not held any more: its tab was closed. Nothing
-    /// was written.
+    /// The draft named is not held any more: its tab was closed. Closed
+    /// before the file was written, nothing was written; closed meanwhile,
+    /// the file is written whole, as the draft was when saving was asked for.
     Closed,
     /// The draft could not be saved; what is on the disk is as it was.
     Failed {
