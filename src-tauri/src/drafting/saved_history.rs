@@ -1360,7 +1360,8 @@ mod tests {
 
     // What History::rename leaves alone: the value of the step revised
     // removed, the line behind moves up in the view; what the draft held when
-    // the revising began keeps its indexes.
+    // the revising began keeps its indexes. Taken back, the draft holds just
+    // that.
     #[test]
     fn what_a_draft_held_when_a_revising_began_is_not_renumbered() {
         let mut held = renumbered();
@@ -1380,5 +1381,8 @@ mod tests {
                 .content_left()
                 .is_some_and(|left| left.same_as(&began))
         );
+        history::back(&mut held);
+        assert!(!held.history.is_revising());
+        assert!(Content::of(&held).same_as(&began));
     }
 }

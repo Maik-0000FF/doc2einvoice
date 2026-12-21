@@ -568,6 +568,8 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// | changed while it was written           | saved as it was when asked;   |
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | closed; nothing written       |
+/// | closed while it was written            | closed; the file is written   |
+/// |                                        | whole, as it was when asked   |
 /// | the file is that of another draft held | failed: open elsewhere;       |
 /// | (opened from, saved to, or being saved | nothing written, so that no   |
 /// | to just now)                           | two tabs hold one file        |
@@ -644,6 +646,8 @@ fn as_left(held: &Held) -> Held {
 /// | a step             | its field changed     | nothing       | yes          |
 /// | a step             | the revising left     | nothing       | no           |
 /// | a step             | another step taken up | the other     | no           |
+/// | a step             | left and taken up     | nothing       | no           |
+/// |                    | again                 |               |              |
 ///
 /// Each of them stands the same whether the history was left out or not.
 fn after_writing(
@@ -771,16 +775,18 @@ pub(crate) mod test_files {
 mod tests {
     use std::fs;
     use std::io;
+    use std::iter;
     use std::path::{Path, PathBuf};
 
     use doc2einvoice_model::{bg, bt};
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::edit::{Change, NamedPlace};
-    use super::history::StepId;
+    use super::edit::{Change, NamedPlace, VALUE_LIMIT};
+    use super::history::{Input, StepId, record};
     use super::legal::TaxLawChoice;
     use super::numbering::Named;
+    use super::saved::LARGEST_DRAFT_BYTES;
     use super::session::{DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{
@@ -1448,9 +1454,13 @@ mod tests {
         let leave: Meanwhile = |session, id, _| {
             let _left = super::revise_history(session, id, None);
         };
+        let again: Meanwhile = |session, id, steps| {
+            let _left = super::revise_history(session, id, None);
+            let _again = super::revise_history(session, id, Some(steps[0]));
+        };
         // The step revised when asked, what happens meanwhile, the step
         // revised after it, and whether the draft is unsaved then.
-        let rows: [(Option<usize>, Meanwhile, Option<usize>, bool); 10] = [
+        let rows: [(Option<usize>, Meanwhile, Option<usize>, bool); 11] = [
             (None, nothing, None, false),
             (None, value, None, true),
             (None, take_up, Some(1), false),
@@ -1461,6 +1471,7 @@ mod tests {
             (Some(0), leave, None, false),
             (Some(0), take_up, Some(1), false),
             (Some(2), take_up, Some(1), false),
+            (Some(0), again, None, false),
         ];
         let directory = TempDir::new()?;
         let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
@@ -1503,6 +1514,63 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    // The table of save_draft: a history too large for the file. Each step
+    // holds its value twice, as asked for and as left, the draft only the
+    // last: with values of the longest text allowed, enough of them fill more
+    // than an entry may hold.
+    #[test]
+    fn a_draft_is_saved_without_a_history_too_large_for_its_file() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let path = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let long = |step: usize| {
+            let filled: String = step
+                .to_string()
+                .chars()
+                .chain(iter::repeat('ä'))
+                .take(VALUE_LIMIT)
+                .collect();
+            filled
+        };
+        let entry = usize::try_from(LARGEST_DRAFT_BYTES).map_err(io::Error::other)?;
+        let steps = entry / (2 * long(0).len()) + 1;
+        let _changed = session.change(id, |held| {
+            for step in 0..steps {
+                let input = Input::Change {
+                    place: number(),
+                    change: set(&long(step)),
+                };
+                assert_eq!(record(held, input), Ok(()));
+            }
+        });
+        let saved = save_draft(&session, id, &path);
+        assert!(matches!(saved, SaveOutcome::Saved { .. }));
+        let Some(held) = session.held(id) else {
+            unreachable!("the draft is held");
+        };
+        assert_eq!(held.history_dropped, Some(super::HistoryDropped::TooLarge));
+        assert_eq!(held.history.steps().len(), steps);
+        assert!(!held.unsaved());
+        session.let_go(id);
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&path)) else {
+            unreachable!("the draft file was just written")
+        };
+        let reopened = DocumentId::from_number(draft.id);
+        assert!(
+            session
+                .held(reopened)
+                .is_some_and(|held| held.history.steps().is_empty())
+        );
+        // Not told apart by assert_eq: a failure would print it whole.
+        assert!(
+            held_numbers(&session, reopened)
+                .is_some_and(|(_, numbers)| numbers == [long(steps - 1)])
+        );
         Ok(())
     }
 

@@ -71,7 +71,7 @@ const MOST_ENTRIES: usize = 16;
 
 /// The largest the entries other than the PDF are read: the draft of an
 /// invoice of many lines is some hundred kilobytes.
-const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The most the draft and its history take together in a file written: what
 /// a program before the history read beside the PDF, less the room for the
@@ -473,7 +473,7 @@ fn history_entry(
     archive: &mut ZipArchive<Cursor<&[u8]>>,
 ) -> Result<Option<History>, HistoryDropped> {
     // Only an archive without the entry has no history: one whose entry
-    // cannot be read is damaged, and told so, not saved over in silence.
+    // cannot be read is damaged, and noted so.
     let file = match archive.by_name(HISTORY_ENTRY) {
         Ok(file) => file,
         Err(ZipError::FileNotFound) => return Ok(None),
