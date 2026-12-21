@@ -326,6 +326,7 @@
   "draft.history.editedRolledBack": "{name}, liegt aber hinter der Verlaufsmarkierung und wird daher nicht angewendet: Markierung dahinter ziehen, um das Ergebnis zu sehen",
   "draft.history.editedSuppressed": "{name}, ist aber unterdrückt und wird daher nicht angewendet: Unterdrückung aufheben, um das Ergebnis zu sehen",
   "draft.history.editedSuppressedRolledBack": "{name}, ist aber unterdrückt und liegt hinter der Verlaufsmarkierung und wird daher nicht angewendet: Unterdrückung aufheben und Markierung dahinter ziehen, um das Ergebnis zu sehen",
+  "draft.history.editedNeedsSuppressed": "{name}, wird aber nicht angewendet, da unterdrückte Änderungen zugrunde liegen: Änderung anwenden, um auch deren Unterdrückung aufzuheben",
   "draft.history.apply": "Änderung anwenden",
   "draft.history.markerPast": "Markierung dahinter",
   "toast.close": "Benachrichtigung schließen",

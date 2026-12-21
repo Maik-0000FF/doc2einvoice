@@ -69,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type StepEntry as ListedStep,
     shortValue,
     STEP_KEYS,
+    stepsChanged,
     stepSubject,
   } from '#lib/draft/steps.ts';
   import {
@@ -1561,7 +1562,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const place = fieldPosition(formPane, confirmed.key);
     const row = confirmed.row === undefined ? -1 : rowPosition(formPane, confirmed.row);
-    await change(confirmed.key, confirmed.send);
+    if (confirmed.ofHistory === true) {
+      await changeHistory(confirmed.send);
+    } else {
+      await change(confirmed.key, confirmed.send);
+    }
     await tick();
     const active = document.activeElement;
     const nowhere =
@@ -1688,7 +1693,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const { send, said, back } = HISTORY[way];
     let moved: MovedView | undefined;
     let fieldsBefore: readonly string[] = [];
-    const took = await change(WHOLE_DRAFT, async (draftId) => {
+    const took = await changeHistory(async (draftId) => {
       const outcome = await send(draftId);
       moved = outcome.kind === 'changed' ? outcome.moved : undefined;
       fieldsBefore = fieldMarks(formPane);
@@ -1885,7 +1890,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     // What goes or comes along the core finds, in turn with the changes
     // before, on the draft as they left it.
-    const took = await change(WHOLE_DRAFT, (draftId) =>
+    const took = await changeHistory((draftId) =>
       historyTakeAlone(draftId, choice, way === 'undo'),
     );
     if (!took) {
@@ -1982,9 +1987,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'suppress':
       case 'unsuppress':
-        void change(WHOLE_DRAFT, (draftId) =>
-          historySuppress(draftId, chosen, entry === 'suppress'),
-        );
+        void changeHistory((draftId) => historySuppress(draftId, chosen, entry === 'suppress'));
         return;
       case 'markerHere':
         void seekHistory(at + 1, false);
@@ -2014,7 +2017,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // In turn with the changes before, on the draft as they left it.
     const along = await sendInTurn(() => historyDependents(sentFor, ids));
     if (along.length === 0) {
-      await change(WHOLE_DRAFT, (draftId) => historyDelete(draftId, ids));
+      await changeHistory((draftId) => historyDelete(draftId, ids));
       return;
     }
     const named = (draft?.history.steps ?? []).filter((step) => along.includes(step.id));
@@ -2027,6 +2030,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ],
       facts: [],
       key: WHOLE_DRAFT,
+      ofHistory: true,
       send: () => historyDelete(sentFor, [...ids, ...along]),
     };
   }
@@ -2057,7 +2061,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (entry === 'playButton') {
       keepArrangement({ historyPlayShown: !settings.shown.historyPlayShown });
     } else {
-      void change(WHOLE_DRAFT, (draftId) => historyClear(draftId));
+      void clearHistory();
+    }
+  }
+
+  // Clears the history: no value changes by it, so what is typed stays.
+  async function clearHistory(): Promise<void> {
+    if (await change(WHOLE_DRAFT, (draftId) => historyClear(draftId))) {
+      revising = undefined;
     }
   }
 
@@ -2073,8 +2084,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the focus leaves the field           | the marker back where it stood    |
   // | it is not applied then, as it stands | told so, with a button that       |
   // | behind the marker, is suppressed, or | applies it: past the marker,      |
-  // | both                                 | unsuppressed with those it rests  |
-  // |                                      | on, or both                       |
+  // | both                                 | unsuppressed, or both             |
+  // | the same, other suppressed ones      | the same, and that those are      |
+  // | needed for it                        | unsuppressed as well              |
   // | the same, another draft shown or     | told aloud alone: a button would  |
   // | the draft covered                    | stand over what it is not about   |
   // | of no field                          | nothing                           |
@@ -2117,20 +2129,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!behind && !step.suppressed) {
       return;
     }
-    // Suppressed ones it cannot be made without are made again with it: the
-    // button then says more than that the marker moves.
+    // Suppressed ones it cannot be made without are made again with it, which
+    // is said wherever it stands: nothing suppressed comes back untold.
     const sentFor = draft?.id;
     const alone =
       sentFor === undefined ||
       (await sendInTurn(() => historyFoundedOn(sentFor, step.id))).length === 0;
-    const [text, label] = !step.suppressed
-      ? ([
-          'draft.history.editedRolledBack',
-          alone ? 'draft.history.markerPast' : 'draft.history.apply',
-        ] as const)
-      : behind
-        ? (['draft.history.editedSuppressedRolledBack', 'draft.history.apply'] as const)
-        : (['draft.history.editedSuppressed', 'draft.history.unsuppress'] as const);
+    const [text, label] = !alone
+      ? (['draft.history.editedNeedsSuppressed', 'draft.history.apply'] as const)
+      : !step.suppressed
+        ? (['draft.history.editedRolledBack', 'draft.history.markerPast'] as const)
+        : behind
+          ? (['draft.history.editedSuppressedRolledBack', 'draft.history.apply'] as const)
+          : (['draft.history.editedSuppressed', 'draft.history.unsuppress'] as const);
     const message = i18n.t(text, { name: stepName(step) });
     if (covered) {
       announce(message);
@@ -2150,16 +2161,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Applies a step as it stands when that is asked for: the marker may have
   // moved since, and steps before it may have come or gone.
   async function applyStep(id: number): Promise<void> {
-    const made = (history: InvoiceDraftData['history'] | undefined): StepView[] =>
-      (history?.steps ?? []).filter((step, at) => at < (history?.marker ?? 0) && !step.suppressed);
-    const before = made(draft?.history);
-    await change(WHOLE_DRAFT, (draftId) => historyApply(draftId, id), { fromHistory: true });
-    const known = new Set(before.map((step) => step.id));
-    forgetTyping(
-      made(draft?.history)
-        .filter((step) => !known.has(step.id))
-        .flatMap(stepKeys),
-    );
+    await changeHistory((draftId) => historyApply(draftId, id), { fromHistory: true });
   }
 
   // The field of the step being edited lost the focus, once it had it: the
@@ -2225,12 +2227,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Sets the marker of the history. What is typed at the places of the steps
   // it passes is dropped: their values are others now.
   async function seekHistory(slot: number, moving: boolean): Promise<void> {
-    const from = draft?.history.marker ?? 0;
-    const passed = draft?.history.steps.slice(Math.min(from, slot), Math.max(from, slot)) ?? [];
-    await change(WHOLE_DRAFT, (draftId) => historySeek(draftId, slot, moving), {
-      fromHistory: true,
-    });
-    forgetTyping(passed.flatMap(stepKeys));
+    await changeHistory((draftId) => historySeek(draftId, slot, moving), { fromHistory: true });
   }
 
   // Shows the field a step changed, opened and in view, and leaves the focus
@@ -2665,6 +2662,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!pdfShown && !placeFocused) {
       focusedKey = undefined;
     }
+  }
+
+  // Sends an action on the history of the draft shown: all of them go through
+  // here. What is typed at the places of the steps it changed is dropped, by
+  // the keys they had before and have after it, and a step being edited is
+  // left, as the core leaves it for every such action. `moved` names a step put
+  // at another place.
+  async function changeHistory(
+    send: (draft: number) => Promise<EditOutcome>,
+    { fromHistory = false, moved }: { fromHistory?: boolean; moved?: number } = {},
+  ): Promise<boolean> {
+    let before: HistoryView | undefined;
+    const took = await change(
+      WHOLE_DRAFT,
+      (draftId) => {
+        // As the changes before it left the draft.
+        before = draft?.history;
+        return send(draftId);
+      },
+      { fromHistory },
+    );
+    const after = draft?.history;
+    if (!took || before === undefined || after === undefined) {
+      return took;
+    }
+    revising = undefined;
+    forgetTyping(stepsChanged(before, after, moved).flatMap(stepKeys));
+    return true;
   }
 
   // Sends a change of the draft shown and shows what the core answers.
@@ -3709,7 +3734,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ondelete={(chosen: readonly number[]) => void deleteSteps(chosen)}
           onedit={(id: number) => void editStep(id)}
           onreorder={(id: number, slot: number, before: boolean) => {
-            void change(WHOLE_DRAFT, (draftId) => historyReorder(draftId, id, slot, before));
+            void changeHistory((draftId) => historyReorder(draftId, id, slot, before), {
+              moved: id,
+            });
           }}
           controls={controlMenu}
           oncontrol={(entry: string) => {

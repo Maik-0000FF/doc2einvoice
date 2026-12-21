@@ -326,6 +326,7 @@
   "draft.history.editedRolledBack": "{name}, but it is after the history marker, so it is not applied: move the marker past it to see the result",
   "draft.history.editedSuppressed": "{name}, but it is suppressed, so it is not applied: unsuppress it to see the result",
   "draft.history.editedSuppressedRolledBack": "{name}, but it is suppressed and after the history marker, so it is not applied: unsuppress it and move the marker past it to see the result",
+  "draft.history.editedNeedsSuppressed": "{name}, but it is not applied, as it rests on suppressed changes: apply the change to unsuppress those as well",
   "draft.history.apply": "Apply change",
   "draft.history.markerPast": "Move marker past it",
   "toast.close": "Dismiss notification",

@@ -3607,6 +3607,25 @@ describe('InvoiceDraft and undoing', () => {
     await vi.advanceTimersByTimeAsync(0);
     flushSync();
     expect(toast.shown?.action.label).toBe(i18n.t('draft.history.apply'));
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.history.editedNeedsSuppressed', {
+        name: `${i18n.termName('BT-112')} changed`,
+      }),
+    );
+  });
+
+  it('leaves the editing of a step by undoing, as the core does', async () => {
+    await twoSteps(0);
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    await component?.undo();
+    flushSync();
+    movedSteps.length = 0;
+    target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]')?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual([]);
   });
 
   it('edits a step at the field it has once the marker stands behind it', async () => {

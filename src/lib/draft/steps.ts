@@ -9,6 +9,7 @@ import type { MenuEntry } from '#lib/components/base/menu.ts';
 import { LETTERS } from '#lib/i18n/format.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
 import type { StepKind } from '#lib/ipc/bindings/StepKind.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
@@ -28,6 +29,32 @@ export const STEP_KEYS: Readonly<Record<StepKind, MessageKey>> = {
   standard: 'draft.step.standard',
   taxLaw: 'draft.step.taxLaw',
 };
+
+/**
+ * The steps whose place holds another value once an action on the history was
+ * done, each as it is told before it and after it: what is typed there and
+ * not taken was meant for the value before.
+ *
+ * | The step                                     | Among them |
+ * | -------------------------------------------- | ---------- |
+ * | is made now and was not, or the other way    | yes        |
+ * | was made and is deleted, or came and is made | yes        |
+ * | was put at another place, as `moved` says    | yes        |
+ * | any other                                    | no         |
+ */
+export function stepsChanged(
+  before: HistoryView,
+  after: HistoryView,
+  moved?: number,
+): readonly StepView[] {
+  const made = (history: HistoryView, id: number): boolean => {
+    const at = history.steps.findIndex((step) => step.id === id);
+    return at >= 0 && at < history.marker && history.steps[at]?.suppressed === false;
+  };
+  return [...before.steps, ...after.steps].filter(
+    ({ id }) => id === moved || made(before, id) !== made(after, id),
+  );
+}
 
 /** How many characters of a value a list shows: enough to tell two apart. */
 const VALUE_SHOWN = 32;

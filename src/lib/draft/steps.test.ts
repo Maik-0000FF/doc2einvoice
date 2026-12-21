@@ -4,9 +4,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
-import { markerAtKey, shortValue, type StepNames, stepSubject } from './steps.ts';
+import { markerAtKey, shortValue, type StepNames, stepsChanged, stepSubject } from './steps.ts';
 
 const NAMES: StepNames = {
   term: (identifier) => `<${identifier}>`,
@@ -84,5 +85,32 @@ describe('markerAtKey', () => {
     [2, 'draft.history.markerAt'],
   ])('names %i changes', (count, key) => {
     expect(markerAtKey(count)).toBe(key);
+  });
+});
+
+describe('stepsChanged', () => {
+  const history = (marker: number, ...steps: Partial<StepView>[]): HistoryView => ({
+    steps: steps.map(step),
+    marker,
+    canBack: true,
+    canOn: false,
+  });
+  const changed = (before: HistoryView, after: HistoryView, moved?: number): number[] => [
+    ...new Set(stepsChanged(before, after, moved).map(({ id }) => id)),
+  ];
+
+  // The table of the function, row by row.
+  it('names the steps made now and not before, or the other way', () => {
+    const three = history(3, { id: 1 }, { id: 2 }, { id: 3 });
+    expect(changed(three, three)).toEqual([]);
+    expect(changed(three, history(1, { id: 1 }, { id: 2 }, { id: 3 }))).toEqual([2, 3]);
+    expect(changed(three, history(3, { id: 1 }, { id: 2, suppressed: true }, { id: 3 }))).toEqual([
+      2,
+    ]);
+    expect(changed(three, history(2, { id: 1 }, { id: 3 }))).toEqual([2]);
+    expect(changed(history(1, { id: 1 }), history(2, { id: 1 }, { id: 4 }))).toEqual([4]);
+    // One behind the marker deleted held no value there.
+    expect(changed(history(1, { id: 1 }, { id: 2 }), history(1, { id: 1 }))).toEqual([]);
+    expect(changed(three, history(3, { id: 3 }, { id: 1 }, { id: 2 }), 3)).toEqual([3]);
   });
 });
