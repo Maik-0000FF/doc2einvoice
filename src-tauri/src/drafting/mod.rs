@@ -559,9 +559,10 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// | held, the file written                 | saved: nothing unsaved, the   |
 /// |                                        | file noted as where it is     |
 /// |                                        | saved                         |
-/// | a step of it being revised             | the revising left first, in   |
-/// |                                        | the draft held as well, then  |
-/// |                                        | saved                         |
+/// | a step of it being revised             | saved as it stands once the   |
+/// |                                        | revising is left, which it is |
+/// |                                        | in the draft held as well     |
+/// |                                        | once the file is written      |
 /// | changed while it was written           | saved as it was when asked;   |
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | closed; nothing written       |
@@ -574,7 +575,8 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// | its pages not drawable                 | saved all the same: the PDF   |
 /// |                                        | is kept apart from the pages  |
 /// | the file not written                   | failed: unwritable; the file  |
-/// |                                        | before is as it was           |
+/// |                                        | before is as it was, and a    |
+/// |                                        | step being revised still is   |
 #[must_use]
 pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOutcome {
     if session.held(id).is_none() {
@@ -589,16 +591,18 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         }
         Reserved::Closed => return SaveOutcome::Closed,
     }
-    // Saving leaves a step being revised, in the draft held as well: what is
-    // saved and what is shown are then the same draft, the marker back where
-    // it stood.
-    let Some(held) = session.change(id, |held| {
-        history::revised(held);
-        held.clone()
-    }) else {
+    let Some(mut held) = session.held(id) else {
         session.release(id);
         return SaveOutcome::Closed;
     };
+    // Saving leaves a step being revised, here in the copy written alone: the
+    // draft held leaves it once the file is written, and keeps it where that
+    // fails. The copy keeps the revision it was taken at, so that a change
+    // made meanwhile never has the revision noted as saved.
+    let was_revising = held.history.is_revising();
+    let taken_at = held.revision;
+    history::revised(&mut held);
+    held.revision = taken_at;
     let saved = saved_of(&held);
     let written = saved::write_told(&saved)
         .and_then(|written| file::write_whole(path, &written.bytes).map(|()| written));
@@ -612,11 +616,16 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
     let Some(mut now) = session.saved_to(id, path, &held, stamp) else {
         return SaveOutcome::Closed;
     };
-    // A history left out is told, and its steps are not taken as saved: the
-    // file holds none of them. One written whole ends what was told before,
-    // when it was left out or the file was opened without it.
+    // What is saved and what is shown are the same draft again, the marker
+    // back where it stood. A history left out is told, and its steps are not
+    // taken as saved: the file holds none of them. One written whole ends
+    // what was told before, when it was left out or the file was opened
+    // without it.
     now = session
         .change(id, |held| {
+            if was_revising {
+                history::revised(held);
+            }
             if written.history_left_out {
                 held.history_dropped = Some(HistoryDropped::TooLarge);
                 held.saved_steps = None;
@@ -1404,6 +1413,43 @@ mod tests {
         let id = DocumentId::from_number(1);
         assert!(matches!(back_change(&session, id), EditOutcome::Closed));
         assert!(matches!(on_change(&session, id), EditOutcome::Closed));
+    }
+
+    // The table of save_draft: the file not written, a step still revised.
+    #[test]
+    fn a_step_is_still_revised_where_the_draft_cannot_be_written() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _changed = change_value(&session, id, &number(), set("RE-2"));
+        let _again = change_value(&session, id, &number(), set("RE-3"));
+        let first = session
+            .held(id)
+            .and_then(|held| held.history.steps().first().map(|step| step.id));
+        let _revising = super::revise_history(&session, id, first);
+        let state = |session: &DraftSession| {
+            session
+                .held(id)
+                .map(|held| (held.history.is_revising(), held.history.marker()))
+        };
+        assert_eq!(state(&session), Some((true, 1)));
+        // A folder stands where the file is to go: it is not written over.
+        let nowhere = directory.path().join("invoice.d2e");
+        fs::create_dir(&nowhere)?;
+        assert_eq!(
+            save_draft(&session, id, &nowhere),
+            SaveOutcome::Failed {
+                reason: SaveFailure::Unwritable
+            }
+        );
+        assert_eq!(state(&session), Some((true, 1)));
+        assert_eq!(unsaved(&session, id), Some(true));
+        // Written elsewhere, the revising is left and the marker is back.
+        let _saved = save_draft(&session, id, &directory.path().join("other.d2e"));
+        assert_eq!(state(&session), Some((false, 2)));
+        assert_eq!(unsaved(&session, id), Some(false));
+        Ok(())
     }
 
     #[test]

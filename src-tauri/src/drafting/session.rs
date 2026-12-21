@@ -81,10 +81,12 @@ pub struct Held {
     pub saved_content: Option<Arc<Content>>,
     /// How the steps of the history stood then, beside the values: a step
     /// moved, suppressed or deleted since is not saved either. None where
-    /// the content is none.
+    /// the content is none, and where the history was too large and left out
+    /// of the file: none of its steps is saved then.
     pub saved_steps: Option<Arc<StepsNow>>,
-    /// Why the history its draft file kept was left out when it was opened,
-    /// to be told; none where it was taken or there was none.
+    /// Why its history was left out, to be told: that of its draft file when
+    /// it was opened, or its own when it was saved, being too large. None
+    /// where it was taken up or saved whole, or there was none.
     pub history_dropped: Option<HistoryDropped>,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.

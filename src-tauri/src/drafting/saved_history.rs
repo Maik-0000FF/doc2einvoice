@@ -744,9 +744,10 @@ mod tests {
     use doc2einvoice_validation::Profile;
 
     use super::{HistoryDropped, VERSION, read, write};
-    use crate::drafting::conversion::judge;
+    use crate::drafting::conversion::tests::least;
+    use crate::drafting::conversion::{Converted, judge};
     use crate::drafting::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot};
-    use crate::drafting::history::{self, Content, History, Input, record};
+    use crate::drafting::history::{self, Content, History, Input, STEPS_LIMIT, record};
     use crate::drafting::legal::TaxLawChoice;
     use crate::drafting::numbering::OCCURRENCES_LIMIT;
     use crate::drafting::session::Held;
@@ -1110,22 +1111,91 @@ mod tests {
         );
     }
 
-    // The values of a history never reach the invoice: what the conversion
-    // makes, from which every invoice is written, is the same with the
-    // history as without it.
+    // The values of a history never reach the invoice. A draft that becomes
+    // one has its number set twice and the second set undone: the number
+    // read and the one undone stand only in the history and beside the
+    // draft, the invoice holds the one before the marker. What the
+    // conversion makes, from which every invoice is written, is the same with
+    // the history as without it.
     #[test]
     fn what_a_history_holds_never_reaches_the_invoice() {
-        let held = edited();
+        let mut held = Held::read_from(
+            "invoice.pdf".to_owned(),
+            Arc::default(),
+            Vec::new(),
+            Draft { entries: least() },
+        );
+        let number = slot(bt::INVOICE_NUMBER, Vec::new());
+        set(&mut held, &number, "RE-KEPT");
+        set(&mut held, &number, "RE-UNDONE");
+        history::seek(&mut held, 1, false);
         let mut taken = opened(&held);
         let Ok(history) = read(&written(&held)) else {
             unreachable!("the history is read");
         };
         assert_eq!(taken_up(&mut taken, history), Ok(()));
-        let without = opened(&held);
-        assert_eq!(judge(&taken).converted(), judge(&without).converted());
-        let made = format!("{:?}", judge(&taken).converted());
-        assert!(!made.contains("RE-2"));
-        assert!(!made.contains("First"));
+        let judged = judge(&taken);
+        let Converted::Invoice(_) = judged.converted() else {
+            unreachable!("the draft of the test becomes an invoice");
+        };
+        assert_eq!(judged.converted(), judge(&opened(&held)).converted());
+        let made = format!("{:?}", judged.converted());
+        assert!(made.contains("RE-KEPT"));
+        assert!(!made.contains("RE-2026-001"));
+        assert!(!made.contains("RE-UNDONE"));
+    }
+
+    // The table of Numbering::fits: empty ones standing behind the last the
+    // draft names. The second line was not read, and stays standing without
+    // anything once the third is removed; the same of the allowances of the
+    // first line, of which none is named any more. The steps that removed them
+    // go into the base over the limit.
+    #[test]
+    fn a_history_whose_base_ends_in_an_empty_line_is_taken_up() {
+        let allowance = |index| {
+            let mut within = line(0);
+            within.push(Occurrence {
+                group: bg::LINE_ALLOWANCE,
+                index,
+            });
+            within
+        };
+        let last = slot(bt::ITEM_NAME, line(2));
+        let inner = slot(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, allowance(1));
+        let entry = |place: &Slot, text: &str| {
+            Entry::new(place.term, text, Origin::Rule).in_occurrences(place.within.clone())
+        };
+        let mut held = Held::read_from(
+            "invoice.pdf".to_owned(),
+            Arc::default(),
+            Vec::new(),
+            Draft {
+                entries: vec![
+                    entry(&slot(bt::ITEM_NAME, line(0)), "First"),
+                    entry(&last, "Third"),
+                    entry(&inner, "1.00"),
+                ],
+            },
+        );
+        for place in [last, inner] {
+            recorded(
+                &mut held,
+                Input::Change {
+                    place: NamedPlace::from(place),
+                    change: Change::Remove,
+                },
+            );
+        }
+        let number = slot(bt::INVOICE_NUMBER, Vec::new());
+        for step in 0..STEPS_LIMIT {
+            set(&mut held, &number, &format!("RE-{step}"));
+        }
+        assert_eq!(held.history.steps().len(), STEPS_LIMIT);
+        let mut again = opened(&held);
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(taken_up(&mut again, history), Ok(()));
     }
 
     // The table of Held::unsaved: a step moved, moved back, and one behind
@@ -1204,5 +1274,45 @@ mod tests {
         set(&mut held, &number, "RE-2");
         assert!(held.history.is_revising());
         assert!(!held.unsaved());
+    }
+
+    // What History::rename leaves alone: the first line discarded after a
+    // name was set in the second, the step that set it is revised and its
+    // value removed. The lines behind move up in the view; what the draft
+    // holds once the revising is left keeps the indexes it had.
+    #[test]
+    fn what_a_draft_holds_once_a_revising_is_left_keeps_its_indexes() {
+        let mut held = read_draft();
+        held.draft
+            .entries
+            .push(Entry::new(bt::ITEM_NAME, "Third", Origin::Rule).in_occurrences(line(2)));
+        let second = slot(bt::ITEM_NAME, line(1));
+        set(&mut held, &second, "Changed");
+        recorded(
+            &mut held,
+            Input::Discard(NamedGroup::from(GroupAt {
+                group: bg::LINE,
+                within: line(0),
+            })),
+        );
+        let began = Content::of(&held);
+        let step = held.history.steps()[0].id;
+        history::revise(&mut held, step);
+        recorded(
+            &mut held,
+            Input::Change {
+                place: NamedPlace::from(second),
+                change: Change::Remove,
+            },
+        );
+        assert!(held.history.is_revising());
+        assert!(
+            held.history
+                .content_left()
+                .is_some_and(|left| left.same_as(&began))
+        );
+        // Taken back, the draft stands as when the revising began.
+        history::back(&mut held);
+        assert!(Content::of(&held).same_as(&began));
     }
 }

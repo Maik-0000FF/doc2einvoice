@@ -715,6 +715,11 @@ impl History {
 
     /// Names the places of its steps as they are counted from now on. Only
     /// what the steps tell the interface is named by indexes.
+    ///
+    /// What the draft held when a revising began ([`History::content_left`])
+    /// keeps its indexes: leaving the revising makes the steps again from a
+    /// state kept, with the count of that state, and so counts as then. What
+    /// is renumbered meanwhile belongs to the view of the step revised.
     pub fn rename(&mut self, renumbered: &Renumbered) {
         for step in &mut self.order.steps {
             Arc::make_mut(step).did.rename(renumbered);

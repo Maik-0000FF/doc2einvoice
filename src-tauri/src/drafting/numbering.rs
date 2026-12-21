@@ -480,16 +480,21 @@ impl Numbering {
     /// Whether the count fits a draft, as a count read from a draft file
     /// must fit the draft it is kept with: each occurrence the draft names is
     /// counted, those that stand as standing, and each group counted can stand
-    /// where it is counted.
+    /// where it is counted. One without anything that never went stays
+    /// standing ([`settle`]), also once nothing stands behind it any more, so
+    /// more may stand than the draft names.
     ///
     /// | The count                                      | Fits           |
     /// |------------------------------------------------|----------------|
     /// | as the draft names its occurrences, with gone  | yes            |
     /// | ones behind those it names                     |                |
     /// | an occurrence the draft names not counted      | no             |
-    /// | more or fewer standing than the draft names    | no             |
-    /// | a group counted that holds nothing of the      | only where all |
-    /// | draft                                          | of it is gone  |
+    /// | one that stands in the draft, or one before    | no             |
+    /// | it, counted as gone                            |                |
+    /// | empty ones standing behind the last the draft  | yes            |
+    /// | names                                          |                |
+    /// | a group counted that holds nothing of the      | yes            |
+    /// | draft, its members standing empty or gone      |                |
     /// | a group counted where it cannot stand          | no             |
     #[must_use]
     pub fn fits<'a>(
@@ -507,13 +512,12 @@ impl Numbering {
         let named = counts.0.iter().all(|(counted, (all, stands))| {
             self.members.get(counted).is_some_and(|members| {
                 members.len() >= *all
-                    && members.iter().filter(|member| !member.gone).count() == *stands
+                    && members.iter().filter(|member| !member.gone).count() >= *stands
             })
         });
-        let placed = self.members.iter().all(|(counted, members)| {
+        let placed = self.members.keys().all(|counted| {
             let groups = counted.around.iter().map(|at| at.group);
             group_stands(counted.group, groups.chain([counted.group]))
-                && (counts.0.contains_key(counted) || members.iter().all(|member| member.gone))
         });
         named && placed
     }
