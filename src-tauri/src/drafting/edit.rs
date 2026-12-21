@@ -43,7 +43,7 @@ use doc2einvoice_model::{
 use super::conversion::invoice_profile;
 use super::demands::{demanded_places_beside, needed_at_least_once};
 use super::legal::{detected, law_check, legal_places, offered_places};
-use super::numbering::{Meant, Named, placed, set_aside_at};
+use super::numbering::{IdPath, Meant, Named, path_named, placed, set_aside_at};
 use super::session::Held;
 
 /// The most characters a value, the identifier of its scheme or the version
@@ -91,7 +91,7 @@ impl GroupAt {
 
 impl Slot {
     /// Whether an entry stands at this place.
-    fn holds(&self, entry: &Entry) -> bool {
+    pub(super) fn holds(&self, entry: &Entry) -> bool {
         entry.term == self.term && entry.within == self.within
     }
 }
@@ -112,6 +112,14 @@ pub struct NamedGroup {
     pub group: u16,
     /// The occurrences of the repeatable groups, outermost first.
     pub within: Vec<Named>,
+}
+
+impl NamedPlace {
+    /// Its occurrences by their identifiers; one without, by its index.
+    #[must_use]
+    pub fn path(&self) -> IdPath {
+        path_named(&self.within)
+    }
 }
 
 impl From<Slot> for NamedPlace {
@@ -325,6 +333,27 @@ pub fn apply_at(held: &mut Held, place: &NamedPlace, change: Change) -> Result<S
     let slot = Slot {
         term: place.term,
         within: placed(held, &place.within, meant)?,
+    };
+    apply(held, &slot, change)?;
+    Ok(slot)
+}
+
+/// Makes a change at a place of an occurrence that is gone, which is brought
+/// back first as a new one, with all that is set aside for it: what a step
+/// does that brought it back and was revised to another value. One that
+/// stands is changed as it is.
+///
+/// # Errors
+///
+/// As [`apply_at`].
+pub fn apply_brought_back(
+    held: &mut Held,
+    place: &NamedPlace,
+    change: Change,
+) -> Result<Slot, EditError> {
+    let slot = Slot {
+        term: place.term,
+        within: placed(held, &place.within, Meant::BroughtBack)?,
     };
     apply(held, &slot, change)?;
     Ok(slot)

@@ -27,9 +27,12 @@
 //! | stands, in the draft as it was read          | read is named as missing       |
 //! | such an index is filled, and that undone     | it is without anything again   |
 //!
-//! Everything that names an occurrence moves with it: the values, those set
-//! aside, the places added, and the steps of the history. So a step made
-//! before others were deleted is undone at the place it was made at.
+//! The values, those set aside and the places added move with their
+//! occurrence. The steps of the history name theirs by its identifier, and
+//! find it whatever its index is: a step made before others were deleted is
+//! undone at the place it was made at. No new occurrence gets an identifier a
+//! step gave to one of its own ([`Numbering::keep_given`]), also while that
+//! step is not made: each would take the other's for its own once both are.
 //!
 //! The count belongs to the open draft: a draft file holds the indexes alone,
 //! and the count of the base of its history beside it, which the steps name
@@ -58,6 +61,16 @@ pub struct Named {
     pub index: usize,
     /// Its identifier.
     pub id: Option<OccurrenceId>,
+}
+
+/// Occurrences named from outside by their identifiers; one without, as none
+/// a step of the history keeps, by its index.
+#[must_use]
+pub fn path_named(named: &[Named]) -> IdPath {
+    named
+        .iter()
+        .map(|each| (each.group, each.id.unwrap_or(each.index)))
+        .collect()
 }
 
 impl From<Occurrence> for Named {
@@ -97,10 +110,11 @@ struct Member {
     gone: bool,
 }
 
-/// The identifier the next occurrence of those counted together gets: one
-/// past the largest given. Identifiers are given once and never again, but
-/// not always in the order the occurrences came: a change done again names
-/// the one it made, as it made it.
+/// The identifier the next occurrence of those counted together gets, by
+/// them alone ([`Numbering::next_in`]): one past the largest given.
+/// Identifiers are given once and never again, but not always in the order
+/// the occurrences came: a change done again names the one it made, as it
+/// made it.
 ///
 /// | The identifiers given | The next |
 /// |-----------------------|----------|
@@ -172,9 +186,106 @@ pub struct Numbering {
     members: BTreeMap<Counted, Vec<Member>>,
     /// What got other indexes since the change at hand began.
     renumbered: Vec<Renumbered>,
+    /// The least identifier a new occurrence gets, by the path of those around
+    /// it and its group: past every one a step of the history gave.
+    given: BTreeMap<(IdPath, u16), OccurrenceId>,
 }
 
+/// Occurrences by their groups and identifiers, the outermost first.
+pub type IdPath = Vec<(u16, OccurrenceId)>;
+
 impl Numbering {
+    /// Keeps the identifiers the steps of a history gave to occurrences they
+    /// made, by their paths, from being given to another one.
+    pub fn keep_given<'a>(&mut self, made: impl Iterator<Item = &'a IdPath>) {
+        self.given.clear();
+        for path in made {
+            if let Some(((group, id), around)) = path.split_last() {
+                let least = self.given.entry((around.to_vec(), *group)).or_default();
+                *least = (*least).max(id + 1);
+            }
+        }
+    }
+
+    /// The identifier the next occurrence of a group gets within those around
+    /// it: past the largest counted there, and past those given by a step.
+    fn next_in(&self, around: &[Occurrence], group: u16) -> OccurrenceId {
+        next_id(self.beside(around, group)).max(self.least_in(around, group))
+    }
+
+    fn least_in(&self, around: &[Occurrence], group: u16) -> OccurrenceId {
+        if self.given.is_empty() {
+            return 0;
+        }
+        let path = (self.path_of(around), group);
+        self.given.get(&path).copied().unwrap_or_default()
+    }
+
+    /// Those counted together with each occurrence of a path. From one that is
+    /// not counted on there are none within it: at the index it would get,
+    /// another may stand.
+    fn beside_each(&self, path: &[(u16, OccurrenceId)]) -> Vec<&[Member]> {
+        let within = self.within_of(path);
+        let mut counted = true;
+        path.iter()
+            .enumerate()
+            .map(|(depth, (group, id))| {
+                if !counted {
+                    return &[][..];
+                }
+                let members = self.beside(&within[..depth], *group);
+                counted = members.iter().any(|member| member.id == *id);
+                members
+            })
+            .collect()
+    }
+
+    /// Whether a path leads into an occurrence that is counted and gone.
+    #[must_use]
+    pub fn is_gone(&self, path: &[(u16, OccurrenceId)]) -> bool {
+        let beside = self.beside_each(path);
+        path.iter()
+            .zip(beside)
+            .any(|((_, id), members)| members.iter().any(|member| member.id == *id && member.gone))
+    }
+
+    /// Whether every occurrence of a path is counted, also one gone.
+    #[must_use]
+    pub fn counts_path(&self, path: &[(u16, OccurrenceId)]) -> bool {
+        let beside = self.beside_each(path);
+        path.iter()
+            .zip(beside)
+            .all(|((_, id), members)| members.iter().any(|member| member.id == *id))
+    }
+
+    /// Whether a place named from outside is the one of a path.
+    ///
+    /// | An occurrence named                        | The same                  |
+    /// |--------------------------------------------|---------------------------|
+    /// | by the identifier of one counted           | where the path has it     |
+    /// | by the identifier the path has             | yes                       |
+    /// | by its index, or as one not counted yet    | at the index the path has |
+    /// |                                            | now                       |
+    #[must_use]
+    pub fn names(&self, named: &[Named], path: &[(u16, OccurrenceId)]) -> bool {
+        let within = self.within_of(path);
+        let beside = self.beside_each(path);
+        named.len() == path.len()
+            && named
+                .iter()
+                .zip(path)
+                .enumerate()
+                .all(|(depth, (each, at))| {
+                    let members = beside[depth];
+                    let counted = each
+                        .id
+                        .filter(|id| members.iter().any(|member| member.id == *id));
+                    each.group == at.0
+                        && (each.id == Some(at.1)
+                            || (counted.is_none() && each.index == within[depth].index))
+                })
+    }
+
     /// The identifiers of the occurrences a place shown stands in, the
     /// outermost first.
     ///
@@ -204,7 +315,7 @@ impl Numbering {
                     _ => {
                         stands = false;
                         let standing = members.iter().filter(|member| !member.gone).count();
-                        next_id(members) + at.index.saturating_sub(standing)
+                        self.next_in(&within[..depth], at.group) + at.index.saturating_sub(standing)
                     }
                 }
             })
@@ -305,25 +416,6 @@ impl Numbering {
             .all(|(depth, at)| at.index < self.beside(&within[..depth], at.group).len())
     }
 
-    /// The occurrences a place is named by as they are counted: each by the
-    /// index of its identifier, one without, or not counted, by the index it
-    /// was named by.
-    #[must_use]
-    pub fn index_of(&self, named: &[Named]) -> Vec<Occurrence> {
-        let mut within: Vec<Occurrence> = Vec::with_capacity(named.len());
-        for each in named {
-            let members = self.beside(&within, each.group);
-            let known = each
-                .id
-                .and_then(|id| members.iter().position(|member| member.id == id));
-            within.push(Occurrence {
-                group: each.group,
-                index: known.unwrap_or(each.index),
-            });
-        }
-        within
-    }
-
     /// The identifiers of the occurrences a place is named by, as the count
     /// has them before a change, each with whether it was named by its index
     /// behind the last that stands: one named by its identifier where it is
@@ -399,7 +491,7 @@ impl Numbering {
                 (Some(_), None) if made(&path) => {
                     new = true;
                     ready.push(Named {
-                        id: Some(next_id(members)),
+                        id: Some(self.next_in(&within, each.group)),
                         ..*each
                     });
                 }
@@ -501,7 +593,7 @@ impl Numbering {
         }
         Some(Self {
             members,
-            renumbered: Vec::new(),
+            ..Self::default()
         })
     }
 
@@ -650,9 +742,10 @@ pub fn counted(held: &Held) -> Numbering {
     }
     let mut numbering = held.numbering.clone();
     for (counted, (all, standing)) in counts.0 {
+        let least = numbering.least_in(&counted.around, counted.group);
         let members = numbering.members.entry(counted).or_default();
         for index in members.len()..all {
-            let id = next_id(members);
+            let id = next_id(members).max(least);
             members.push(Member {
                 id,
                 gone: index >= standing,
@@ -719,7 +812,7 @@ pub fn placed(
         let known = each
             .id
             .and_then(|id| members.iter().position(|member| member.id == id));
-        let next = each.id == Some(next_id(members));
+        let next = each.id == Some(held.numbering.next_in(&counted.around, counted.group));
         let index = match (each.id, known) {
             (_, Some(index)) => index,
             (Some(_), None) if next && meant != Meant::Filled => {
@@ -811,7 +904,7 @@ pub fn set_aside_at(held: &Held, term: u16, named: &[Named]) -> Option<Slot> {
 fn insert(held: &mut Held, counted: &Counted, at: usize) {
     let members = held.numbering.beside(&counted.around, counted.group);
     let count = members.len();
-    let id = next_id(members);
+    let id = held.numbering.next_in(&counted.around, counted.group);
     let to = (0..count).map(|old| old + usize::from(old >= at)).collect();
     renumber(
         held,

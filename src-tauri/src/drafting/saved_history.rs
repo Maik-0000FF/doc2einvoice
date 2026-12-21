@@ -217,6 +217,7 @@ struct SavedStep {
     id: u64,
     input: SavedInput,
     did: SavedDid,
+    at: Vec<SavedPath>,
     suppressed: bool,
     touched: Vec<SavedTouched>,
     profile: bool,
@@ -683,6 +684,7 @@ impl SavedStep {
             id: step.id,
             input: SavedInput::of(&step.input),
             did: SavedDid::of(&step.did),
+            at: step.at.iter().map(|path| path_of(path)).collect(),
             suppressed: step.suppressed,
             touched: step
                 .touched
@@ -705,6 +707,8 @@ impl SavedStep {
     fn into_step(self) -> Option<Step> {
         let input = self.input.into_input().filter(asked_soundly)?;
         let did = self.did.into_did().filter(|did| did_fits(&input, did))?;
+        let at: Vec<Vec<(u16, usize)>> = self.at.into_iter().map(into_path).collect();
+        let at_sound = at.iter().all(|path| path_on(path)) && did.stands_at(&at);
         let touched: Vec<Touched> = self
             .touched
             .into_iter()
@@ -722,9 +726,9 @@ impl SavedStep {
             .iter()
             .all(|place| term_by_number(place.term).is_some() && path_on(&place.path))
             && occurrences.iter().chain(&made).all(|path| path_on(path));
-        paths_sound.then_some(Step {
+        (paths_sound && at_sound).then_some(Step {
             id: self.id,
-            at: input.paths(),
+            at,
             input,
             did,
             suppressed: self.suppressed,
@@ -1036,6 +1040,13 @@ mod tests {
             }),
             damaged
         );
+        // A place of a step by no path, or by one through another group.
+        for at in [
+            serde_json::json!([]),
+            serde_json::json!([[{"group": bg::VAT_BREAKDOWN, "id": 0}]]),
+        ] {
+            assert_eq!(read_changed(|value| value["steps"][0]["at"] = at), damaged);
+        }
         // A path with an identifier too large to count on from.
         assert_eq!(
             read_changed(|value| {
@@ -1374,5 +1385,39 @@ mod tests {
         history::back(&mut held);
         assert!(!held.history.is_revising());
         assert!(Content::of(&held).same_as(&began));
+    }
+
+    // A step that brought a line back as a new one, behind the marker when
+    // the draft is saved: opened again, it still tells the new line, not the
+    // one that is gone.
+    #[test]
+    fn a_step_behind_the_marker_tells_the_line_it_brought_back() {
+        let mut held = read_draft();
+        recorded(
+            &mut held,
+            Input::Discard(NamedGroup::from(GroupAt {
+                group: bg::LINE,
+                within: line(0),
+            })),
+        );
+        let mut gone = NamedPlace::from(slot(bt::ITEM_NAME, line(1)));
+        gone.within[0].id = Some(0);
+        recorded(
+            &mut held,
+            Input::Change {
+                place: gone,
+                change: Change::Restore,
+            },
+        );
+        let place = held.history.steps()[1].at.clone();
+        assert_eq!(place, [vec![(bg::LINE, 2)]]);
+        history::seek(&mut held, 1, false);
+        let mut again = opened(&held);
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(taken_up(&mut again, history), Ok(()));
+        assert_eq!(again.history.steps()[1].at, place);
+        assert_eq!(again.history.steps()[1].did, held.history.steps()[1].did);
     }
 }
