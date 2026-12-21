@@ -251,7 +251,7 @@ impl Numbering {
     /// |                                    | told from all others           |                        |
     /// |------------------------------------|--------------------------------|------------------------|
     /// | stands                             | its own                        | its own                |
-    /// | is gone                            | its own, behind those standing | that it would come     |
+    /// | is gone                            | its own, behind those standing | that it would come      |
     /// |                                    |                                | back to                |
     /// | is not counted, as its step is not | behind all counted, in the     | that it would have if  |
     /// | made or was deleted                | order of the identifiers       | all of those were made |
@@ -288,6 +288,23 @@ impl Numbering {
                 (at, shown)
             })
             .collect()
+    }
+
+    /// The place shown in the stead of one a step stands at, where that is in
+    /// an occurrence not counted: where the invoice demands the group, its
+    /// field is shown there empty, by the identifiers of the next one. None
+    /// where the place itself is counted, standing or gone.
+    #[must_use]
+    pub fn in_stead_of(
+        &self,
+        path: &[(u16, OccurrenceId)],
+    ) -> Option<Vec<(Occurrence, OccurrenceId)>> {
+        if self.counts_path(path) {
+            return None;
+        }
+        let within = self.within_of(path);
+        let ids = self.ids_of(&within);
+        Some(within.into_iter().zip(ids).collect())
     }
 
     /// Notes the occurrences the step being revised stands in, or that none is:
@@ -460,27 +477,6 @@ impl Numbering {
                 let members = self.beside(&within[..depth], at.group);
                 members.get(at.index).map_or(at.index, |member| member.id)
             })
-            .collect()
-    }
-
-    /// The occurrences a place stands in as they are told to the user: one
-    /// that is gone by the index it would have if it came back.
-    #[must_use]
-    pub fn shown(&self, within: &[Occurrence]) -> Vec<Occurrence> {
-        let indexes = within.iter().enumerate().map(|(depth, at)| {
-            let members = self.beside(&within[..depth], at.group);
-            match members.get(at.index) {
-                Some(gone) if gone.gone => members
-                    .iter()
-                    .filter(|each| !each.gone && each.id < gone.id)
-                    .count(),
-                _ => at.index,
-            }
-        });
-        let groups = within.iter().map(|at| at.group);
-        groups
-            .zip(indexes)
-            .map(|(group, index)| Occurrence { group, index })
             .collect()
     }
 
@@ -1190,7 +1186,7 @@ mod tests {
 
     use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, bg, bt};
 
-    use super::{Named, OCCURRENCES_LIMIT, can_be_counted, counted, identify};
+    use super::{Named, OCCURRENCES_LIMIT, Uncounted, can_be_counted, counted, identify};
     use crate::drafting::edit::{Change, EditError, NamedGroup, NamedPlace, Slot};
     use crate::drafting::history::{Input, dependents, record, suppress};
     use crate::drafting::session::Held;
@@ -1426,7 +1422,11 @@ mod tests {
         assert_eq!(delete(&mut held, known(1)), Ok(()));
         assert_eq!(delete(&mut held, known(2)), Ok(()));
         // A, D, then B and C, which are gone.
-        let shown = |index| held.numbering.shown(&[line(index)])[0].index;
+        let numbering = &held.numbering;
+        let shown = |index| {
+            let path = numbering.path_of(&[line(index)]);
+            numbering.told(&path, &Uncounted::default())[0].1
+        };
         assert_eq!([0, 1, 2, 3].map(shown), [0, 1, 1, 1]);
         // One shown where none stands is the next, none of those gone.
         let ids = |index| held.numbering.ids_of(&[line(index)])[0];

@@ -3269,6 +3269,7 @@ describe('InvoiceDraft and undoing', () => {
     failed: false,
     kind: 'set',
     place: null,
+    inStead: null,
     path: [],
     term: null,
     ...part,
@@ -3512,19 +3513,23 @@ describe('InvoiceDraft and undoing', () => {
   });
 
   // A draft of two steps, the second resting on the first, both made.
-  async function twoSteps(marker = 2, suppressed = false): Promise<void> {
+  async function twoSteps(
+    marker = 2,
+    first: Partial<StepView> = {},
+    props: Record<string, unknown> = {},
+  ): Promise<void> {
     settings.start(DEFAULT_SETTINGS);
     const before = drafted(119, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
       const steps = [
-        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1', suppressed }),
+        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1', ...first }),
         step({ id: 2, kind: 'taxLaw' }),
       ];
       const history = { steps, marker, canBack: true, canOn: false };
       answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
       changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history } };
     }
-    prepare({ target });
+    prepare({ target, props });
     flushSync();
     await readNext();
   }
@@ -3581,7 +3586,7 @@ describe('InvoiceDraft and undoing', () => {
   });
 
   it('edits a suppressed step, then says it is not applied, with a way to unsuppress it', async () => {
-    await twoSteps(2, true);
+    await twoSteps(2, { suppressed: true });
     historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await vi.advanceTimersByTimeAsync(0);
     flushSync();
@@ -3594,7 +3599,64 @@ describe('InvoiceDraft and undoing', () => {
     );
     toast.shown?.action.run();
     await vi.advanceTimersByTimeAsync(0);
-    expect(movedSteps).toEqual(['revise 1', 'revise null', 'unsuppress 1']);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'make again 1']);
+  });
+
+  it('edits a suppressed step behind the marker, then offers to apply it by one button', async () => {
+    await twoSteps(0, { suppressed: true });
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]')?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.history.editedSuppressedRolledBack', {
+        name: `${i18n.termName('BT-112')} changed`,
+      }),
+    );
+    toast.shown?.action.run();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'make again 1', 'seek 1']);
+  });
+
+  it('says aloud alone that an edited step is not applied while the draft is covered', async () => {
+    let covered = $state(false);
+    await twoSteps(
+      2,
+      { suppressed: true },
+      {
+        get covered() {
+          return covered;
+        },
+      },
+    );
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    covered = true;
+    flushSync();
+    target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]')?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual(['revise 1', 'revise null']);
+    expect(toast.shown).toBeUndefined();
+  });
+
+  it('lights a step not made by the field demanded in its stead', async () => {
+    await twoSteps(2, {
+      suppressed: true,
+      place: { number: 2, within: [{ group: 17, index: 0, id: 0 }] },
+      inStead: { number: 2, within: [] },
+    });
+    const lit = (): boolean | undefined =>
+      historyChip(0)?.closest('.history-bar')?.querySelector('[data-lit]') !== null;
+    expect(lit()).toBe(false);
+    target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]')?.focus();
+    flushSync();
+    expect(lit()).toBe(true);
   });
 
   it('leaves the bar of the history out where the settings hide it', async () => {

@@ -664,6 +664,11 @@ pub struct StepView {
     /// together; none for an occurrence discarded, and for a change of the
     /// whole draft.
     pub place: Option<PlaceAt>,
+    /// The place shown in the stead of that one, where that is in an
+    /// occurrence that is not there now, as its step is not made: the field to
+    /// lead to, if the invoice demands it. None where the place is there, or
+    /// was deleted.
+    pub in_stead: Option<PlaceAt>,
     /// The groups the change concerns, outermost first: those the place
     /// stands in, or the occurrence discarded; empty for a term of the
     /// invoice itself and for the whole draft. An occurrence is named by the
@@ -720,6 +725,17 @@ impl StepView {
         };
         if let Some(place) = &mut self.place {
             place.within = told_within(at, numbering, uncounted);
+            let number = place.number;
+            self.in_stead = numbering.in_stead_of(at).map(|within| PlaceAt {
+                number,
+                within: within
+                    .into_iter()
+                    .map(|(at, id)| GroupOccurrence {
+                        id: Some(id),
+                        ..GroupOccurrence::from(at)
+                    })
+                    .collect(),
+            });
         }
         let repeating = self.path.iter_mut().filter(|step| step.index.is_some());
         let told = at.iter().zip(numbering.told(at, uncounted));
@@ -746,6 +762,7 @@ impl StepView {
             id: step.id,
             kind,
             place: Some(PlaceAt::of(slot)),
+            in_stead: None,
             path: path_of(slot.term, &slot.within),
             term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
             value: step.value().map(str::to_owned),
@@ -757,6 +774,7 @@ impl StepView {
             id: step.id,
             kind,
             place: None,
+            in_stead: None,
             path,
             term: None,
             value: None,
@@ -1456,12 +1474,13 @@ fn told_within(
 
 impl MovedView {
     /// The step of a change that was taken back or done again, as the
-    /// interface is told of it.
+    /// interface is told of it: by the numbers the bar of the history gives,
+    /// beside all its steps.
     #[must_use]
-    pub fn of(step: &Step, numbering: &Numbering) -> Self {
+    pub fn of(step: &Step, history: &History, numbering: &Numbering) -> Self {
         let places: BTreeSet<(u16, &IdPath)> = step.places().collect();
-        let uncounted =
-            numbering.uncounted(step.at().iter().chain(places.iter().map(|(_, path)| *path)));
+        let own = step.at().iter().chain(places.iter().map(|(_, path)| *path));
+        let uncounted = history.uncounted_with(numbering, own);
         Self {
             step: StepView::of(step, false).told(step, numbering, &uncounted),
             places: places

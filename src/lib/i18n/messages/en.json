@@ -325,6 +325,8 @@
   "draft.history.stepHint": "Double-click to edit · Drag to reorder · Right-click for more options",
   "draft.history.editedRolledBack": "{name}, but it is after the history marker, so it is not applied: move the marker past it to see the result",
   "draft.history.editedSuppressed": "{name}, but it is suppressed, so it is not applied: unsuppress it to see the result",
+  "draft.history.editedSuppressedRolledBack": "{name}, but it is suppressed and after the history marker, so it is not applied: unsuppress it and move the marker past it to see the result",
+  "draft.history.apply": "Apply change",
   "draft.history.markerPast": "Move marker past it",
   "toast.close": "Dismiss notification",
   "draft.placeholder": "e.g. {example}",

@@ -293,7 +293,9 @@ fn went(
     changed.map_or(EditOutcome::Closed, |(action, held)| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
         moved: match action {
-            Some(Action::Changed(step)) => Some(MovedView::of(&step, &held.numbering)),
+            Some(Action::Changed(step)) => {
+                Some(MovedView::of(&step, &held.history, &held.numbering))
+            }
             _ => None,
         },
     })

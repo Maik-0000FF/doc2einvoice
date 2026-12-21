@@ -25,6 +25,7 @@ function step(part: Partial<StepView>): StepView {
     id: 1,
     kind: 'set',
     place: null,
+    inStead: null,
     path: [],
     term: null,
     value: null,

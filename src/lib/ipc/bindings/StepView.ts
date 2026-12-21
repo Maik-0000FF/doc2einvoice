@@ -23,6 +23,13 @@ kind: StepKind,
  */
 place: PlaceAt | null, 
 /**
+ * The place shown in the stead of that one, where that is in an
+ * occurrence that is not there now, as its step is not made: the field to
+ * lead to, if the invoice demands it. None where the place is there, or
+ * was deleted.
+ */
+inStead: PlaceAt | null, 
+/**
  * The groups the change concerns, outermost first: those the place
  * stands in, or the occurrence discarded; empty for a term of the
  * invoice itself and for the whole draft. An occurrence is named by the

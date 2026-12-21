@@ -1777,6 +1777,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return step.place === null ? undefined : placeKey(step.place.number, step.place.within);
   }
 
+  // The key of the field to show for a step: that of its place, or of the one
+  // the invoice demands in its stead while the step is not made.
+  function stepFieldKey(step: StepView): string | undefined {
+    const place = step.inStead ?? step.place;
+    return place === null ? undefined : placeKey(place.number, place.within);
+  }
+
   // The step under the pointer or the focus in the bar of the history: its
   // values are marked in the PDF, as those of a field are.
   let stepPointed = $state<number>();
@@ -2054,10 +2061,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | with the focus; what is typed     |
   // |                                      | there takes the place of its value |
   // | the focus leaves the field           | the marker back where it stood    |
-  // | it stands behind the marker then     | told so, with a button that moves |
-  // |                                      | the marker past it                |
-  // | it stands before it, and is          | told so, with a button that       |
-  // | suppressed                           | unsuppresses it                   |
+  // | it is not applied then, as it stands | told so, with a button that       |
+  // | behind the marker, is suppressed, or | applies it: past the marker,      |
+  // | both                                 | unsuppressed with those it rests  |
+  // |                                      | on, or both                       |
+  // | the same, another draft shown or     | told aloud alone: a button would  |
+  // | the draft covered                    | stand over what it is not about   |
   // | of no field                          | nothing                           |
   async function editStep(id: number): Promise<void> {
     const step = draft?.history.steps.find((each) => each.id === id);
@@ -2086,26 +2095,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (history === undefined || step === undefined) {
       return;
     }
-    if (at < history.marker) {
-      if (step.suppressed) {
-        toast.tell({
-          text: i18n.t('draft.history.editedSuppressed', { name: stepName(step) }),
-          action: {
-            label: i18n.t('draft.history.unsuppress'),
-            run: () => {
-              void change(WHOLE_DRAFT, (draftId) => historySuppress(draftId, [step.id], false));
-            },
-          },
-        });
-      }
+    const behind = at >= history.marker;
+    if (!behind && !step.suppressed) {
       return;
     }
+    const [text, label] = !step.suppressed
+      ? (['draft.history.editedRolledBack', 'draft.history.markerPast'] as const)
+      : behind
+        ? (['draft.history.editedSuppressedRolledBack', 'draft.history.apply'] as const)
+        : (['draft.history.editedSuppressed', 'draft.history.unsuppress'] as const);
+    const message = i18n.t(text, { name: stepName(step) });
+    if (covered) {
+      announce(message);
+      return;
+    }
+    const apply = async (): Promise<void> => {
+      if (step.suppressed) {
+        await change(WHOLE_DRAFT, (draftId) => historyTakeAlone(draftId, step.id, false));
+      }
+      if (behind) {
+        await seekHistory(at + 1, false);
+      }
+    };
     toast.tell({
-      text: i18n.t('draft.history.editedRolledBack', { name: stepName(step) }),
+      text: message,
       action: {
-        label: i18n.t('draft.history.markerPast'),
+        label: i18n.t(label),
         run: () => {
-          void seekHistory(at + 1, false);
+          void apply();
         },
       },
     });
@@ -2135,7 +2152,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return [];
     }
     return history.steps.map((step, at) => {
-      const key = stepKey(step);
+      const key = stepFieldKey(step);
       return {
         id: step.id,
         icon: stepIcon(step),
@@ -2162,7 +2179,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return rowMarks(pointedRow);
     }
     const step = draft?.history.steps.find((each) => each.id === stepPointed);
-    return step === undefined ? [] : marksAt(stepKey(step));
+    return step === undefined ? [] : marksAt(stepFieldKey(step));
   });
 
   // The values of the field being edited are framed; those of a folded row
@@ -2189,7 +2206,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (step === undefined) {
       return;
     }
-    const key = stepKey(step);
+    const key = stepFieldKey(step);
     const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
     if (key !== undefined && path !== undefined) {
       fieldChosen = key;
