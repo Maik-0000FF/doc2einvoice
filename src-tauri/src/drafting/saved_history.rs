@@ -724,6 +724,7 @@ impl SavedStep {
             && occurrences.iter().chain(&made).all(|path| path_on(path));
         paths_sound.then_some(Step {
             id: self.id,
+            at: input.paths(),
             input,
             did,
             suppressed: self.suppressed,
@@ -1329,9 +1330,9 @@ mod tests {
         held
     }
 
-    // The table of History::rename: the revising left with nothing changed,
-    // and with the field changed and back again, the marker moved for the
-    // view or just behind the step from the first.
+    // The revising left with nothing changed, and with the field changed and
+    // back again, the marker moved for the view or just behind the step from
+    // the first: the draft holds what it held, at the same indexes.
     #[test]
     fn a_draft_comes_back_to_the_indexes_it_had_when_a_revising_is_left() {
         for marker in [2, 1] {
@@ -1346,11 +1347,6 @@ mod tests {
                     set(&mut held, &second, "Another");
                     set(&mut held, &second, "Changed");
                 }
-                assert!(
-                    held.history
-                        .content_left()
-                        .is_some_and(|left| left.same_as(&began))
-                );
                 history::revised(&mut held);
                 assert!(!held.history.is_revising());
                 assert!(Content::of(&held).same_as(&began));
@@ -1358,12 +1354,11 @@ mod tests {
         }
     }
 
-    // What History::rename leaves alone: the value of the step revised
-    // removed, the line behind moves up in the view; what the draft held when
-    // the revising began keeps its indexes. Taken back, the draft holds just
-    // that.
+    // The value of the step revised removed, the line behind moves up in the
+    // view. Taken back, the draft holds what it held when the revising began,
+    // at the same indexes.
     #[test]
-    fn what_a_draft_held_when_a_revising_began_is_not_renumbered() {
+    fn a_line_removed_while_a_step_is_revised_comes_back_at_its_index() {
         let mut held = renumbered();
         let began = Content::of(&held);
         let step = held.history.steps()[0].id;
@@ -1376,11 +1371,6 @@ mod tests {
             },
         );
         assert!(held.history.is_revising());
-        assert!(
-            held.history
-                .content_left()
-                .is_some_and(|left| left.same_as(&began))
-        );
         history::back(&mut held);
         assert!(!held.history.is_revising());
         assert!(Content::of(&held).same_as(&began));

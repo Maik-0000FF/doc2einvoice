@@ -296,6 +296,34 @@ impl Numbering {
         within
     }
 
+    /// Whether every occurrence a place stands in is counted, also one gone.
+    #[must_use]
+    pub fn counts(&self, within: &[Occurrence]) -> bool {
+        within
+            .iter()
+            .enumerate()
+            .all(|(depth, at)| at.index < self.beside(&within[..depth], at.group).len())
+    }
+
+    /// The occurrences a place is named by as they are counted: each by the
+    /// index of its identifier, one without, or not counted, by the index it
+    /// was named by.
+    #[must_use]
+    pub fn index_of(&self, named: &[Named]) -> Vec<Occurrence> {
+        let mut within: Vec<Occurrence> = Vec::with_capacity(named.len());
+        for each in named {
+            let members = self.beside(&within, each.group);
+            let known = each
+                .id
+                .and_then(|id| members.iter().position(|member| member.id == id));
+            within.push(Occurrence {
+                group: each.group,
+                index: known.unwrap_or(each.index),
+            });
+        }
+        within
+    }
+
     /// The identifiers of the occurrences a place is named by, as the count
     /// has them before a change, each with whether it was named by its index
     /// behind the last that stands: one named by its identifier where it is
@@ -520,9 +548,7 @@ impl Numbering {
         let placed = self.members.keys().all(|counted| {
             let groups = counted.around.iter().map(|at| at.group);
             group_stands(counted.group, groups.chain([counted.group]))
-                && counted.around.iter().enumerate().all(|(depth, at)| {
-                    at.index < self.beside(&counted.around[..depth], at.group).len()
-                })
+                && self.counts(&counted.around)
         });
         named && placed
     }
@@ -910,8 +936,8 @@ fn put_in_order(held: &mut Held, counted: Counted) {
     renumber(held, Renumbered { counted, to });
 }
 
-/// Names every place of the draft and of its history as it is named from now
-/// on.
+/// Names every place of the draft as it is named from now on. Its history
+/// names its places by identifiers.
 fn renumber(held: &mut Held, renumbered: Renumbered) {
     if renumbered.to.iter().copied().eq(0..renumbered.to.len()) {
         return;
@@ -943,7 +969,6 @@ fn renumber(held: &mut Held, renumbered: Renumbered) {
             (counted, members)
         })
         .collect();
-    held.history.rename(&renumbered);
     held.numbering.renumbered.push(renumbered);
 }
 

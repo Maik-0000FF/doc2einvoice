@@ -162,10 +162,9 @@ impl Held {
     /// its history stands otherwise.
     ///
     /// While a step is revised, the view shows the draft with the marker just
-    /// behind it; what is saved is the draft once the revising is left. That
-    /// is compared without making any step again: the content kept when the
-    /// revising began ([`History::content_left`]), and the steps, whose step
-    /// revised asks for something else once its field is changed.
+    /// behind it; what is saved is the draft once the revising is left. The
+    /// steps alone tell that: made of the same base, the same steps leave the
+    /// same draft, so none has to be made again to compare what it holds.
     ///
     /// | The draft                                        | Unsaved |
     /// |--------------------------------------------------|---------|
@@ -183,6 +182,7 @@ impl Held {
     /// | a step taken up to be revised, nothing changed   | no      |
     /// | a step revised, its field changed                | yes     |
     /// | a step revised, its field changed and back again | no      |
+    /// | the same, the step taken up anew in between      | no      |
     /// | saved while a step is revised: the revising is   | no      |
     /// | left once the file is written                    |         |
     /// | saved, the history too large and left out, a     | no      |
@@ -193,20 +193,16 @@ impl Held {
         if self.revision == self.saved_revision {
             return false;
         }
-        let content_differs = |now: &Content| {
+        let steps_differ = self
+            .saved_steps
+            .as_ref()
+            .is_none_or(|saved| !self.history.stands_as(saved));
+        let content_differs = || {
             self.saved_content
                 .as_ref()
-                .is_none_or(|saved| !saved.same_as(now))
+                .is_none_or(|saved| !saved.same_as(&Content::of(self)))
         };
-        let values = match self.history.content_left() {
-            Some(left) => content_differs(left),
-            None => content_differs(&Content::of(self)),
-        };
-        values
-            || self
-                .saved_steps
-                .as_ref()
-                .is_none_or(|saved| !self.history.stands_as(saved))
+        steps_differ || (!self.history.is_revising() && content_differs())
     }
 
     /// The draft with the text of its pages, kept for the view.

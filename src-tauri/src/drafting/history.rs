@@ -93,19 +93,23 @@ pub enum Did {
 }
 
 impl Did {
-    /// Names its places as they are counted from now on.
-    fn rename(&mut self, renumbered: &Renumbered) {
+    /// The occurrences each of its places stands in, in the order its input
+    /// names them.
+    fn withins_mut(&mut self) -> Vec<&mut Vec<Occurrence>> {
         match self {
             Self::Set(slot) | Self::Emptied(slot) | Self::Removed(slot) | Self::Restored(slot) => {
-                renumbered.rename(&mut slot.within);
+                vec![&mut slot.within]
             }
-            Self::Added(slots) => {
-                for slot in slots {
-                    renumbered.rename(&mut slot.within);
-                }
-            }
-            Self::Discarded(group) => renumbered.rename(&mut group.within),
-            Self::Standard | Self::TaxLaw => {}
+            Self::Added(slots) => slots.iter_mut().map(|slot| &mut slot.within).collect(),
+            Self::Discarded(group) => vec![&mut group.within],
+            Self::Standard | Self::TaxLaw => Vec::new(),
+        }
+    }
+
+    /// Names its places as they are counted from now on.
+    fn rename(&mut self, renumbered: &Renumbered) {
+        for within in self.withins_mut() {
+            renumbered.rename(within);
         }
     }
 }
@@ -160,6 +164,23 @@ impl Input {
                 held.check_by(*choice);
                 Ok(Did::TaxLaw)
             }
+        }
+    }
+
+    /// The places it names by their paths, in their order; an occurrence
+    /// without an identifier, as none a step keeps, by its index.
+    pub(super) fn paths(&self) -> Vec<Path> {
+        let path = |within: &Vec<Named>| -> Path {
+            within
+                .iter()
+                .map(|named| (named.group, named.id.unwrap_or(named.index)))
+                .collect()
+        };
+        match self {
+            Self::Change { place, .. } => vec![path(&place.within)],
+            Self::Add(places) => places.iter().map(|place| path(&place.within)).collect(),
+            Self::Discard(group) => vec![path(&group.within)],
+            Self::Profile(_) | Self::TaxLaw(_) => Vec::new(),
         }
     }
 
@@ -331,6 +352,9 @@ pub struct Step {
     /// What it did when it was made last, at the places as they are
     /// counted now.
     pub did: Did,
+    /// The places of what it did by their paths, in the same order: found by
+    /// them again however the occurrences are counted.
+    pub(super) at: Vec<Path>,
     /// Whether it is left out of the draft though it stands before the
     /// marker.
     pub suppressed: bool,
@@ -357,6 +381,17 @@ pub(super) struct Touched {
 }
 
 impl Step {
+    /// Names what a step did at the places as they are counted now.
+    fn tell(step: &mut Arc<Self>, numbering: &Numbering) {
+        let now: Vec<_> = step.at.iter().map(|at| numbering.within_of(at)).collect();
+        if withins(&step.did) != now {
+            let step = Arc::make_mut(step);
+            for (within, now) in step.did.withins_mut().into_iter().zip(now) {
+                *within = now;
+            }
+        }
+    }
+
     /// The places it touched, in their order, as they are counted now.
     #[must_use]
     pub fn places(&self, numbering: &Numbering) -> Vec<Slot> {
@@ -539,10 +574,6 @@ pub struct History {
     moving: Option<Order>,
     /// The step being revised, while its field is edited ([`revise`]).
     revising: Option<Revising>,
-    /// What the draft held when the revising began: what it holds once the
-    /// revising is left, as long as no step changed since. Read only while a
-    /// step is revised.
-    left: Option<Arc<Content>>,
     /// The identifier of the next step.
     next: StepId,
 }
@@ -607,15 +638,6 @@ impl History {
     #[must_use]
     pub fn step_revised(&self) -> Option<StepId> {
         self.revising.map(|revising| revising.id)
-    }
-
-    /// While a step is revised, what the draft held when the revising
-    /// began; none otherwise. Changing the step revised changes what it asks
-    /// for, which [`History::stands_as`] tells, so this is what the draft
-    /// holds once the revising is left as long as the steps stand as then.
-    #[must_use]
-    pub fn content_left(&self) -> Option<&Content> {
-        self.revising.and(self.left.as_deref())
     }
 
     /// Where the marker stands for what is kept of the history: while a step
@@ -719,32 +741,19 @@ impl History {
         })
     }
 
-    /// Names the places of its steps as they are counted from now on. Only
-    /// what the steps tell the interface is named by indexes.
-    ///
-    /// What the draft held when a revising began ([`History::content_left`])
-    /// keeps its indexes. It counts only as long as the steps stand as then,
-    /// and the draft comes back to those very indexes:
-    ///
-    /// | Leaving the revising, the steps as then       | The draft counts      |
-    /// |-----------------------------------------------|-----------------------|
-    /// | the marker moved for the view                 | as then: made again   |
-    /// |                                               | from a state kept,    |
-    /// |                                               | with its count        |
-    /// | the marker just behind the step from the      | as then: never        |
-    /// | first, nothing changed                        | counted anew          |
-    /// | the same, the field changed and back again    | as then: each change  |
-    /// |                                               | made the steps again  |
-    pub fn rename(&mut self, renumbered: &Renumbered) {
+    /// Names what every step did at the places as they are counted now: what
+    /// the interface is told of a step is named by indexes, and another step
+    /// made, not made any more or made again counts the occurrences anew,
+    /// also for the steps before it and behind the marker.
+    fn tell_places(&mut self, numbering: &Numbering) {
         for step in &mut self.order.steps {
-            Arc::make_mut(step).did.rename(renumbered);
+            Step::tell(step, numbering);
         }
     }
 
     fn take(&mut self, action: Action) {
         self.settle_moving();
         self.revising = None;
-        self.left = None;
         self.back.push(Taken {
             action,
             before: self.order.clone(),
@@ -839,7 +848,7 @@ fn resolved(mut input: Input, did: &Did, before: &Held, after: &Held) -> Input {
 fn made(
     held: &mut Held,
     make: impl FnOnce(&mut Held) -> Result<Did, EditError>,
-) -> Result<(Did, Content, Held), EditError> {
+) -> Result<Changed, EditError> {
     numbering::begin(held);
     let whole = held.clone();
     let mut did = match make(held) {
@@ -859,7 +868,18 @@ fn made(
         before.rename(renumbered);
         did.rename(renumbered);
     }
-    Ok((did, before, whole))
+    Ok(Changed { did, before, whole })
+}
+
+/// A change just made of a draft.
+struct Changed {
+    /// What it did.
+    did: Did,
+    /// What the draft held before it, its places as they are counted after
+    /// it.
+    before: Content,
+    /// The draft before it, as it was counted then.
+    whole: Held,
 }
 
 /// Makes a change of a draft and keeps it as a step at the marker, the
@@ -880,20 +900,46 @@ fn made(
 ///
 /// Returns why the change was refused.
 pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
-    // A change elsewhere while a step is revised ends the revising first:
-    // the marker goes back, so that the change follows every step made.
-    let in_place = revises_place_of(held, &input);
-    if !in_place {
-        revised(held);
+    if let Input::Change { place, change } = &input
+        && let Some(at) = step_revised_at(held, place, change)
+    {
+        return revise_in_place(held, at, change);
     }
-    let (did, before, whole) = made(held, |held| input.make(held))?;
-    let after = Content::of(held);
-    if before.same_as(&after) {
+    // A change elsewhere while a step is revised ends the revising first: the
+    // marker goes back, so that the change follows every step made.
+    revised(held);
+    let made = made(held, |held| input.make(held))?;
+    if made.before.same_as(&Content::of(held)) {
         // A value set again went to the end of all: no step tells of it, so
         // that it stays where the steps find it.
-        held.draft.entries = whole.draft.entries;
+        held.draft.entries = made.whole.draft.entries;
         return Ok(());
     }
+    let input = resolved(input, &made.did, &made.whole, held);
+    let step = Arc::new(step_of(held, held.history.next, input, &made));
+    let history = &mut held.history;
+    history.next += 1;
+    history
+        .base
+        .get_or_insert_with(|| Arc::new(State::of(&made.whole)));
+    history.take(Action::Changed(Arc::clone(&step)));
+    let marker = history.order.marker.min(history.order.steps.len());
+    // The states kept from here on hold other steps now.
+    history.kept.retain(|at, _| *at <= marker);
+    history.order.steps.insert(marker, step);
+    history.order.marker = marker + 1;
+    if history.order.steps.len() > STEPS_LIMIT {
+        fold_oldest(held);
+    }
+    held.history.tell_places(&held.numbering);
+    Ok(())
+}
+
+/// A change just made of the draft as a step under the identifier given:
+/// what it touched, by the draft before it and as it stands now.
+fn step_of(held: &Held, id: StepId, input: Input, made: &Changed) -> Step {
+    let Changed { did, before, whole } = made;
+    let after = Content::of(held);
     let numbering = &held.numbering;
     let touched = before
         .changed_places(&after)
@@ -908,7 +954,7 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
             Touched {
                 term: slot.term,
                 path: numbering.path_of(&slot.within),
-                before: first(&before),
+                before: first(before),
                 after: first(&after),
             }
         })
@@ -923,36 +969,35 @@ pub fn record(held: &mut Held, input: Input) -> Result<(), EditError> {
         .difference(&counted_before)
         .cloned()
         .collect();
-    let step = Arc::new(Step {
-        id: held.history.next,
-        input: resolved(input, &did, &whole, held),
-        did,
+    Step {
+        id,
+        at: paths_of(numbering, did, &input),
+        input,
+        did: did.clone(),
         suppressed: false,
         touched,
         profile: before.profile != after.profile,
         law: before.law != after.law,
         occurrences,
         made,
-    });
-    if in_place {
-        revised_in_place(held, step);
-        return Ok(());
     }
-    let history = &mut held.history;
-    history.next += 1;
-    history
-        .base
-        .get_or_insert_with(|| Arc::new(State::of(&whole)));
-    history.take(Action::Changed(Arc::clone(&step)));
-    let marker = history.order.marker.min(history.order.steps.len());
-    // The states kept from here on hold other steps now.
-    history.kept.retain(|at, _| *at <= marker);
-    history.order.steps.insert(marker, step);
-    history.order.marker = marker + 1;
-    if history.order.steps.len() > STEPS_LIMIT {
-        fold_oldest(held);
-    }
-    Ok(())
+}
+
+/// The places of what a step did, by their paths. One in an occurrence that
+/// is not counted, as where a step found nothing to remove, has the path the
+/// step asked for.
+fn paths_of(numbering: &Numbering, did: &Did, input: &Input) -> Vec<Path> {
+    withins(did)
+        .iter()
+        .zip(input.paths())
+        .map(|(within, asked)| {
+            if numbering.counts(within) {
+                numbering.path_of(within)
+            } else {
+                asked
+            }
+        })
+        .collect()
 }
 
 /// Puts the oldest step into the base: made of it where it stands before the
@@ -988,7 +1033,9 @@ fn fold_oldest(held: &mut Held) {
     // An order the base can stand for: the oldest first, made as it is now.
     let shifted = |order: &mut Order| {
         let fits = order.steps.first().is_some_and(|first| {
-            first.id == oldest.id && (order.marker > 0 && !first.suppressed) == made
+            first.id == oldest.id
+                && first.input == oldest.input
+                && (order.marker > 0 && !first.suppressed) == made
         });
         if fits {
             order.steps.remove(0);
@@ -1023,25 +1070,84 @@ fn fold_oldest(held: &mut Held) {
 /// occurrences it makes get the identifiers it gave them the first time,
 /// those it names and those it makes on the way, as one brought back.
 fn make_again(held: &mut Held, step: &Step) -> Result<Made, EditError> {
-    let mut input = step.input.clone();
+    let before = first_values(held, &step.touched);
+    let Changed { did, .. } = made_as(held, &step.input, &step.made)?;
+    let at = paths_of(&held.numbering, &did, &step.input);
+    let after = first_values(held, &step.touched);
+    Ok(Made {
+        did,
+        at,
+        before,
+        after,
+    })
+}
+
+/// Makes what was asked for of the draft as it stands, each occurrence named
+/// by its identifier; those it makes get the identifiers in `given`, those
+/// it gave them the first time.
+fn made_as(held: &mut Held, input: &Input, given: &BTreeSet<Path>) -> Result<Changed, EditError> {
+    let mut input = input.clone();
     for named in input.named_mut() {
         *named = held
             .numbering
-            .again(named, |path| step.made.contains(path))
+            .again(named, |path| given.contains(path))
             .ok_or(EditError::Gone)?;
     }
     let counted = numbering::paths(&held.numbering);
-    let before = first_values(held, &step.touched);
-    let (mut did, _, _) = made(held, |held| input.make(held))?;
-    given_again(held, &counted, &step.made, &mut did);
-    let after = first_values(held, &step.touched);
-    Ok(Made { did, before, after })
+    let mut made = made(held, |held| make_or_leave(held, &input))?;
+    let renamed = held.numbering.renumbered().len();
+    given_again(held, &counted, given, &mut made.did);
+    for renumbered in &held.numbering.renumbered()[renamed..] {
+        made.before.rename(renumbered);
+    }
+    Ok(made)
+}
+
+/// Makes what a step asks for. One that asks for what is so already is made
+/// all the same, and changes nothing: the steps before it may have changed
+/// since it was asked for, or it was revised to what stands without it.
+///
+/// | The step                                     | The draft before | Made        |
+/// |----------------------------------------------|------------------|-------------|
+/// | brings back what was read                    | holds it there   | yes, as is  |
+/// | removes a place                              | has nothing      | yes, as is  |
+/// |                                              | there            |             |
+/// | either, in an occurrence that is gone        | any              | no: refused |
+/// | anything else                                | any              | as asked    |
+fn make_or_leave(held: &mut Held, input: &Input) -> Result<Did, EditError> {
+    let Input::Change {
+        place,
+        change: change @ (Change::Remove | Change::Restore),
+    } = input
+    else {
+        return input.make(held);
+    };
+    let whole = held.clone();
+    input.make(held).or_else(|error| {
+        // What was made ready for it goes again.
+        *held = whole;
+        let slot = Slot {
+            term: place.term,
+            within: held.numbering.index_of(&place.within),
+        };
+        if matches!(error, EditError::NothingThere | EditError::NothingToRestore)
+            && held.numbering.stands(&slot.within)
+        {
+            Ok(match change {
+                Change::Restore => Did::Restored(slot),
+                _ => Did::Removed(slot),
+            })
+        } else {
+            Err(error)
+        }
+    })
 }
 
 /// What a step did when it was made again, with the values it found at the
 /// places it touched and those it left there.
 struct Made {
     did: Did,
+    at: Vec<Path>,
     before: Vec<Option<String>>,
     after: Vec<Option<String>>,
 }
@@ -1141,10 +1247,16 @@ fn replay(held: &mut Held, from: usize) {
             continue;
         }
         match make_again(held, &step) {
-            Ok(Made { did, before, after }) => {
+            Ok(Made {
+                did,
+                at: places,
+                before,
+                after,
+            }) => {
                 // What it found and left is as the steps before it are now.
                 let step = Arc::make_mut(&mut history.order.steps[at]);
                 step.did = did;
+                step.at = places;
                 for ((touched, before), after) in step.touched.iter_mut().zip(before).zip(after) {
                     touched.before = before;
                     touched.after = after;
@@ -1155,6 +1267,7 @@ fn replay(held: &mut Held, from: usize) {
             }
         }
     }
+    history.tell_places(&held.numbering);
     held.history = history;
     held.count_change();
 }
@@ -1166,14 +1279,20 @@ fn same_order(one: &Order, other: &Order) -> bool {
     first_change(one, other) == usize::MAX
 }
 
-/// The first place at which two orders of the steps differ: a step, its
-/// suppression or the marker; none where they are the same.
+/// The first place at which two orders of the steps differ: a step, what it
+/// asks for, its suppression or the marker; none where they are the same.
+///
+/// | The orders                                   | The first place             |
+/// |----------------------------------------------|-----------------------------|
+/// | the same                                     | none                        |
+/// | another step, or one suppressed in one alone | that step                   |
+/// | a step revised, under its own identifier     | that step                   |
+/// | the marker elsewhere                         | the marker nearer the start |
+/// | several of these                             | the first of them           |
 fn first_change(one: &Order, other: &Order) -> usize {
-    let differs = one
-        .steps
-        .iter()
-        .zip(&other.steps)
-        .position(|(a, b)| a.id != b.id || a.suppressed != b.suppressed);
+    let differs = one.steps.iter().zip(&other.steps).position(|(a, b)| {
+        !Arc::ptr_eq(a, b) && (a.id != b.id || a.suppressed != b.suppressed || a.input != b.input)
+    });
     let shorter = one.steps.len().min(other.steps.len());
     let steps = differs.unwrap_or(if one.steps.len() == other.steps.len() {
         usize::MAX
@@ -1398,76 +1517,143 @@ pub fn delete(held: &mut Held, ids: &[StepId]) {
     replay(held, from);
 }
 
-// Whether a change is one at the place of the step being revised, as the
-// interface names places now: by the indexes of their occurrences.
-//
-// | Revising, the change                        | At its place |
-// | ------------------------------------------- | ------------ |
-// | at the place the step set, emptied, removed | yes          |
-// | or brought back                             |              |
-// | at another place, or of another kind        | no           |
-// | nothing is revised                          | no           |
-fn revises_place_of(held: &Held, input: &Input) -> bool {
-    let Some(revising) = held.history.revising else {
-        return false;
+/// Where the step being revised stands, if a change is one at its place, as
+/// the interface names places now: by the indexes of their occurrences.
+///
+/// | Revising, the change                        | At its place |
+/// |---------------------------------------------|--------------|
+/// | at the place the step set, emptied, removed | yes          |
+/// | or brought back, whatever its index was     |              |
+/// | when the step was made                      |              |
+/// | that adds the place, shown already          | no           |
+/// | at another place, or of another kind        | no           |
+/// | nothing is revised                          | no           |
+fn step_revised_at(held: &Held, place: &NamedPlace, change: &Change) -> Option<usize> {
+    let revising = held.history.revising?;
+    let steps = &held.history.order.steps;
+    let at = steps.iter().position(|step| step.id == revising.id)?;
+    let (Did::Set(slot) | Did::Emptied(slot) | Did::Removed(slot) | Did::Restored(slot)) =
+        &steps[at].did
+    else {
+        return None;
     };
-    let Input::Change { place, .. } = input else {
-        return false;
-    };
-    let slot = held
-        .history
-        .order
-        .steps
-        .iter()
-        .find(|step| step.id == revising.id)
-        .and_then(|step| match &step.did {
-            Did::Set(slot) | Did::Emptied(slot) | Did::Removed(slot) | Did::Restored(slot) => {
-                Some(slot)
-            }
-            _ => None,
-        });
-    slot.is_some_and(|slot| {
-        slot.term == place.term
-            && slot.within.len() == place.within.len()
-            && slot
-                .within
-                .iter()
-                .zip(&place.within)
-                .all(|(at, named)| at.group == named.group && at.index == named.index)
-    })
+    let same = slot.term == place.term
+        && slot.within.len() == place.within.len()
+        && slot
+            .within
+            .iter()
+            .zip(&place.within)
+            .all(|(at, named)| at.group == named.group && at.index == named.index);
+    (same && *change != Change::Add).then_some(at)
 }
 
-// A new step at the place of the step being revised, as [`revises_place_of`]
-// alone decides it, takes its place under its name: one action, taken back
-// to the step as it was and the marker where it stood before the revising.
-// A change elsewhere ended the revising before it was made.
-fn revised_in_place(held: &mut Held, step: Arc<Step>) {
+/// Makes the step being revised, at `at`, ask for another change at its
+/// place: one action, taken back to the step as it was and the marker where
+/// it stood before the revising. The change is made of the draft as it stood
+/// before the step, not of what the step left, so that the step is the one it
+/// would be had it been asked for so at first.
+///
+/// | The change                                   | The step                   |
+/// |----------------------------------------------|----------------------------|
+/// | another value                                | sets it, under its name,   |
+/// |                                              | in the occurrences it made |
+/// | what the draft shows with the step already   | as it was; nothing taken   |
+/// | what the draft held before the step          | asks for that, and changes |
+/// |                                              | nothing                    |
+/// | refused                                      | as it was, as the draft    |
+///
+/// # Errors
+///
+/// Returns why the change was refused.
+fn revise_in_place(held: &mut Held, at: usize, change: &Change) -> Result<(), EditError> {
+    let shown = held.clone();
+    let old = Arc::clone(&held.history.order.steps[at]);
+    held.history.order.marker = at;
+    replay(held, at);
+    let step = match changed_step(held, &old, change) {
+        Ok(step) => step,
+        Err(error) => {
+            *held = shown;
+            return Err(error);
+        }
+    };
+    if Content::of(held).same_as(&Content::of(&shown)) {
+        *held = shown;
+        return Ok(());
+    }
+    let mut before = shown.history.order.clone();
+    before.marker = shown.history.marker_kept();
+    let step = Arc::new(step);
     let history = &mut held.history;
-    let Some(revising) = history.revising else {
-        return;
-    };
-    let order = &history.order;
-    let Some(at) = order.steps.iter().position(|each| each.id == revising.id) else {
-        return;
-    };
-    let mut before = order.clone();
-    before.marker = revising.back_to.min(before.steps.len());
-    let mut replaced = Arc::unwrap_or_clone(step);
-    replaced.id = revising.id;
-    let replaced = Arc::new(replaced);
     history.back.push(Taken {
-        action: Action::Changed(Arc::clone(&replaced)),
+        action: Action::Changed(Arc::clone(&step)),
         before,
     });
     if history.back.len() > ACTIONS_LIMIT {
         history.back.remove(0);
     }
     history.on.clear();
-    history.kept.retain(|kept, _| *kept <= at);
-    history.order.steps[at] = replaced;
-    // Made again from it on, so that what it left before and after it is
-    // told as the order has it now.
+    history.order.steps[at] = step;
+    history.order.marker = at + 1;
     replay(held, at);
+    Ok(())
+}
+
+/// The step `old` asking for another change at its place, made of the draft
+/// as it stands before it. The place is named as the step named it; where
+/// that is an occurrence gone, which the step brought back as a new one, by
+/// the one it brought back.
+///
+/// The occurrences `old` made stay its own, also where the change makes
+/// none: the steps after it that stand in them find them again once it does.
+fn changed_step(held: &mut Held, old: &Step, change: &Change) -> Result<Step, EditError> {
+    let Input::Change { place, .. } = &old.input else {
+        return Err(EditError::NothingThere);
+    };
+    let asked = |place: &NamedPlace| Input::Change {
+        place: place.clone(),
+        change: change.clone(),
+    };
+    let mut input = asked(place);
+    let mut result = made_as(held, &input, &old.made);
+    if matches!(result, Err(EditError::Gone))
+        && let Some(path) = old.at.first()
+    {
+        let within = path.iter().zip(&place.within);
+        input = asked(&NamedPlace {
+            term: place.term,
+            within: within
+                .map(|((_, id), named)| Named {
+                    id: Some(*id),
+                    ..*named
+                })
+                .collect(),
+        });
+        result = made_as(held, &input, &old.made);
+    }
+    let mut step = step_of(held, old.id, input, &result?);
+    // Its own place is told also where it changes nothing there.
+    if let Some(path) = step.at.first()
+        && !step
+            .touched
+            .iter()
+            .any(|touched| touched.term == place.term && touched.path == *path)
+    {
+        let mut own = Touched {
+            term: place.term,
+            path: path.clone(),
+            before: None,
+            after: None,
+        };
+        let value = first_values(held, std::slice::from_ref(&own))
+            .pop()
+            .flatten();
+        own.before.clone_from(&value);
+        own.after = value;
+        step.touched.insert(0, own);
+    }
+    step.made.extend(old.made.iter().cloned());
+    Ok(step)
 }
 
 /// Begins to revise a step: the marker goes just behind it, as a state of
@@ -1487,7 +1673,6 @@ pub fn revise(held: &mut Held, id: StepId) {
         return;
     };
     let back_to = held.history.order.marker;
-    held.history.left = Some(Arc::new(Content::of(held)));
     held.history.revising = Some(Revising { id, back_to });
     let to = at + 1;
     if to != back_to {
@@ -1503,7 +1688,6 @@ pub fn revised(held: &mut Held) {
     let Some(revising) = held.history.revising.take() else {
         return;
     };
-    held.history.left = None;
     let back_to = revising.back_to.min(held.history.order.steps.len());
     let now = held.history.order.marker;
     if back_to != now {
@@ -1517,7 +1701,6 @@ pub fn revised(held: &mut Held) {
 pub fn back(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
     held.history.revising = None;
-    held.history.left = None;
     let taken = held.history.back.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -1534,7 +1717,6 @@ pub fn back(held: &mut Held) -> Option<Action> {
 pub fn on(held: &mut Held) -> Option<Action> {
     held.history.settle_moving();
     held.history.revising = None;
-    held.history.left = None;
     let taken = held.history.on.pop()?;
     let from = first_change(&held.history.order, &taken.before);
     let now = std::mem::replace(&mut held.history.order, taken.before);
@@ -2162,13 +2344,104 @@ mod tests {
         };
     }
 
+    /// Revises a step at its place as the interface would: a value set or its
+    /// field emptied is shown there, the step stays the one it is and is made,
+    /// and taken back, the draft is as before. The revising is left, or goes
+    /// on into the next change.
+    fn revise_by_chance(
+        held: &mut Held,
+        draw: &mut impl FnMut(usize) -> usize,
+        id: StepId,
+        count: usize,
+    ) {
+        super::revised(held);
+        let (first, saved) = (by_identifiers(held), held.clone().with_nothing_unsaved());
+        super::revise(held, id);
+        let steps = held.history.steps();
+        let Some(step) = steps.iter().find(|step| step.id == id) else {
+            return;
+        };
+        let (Did::Set(slot) | Did::Emptied(slot) | Did::Removed(slot) | Did::Restored(slot)) =
+            step.did.clone()
+        else {
+            return;
+        };
+        let actions = held.history.back.len();
+        let ids = order(held);
+        let asked = match draw(6) {
+            0 => Change::Remove,
+            1 => Change::Restore,
+            2 => set(""),
+            _ => set(&format!("{}", 3 + count % 3)),
+        };
+        let place = named(held, &slot);
+        let input = Input::Change {
+            place,
+            change: asked.clone(),
+        };
+        // One refused leaves the draft and the revising as they were.
+        if record(held, input).is_err() {
+            assert_eq!(held.history.step_revised(), Some(id));
+            assert_eq!(order(held), ids);
+        } else if held.history.back.len() > actions {
+            assert_eq!(order(held), ids, "no step comes with a revising");
+            assert!(!held.history.has_failed(id));
+            if let Change::Set { text, .. } = &asked {
+                let steps = held.history.steps();
+                let Some(Did::Set(slot) | Did::Emptied(slot)) = steps
+                    .iter()
+                    .find(|step| step.id == id)
+                    .map(|step| &step.did)
+                else {
+                    unreachable!("the step sets what it was revised to");
+                };
+                let shown = texts(held, slot.term, &slot.within);
+                let wanted: Vec<String> = Some(text.clone())
+                    .into_iter()
+                    .filter(|text| !text.is_empty())
+                    .collect();
+                assert_eq!(shown, wanted);
+            }
+            let mut undone = held.clone();
+            assert!(undo(&mut undone));
+            assert_eq!(by_identifiers(&undone), first);
+            undone.saved_content = saved.saved_content;
+            undone.saved_steps = saved.saved_steps;
+            assert!(!undone.unsaved());
+        }
+        if draw(2) == 0 {
+            super::revised(held);
+        }
+    }
+
+    /// Whether every step tells the place it left its value at: where no step
+    /// made after it touches the same place, the draft holds it there.
+    fn tells_its_places(held: &Held) -> bool {
+        let history = &held.history;
+        let made: Vec<_> = history.steps()[..history.marker()]
+            .iter()
+            .filter(|step| !step.suppressed && !history.has_failed(step.id))
+            .collect();
+        made.iter().enumerate().all(|(at, step)| {
+            let Did::Set(slot) = &step.did else {
+                return true;
+            };
+            let later = made[at + 1..].iter().any(|other| step.rests_with(other));
+            later
+                || texts(held, slot.term, &slot.within)
+                    .first()
+                    .map(String::as_str)
+                    == step.value()
+        })
+    }
+
     /// Lines and allowances within them, added, changed, deleted at any
     /// place and brought back, with single steps undone and done again, the
-    /// marker moved, steps moved, suppressed and deleted, and actions taken
-    /// back and done again in between, all by chance: the draft always holds
-    /// what its base becomes with the steps made again, each at the
-    /// occurrence it was made in; no count has a gap; and all undone, it is
-    /// as it was read, done again as it was last.
+    /// marker moved, steps moved, revised, suppressed and deleted, and actions
+    /// taken back and done again in between, all by chance: the draft always
+    /// holds what its base becomes with the steps made again, each at the
+    /// occurrence it was made in, and each step tells its place; no count has
+    /// a gap; and all undone, it is as it was read, done again as it was last.
     #[test]
     fn any_occurrence_deleted_and_any_step_undone_leave_what_the_others_made() {
         let mut deleted = 0;
@@ -2180,7 +2453,12 @@ mod tests {
                 let steps: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
                 let any =
                     |draw: &mut dyn FnMut(usize) -> usize| steps.get(draw(steps.len())).copied();
-                match draw(12) {
+                match draw(15) {
+                    12..=14 => {
+                        if let Some(id) = any(&mut draw) {
+                            revise_by_chance(&mut held, &mut draw, id, count);
+                        }
+                    }
                     4 => {
                         let slot = draw(steps.len() + 1);
                         super::seek(&mut held, slot, false);
@@ -2226,6 +2504,7 @@ mod tests {
                 let at = format!("run {seed}, change {count}");
                 assert!(without_a_gap(&held), "{at}");
                 assert!(is_made_by_its_steps(&held), "{at}");
+                assert!(tells_its_places(&held), "{at}");
                 let kept = held.read.iter();
                 let mut kept =
                     kept.flat_map(|(slot, read)| read.iter().map(move |each| (slot, each)));
@@ -2235,6 +2514,7 @@ mod tests {
             deleted += steps
                 .filter(|step| matches!(step.did, Did::Discarded(_)))
                 .count();
+            super::revised(&mut held);
             let last = by_identifiers(&held);
             let steps = std::iter::from_fn(|| undo(&mut held).then_some(())).count();
             assert!(
@@ -2905,5 +3185,248 @@ mod tests {
         assert_ne!(held.history.order, stale, "the steps were made anew");
         assert_eq!(held.history.back.len(), actions);
         assert_eq!(held.history.marker(), 0);
+    }
+
+    /// The table of `first_change`: a step revised, with a state of the draft
+    /// kept behind it.
+    #[test]
+    fn a_step_revised_and_undone_has_its_old_value_however_many_follow() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        for step in 0..4 {
+            assert_eq!(change(&mut held, &number, set(&format!("N{step}"))), Ok(()));
+        }
+        assert_eq!(change(&mut held, &buyer, set("A")), Ok(()));
+        for step in 0..35 {
+            assert_eq!(change(&mut held, &number, set(&format!("M{step}"))), Ok(()));
+        }
+        let id = held.history.order.steps[4].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &buyer, set("B")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["B"]);
+        assert!(undo(&mut held));
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["A"]);
+    }
+
+    /// The table of `revise_in_place`: another value, in the occurrence the
+    /// step made.
+    #[test]
+    fn a_step_that_made_a_group_keeps_its_new_value() {
+        let account = slot(
+            bt::PAYMENT_ACCOUNT_IDENTIFIER,
+            &[at(bg::CREDIT_TRANSFER, 0)],
+        );
+        let mut held = held();
+        assert_eq!(change(&mut held, &account, set("DE1")), Ok(()));
+        let id = held.history.order.steps[0].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &account, set("DE2")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(
+            (
+                held.history.steps().len(),
+                held.history.has_failed(id),
+                texts(
+                    &held,
+                    bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                    &[at(bg::CREDIT_TRANSFER, 0)]
+                )
+            ),
+            (1, false, vec!["DE2".to_owned()])
+        );
+    }
+
+    /// A line before that of the first step discarded, that undone and done
+    /// again: the first step tells its line at the index it has.
+    #[test]
+    fn a_step_tells_its_line_after_undo_and_redo() {
+        let mut held = lines_read();
+        let second = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
+        assert_eq!(change(&mut held, &second, set("X")), Ok(()));
+        assert_eq!(discard(&mut held, line_at(0)), Ok(()));
+        let before = held.history.steps()[0].did.clone();
+        assert!(undo(&mut held));
+        assert!(redo(&mut held));
+        assert_eq!(held.history.steps()[0].did, before);
+    }
+
+    /// The table of `step_revised_at`: whatever index the place had when the
+    /// step was made, the state kept just behind it.
+    #[test]
+    fn a_step_just_before_a_state_kept_is_revised_in_place() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let second = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
+        let mut held = lines_read();
+        for step in 0..31 {
+            assert_eq!(change(&mut held, &number, set(&format!("N{step}"))), Ok(()));
+        }
+        assert_eq!(change(&mut held, &second, set("X")), Ok(()));
+        assert_eq!(change(&mut held, &number, set("L1")), Ok(()));
+        assert!(undo(&mut held));
+        assert!(redo(&mut held));
+        assert_eq!(discard(&mut held, line_at(0)), Ok(()));
+        let id = held.history.order.steps[31].id;
+        super::revise(&mut held, id);
+        assert_eq!(texts(&held, bt::ITEM_NAME, &[at(bg::LINE, 1)]), ["X"]);
+        assert_eq!(change(&mut held, &second, set("Y")), Ok(()));
+        assert_eq!(held.history.steps().len(), 34);
+    }
+
+    /// The table of `make_or_leave`: a step that brings back what stands there.
+    #[test]
+    fn a_step_revised_to_the_value_read_does_not_fail() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("RE-2")), Ok(()));
+        let id = held.history.order.steps[0].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &number, Change::Restore), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
+        assert!(!held.history.has_failed(id));
+    }
+
+    /// The table of `Held::unsaved`: a step revised, taken up anew and revised
+    /// back.
+    #[test]
+    fn a_step_revised_back_to_what_was_saved_is_not_unsaved() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("RE-2")), Ok(()));
+        let mut held = held.with_nothing_unsaved();
+        let id = held.history.order.steps[0].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &number, set("RE-3")), Ok(()));
+        super::revised(&mut held);
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &number, set("RE-2")), Ok(()));
+        let within = held.unsaved();
+        super::revised(&mut held);
+        assert_eq!((within, held.unsaved()), (false, false));
+    }
+
+    /// The same, the step counted otherwise than when it was made, as another
+    /// was moved before it.
+    #[test]
+    fn a_step_moved_and_revised_back_is_not_unsaved() {
+        let second = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
+        let mut held = lines_read();
+        assert_eq!(change(&mut held, &second, set("X")), Ok(()));
+        assert_eq!(discard(&mut held, line_at(0)), Ok(()));
+        let ids: Vec<_> = held
+            .history
+            .order
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .collect();
+        super::reorder(&mut held, ids[1], 0, true);
+        let mut held = held.with_nothing_unsaved();
+        assert_eq!(texts(&held, bt::ITEM_NAME, &[at(bg::LINE, 0)]), ["X"]);
+        super::revise(&mut held, ids[0]);
+        let first = slot(bt::ITEM_NAME, &[at(bg::LINE, 0)]);
+        assert_eq!(change(&mut held, &first, set("Y")), Ok(()));
+        assert_eq!(change(&mut held, &first, set("X")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(texts(&held, bt::ITEM_NAME, &[at(bg::LINE, 0)]), ["X"]);
+        assert!(!held.unsaved());
+    }
+
+    /// The table of `make_or_leave`: a step revised to remove what it alone had
+    /// set, in no occurrence and in one it made itself, asks for nothing and
+    /// is no step that failed; a value set again stands there again.
+    #[test]
+    fn a_step_revised_to_remove_its_own_value_does_not_fail() {
+        let account = [at(bg::CREDIT_TRANSFER, 0)];
+        for place in [
+            slot(bt::BUYER_REFERENCE, &[]),
+            slot(bt::PAYMENT_ACCOUNT_IDENTIFIER, &account),
+        ] {
+            let mut held = held();
+            let first = by_identifiers(&held);
+            assert_eq!(change(&mut held, &place, set("A")), Ok(()));
+            let id = held.history.steps()[0].id;
+            super::revise(&mut held, id);
+            assert_eq!(change(&mut held, &place, Change::Remove), Ok(()));
+            assert_eq!(by_identifiers(&held), first);
+            assert!(!held.history.has_failed(id));
+            assert_eq!(change(&mut held, &place, set("B")), Ok(()));
+            super::revised(&mut held);
+            assert_eq!(order(&held), [id]);
+            assert_eq!(texts(&held, place.term, &place.within), ["B"]);
+        }
+    }
+
+    /// The table of `fold_oldest`: the oldest step was revised, and goes into
+    /// the base with its new value. The action that revised it was made of
+    /// the old one, and cannot be taken back any more.
+    #[test]
+    fn a_step_revised_and_folded_into_the_base_is_not_taken_back() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &buyer, set("A")), Ok(()));
+        for step in 1..STEPS_LIMIT {
+            assert_eq!(change(&mut held, &number, set(&format!("{step}"))), Ok(()));
+        }
+        let id = held.history.steps()[0].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &buyer, set("B")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(change(&mut held, &number, set("last")), Ok(()));
+        assert!(undo(&mut held));
+        assert!(!undo(&mut held));
+        assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["B"]);
+        assert_eq!(held.history.steps().len(), STEPS_LIMIT - 1);
+    }
+
+    /// The table of `changed_step`: a step that brought back a value of a
+    /// line gone, as a new line, is revised to another value: it stands in
+    /// that new line, and the step stays the one it is.
+    #[test]
+    fn a_step_that_brought_a_line_back_is_revised_in_that_line() {
+        let mut held = lines_read();
+        assert_eq!(discard(&mut held, line_at(1)), Ok(()));
+        let gone = held
+            .read
+            .keys()
+            .find(|slot| slot.term == bt::ITEM_NAME && !held.numbering.stands(&slot.within))
+            .cloned();
+        let Some(gone) = gone else {
+            unreachable!("the name of the line discarded is set aside");
+        };
+        let place = named(&held, &gone);
+        let input = Input::Change {
+            place,
+            change: Change::Restore,
+        };
+        assert_eq!(record(&mut held, input), Ok(()));
+        let last = slot(bt::ITEM_NAME, &[at(bg::LINE, 2)]);
+        assert_eq!(texts(&held, last.term, &last.within), ["Second"]);
+        let id = held.history.steps()[1].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &last, set("Changed")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(held.history.steps().len(), 2);
+        assert!(!held.history.has_failed(id));
+        assert_eq!(texts(&held, last.term, &last.within), ["Changed"]);
+        assert!(undo(&mut held));
+        assert_eq!(texts(&held, last.term, &last.within), ["Second"]);
+    }
+
+    /// The table of `step_revised_at`: adding the place of the step revised,
+    /// which is shown already, leaves its value and the step.
+    #[test]
+    fn a_place_added_while_its_step_is_revised_keeps_its_value() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        let id = held.history.steps()[0].id;
+        super::revise(&mut held, id);
+        assert_eq!(change(&mut held, &number, Change::Add), Ok(()));
+        assert_eq!(order(&held), [id]);
+        assert_eq!(texts(&held, number.term, &[]), ["A"]);
     }
 }
