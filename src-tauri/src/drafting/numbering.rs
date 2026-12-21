@@ -189,22 +189,119 @@ pub struct Numbering {
     /// The least identifier a new occurrence gets, by the path of those around
     /// it and its group: past every one a step of the history gave.
     given: BTreeMap<(IdPath, u16), OccurrenceId>,
+    /// The occurrences the step being revised stands in, where they are not
+    /// counted: a place demanded there is shown as the one of that step.
+    revised: Option<IdPath>,
 }
 
 /// Occurrences by their groups and identifiers, the outermost first.
 pub type IdPath = Vec<(u16, OccurrenceId)>;
 
+/// The occurrences steps of the history stand in that are not counted now, by
+/// the path of those around them and their group ([`Numbering::uncounted`]).
+#[derive(Debug, Default)]
+pub struct Uncounted(BTreeMap<(IdPath, u16), BTreeSet<OccurrenceId>>);
+
+impl Uncounted {
+    /// How many of those beside an occurrence have a lower identifier.
+    fn before(&self, around: &[(u16, OccurrenceId)], group: u16, id: OccurrenceId) -> usize {
+        self.0
+            .get(&(around.to_vec(), group))
+            .map_or(0, |ids| ids.range(..id).count())
+    }
+}
+
 impl Numbering {
-    /// Keeps the identifiers the steps of a history gave to occurrences they
-    /// made, by their paths, from being given to another one.
-    pub fn keep_given<'a>(&mut self, made: impl Iterator<Item = &'a IdPath>) {
+    /// Keeps the identifiers the steps of a history name occurrences by, given
+    /// by their paths, from being given to another one: those they made, and
+    /// those another step made, also where that step is deleted. The step that
+    /// is left would take the other occurrence for the one it stood in.
+    pub fn keep_given<'a>(&mut self, named: impl Iterator<Item = &'a IdPath>) {
         self.given.clear();
-        for path in made {
-            if let Some(((group, id), around)) = path.split_last() {
-                let least = self.given.entry((around.to_vec(), *group)).or_default();
+        for path in named {
+            for (depth, (group, id)) in path.iter().enumerate() {
+                let around = path[..depth].to_vec();
+                let least = self.given.entry((around, *group)).or_default();
                 *least = (*least).max(id + 1);
             }
         }
+    }
+
+    /// Those of the occurrences of the paths given that are not counted.
+    #[must_use]
+    pub fn uncounted<'a>(&self, paths: impl Iterator<Item = &'a IdPath>) -> Uncounted {
+        let mut uncounted = Uncounted::default();
+        for path in paths {
+            let beside = self.beside_each(path);
+            for (depth, ((group, id), members)) in path.iter().zip(beside).enumerate() {
+                if members.iter().all(|member| member.id != *id) {
+                    let around = path[..depth].to_vec();
+                    uncounted.0.entry((around, *group)).or_default().insert(*id);
+                }
+            }
+        }
+        uncounted
+    }
+
+    /// The occurrences of a path as a step of the history is told at them. It
+    /// is the table every step is told by; the identifiers are those of the
+    /// path whatever the index is.
+    ///
+    /// | The occurrence                     | Its index, by which it is      | The number shown       |
+    /// |                                    | told from all others           |                        |
+    /// |------------------------------------|--------------------------------|------------------------|
+    /// | stands                             | its own                        | its own                |
+    /// | is gone                            | its own, behind those standing | that it would come     |
+    /// |                                    |                                | back to                |
+    /// | is not counted, as its step is not | behind all counted, in the     | that it would have if  |
+    /// | made or was deleted                | order of the identifiers       | all of those were made |
+    /// | within one not counted             | in the order of the            | the same               |
+    /// |                                    | identifiers                    |                        |
+    #[must_use]
+    pub fn told(
+        &self,
+        path: &[(u16, OccurrenceId)],
+        uncounted: &Uncounted,
+    ) -> Vec<(Occurrence, usize)> {
+        let beside = self.beside_each(path);
+        path.iter()
+            .zip(beside)
+            .enumerate()
+            .map(|(depth, ((group, id), members))| {
+                let lower = members
+                    .iter()
+                    .filter(|member| !member.gone && member.id < *id)
+                    .count();
+                let found = members.iter().position(|member| member.id == *id);
+                let (index, shown) = match found {
+                    Some(index) if !members[index].gone => (index, index),
+                    Some(index) => (index, lower),
+                    None => {
+                        let before = uncounted.before(&path[..depth], *group, *id);
+                        (members.len() + before, lower + before)
+                    }
+                };
+                let at = Occurrence {
+                    group: *group,
+                    index,
+                };
+                (at, shown)
+            })
+            .collect()
+    }
+
+    /// Notes the occurrences the step being revised stands in, or that none is:
+    /// where they are not counted, as the step that made them is not made or
+    /// the step removes what it alone had set, the place demanded in their
+    /// stead is the field of the step ([`Self::ids_of`]).
+    pub fn show_revised(&mut self, path: Option<&IdPath>) {
+        self.revised = path.filter(|path| !self.counts_path(path)).cloned();
+    }
+
+    /// The occurrences noted by [`Self::show_revised`].
+    #[must_use]
+    pub const fn revised(&self) -> Option<&IdPath> {
+        self.revised.as_ref()
     }
 
     /// The identifier the next occurrence of a group gets within those around
@@ -260,12 +357,15 @@ impl Numbering {
 
     /// Whether a place named from outside is the one of a path.
     ///
-    /// | An occurrence named                        | The same                  |
-    /// |--------------------------------------------|---------------------------|
-    /// | by the identifier of one counted           | where the path has it     |
-    /// | by the identifier the path has             | yes                       |
-    /// | by its index, or as one not counted yet    | at the index the path has |
-    /// |                                            | now                       |
+    /// | The occurrence of the path  | Named by its | By that of     | By an identifier not   |
+    /// |                             | identifier   | one counted    | counted yet, or by the |
+    /// |                             |              |                | index alone            |
+    /// |-----------------------------|--------------|----------------|------------------------|
+    /// | stands                      | the same     | another        | the same at its index  |
+    /// | is gone                     | the same     | another        | another: a new one     |
+    /// |                             |              |                | comes where it was     |
+    /// | is not counted, whatever    | the same     | another        | the same at the index  |
+    /// | step made it                |              |                | a new one gets         |
     #[must_use]
     pub fn names(&self, named: &[Named], path: &[(u16, OccurrenceId)]) -> bool {
         let within = self.within_of(path);
@@ -279,10 +379,13 @@ impl Numbering {
                     let members = beside[depth];
                     let counted = each
                         .id
-                        .filter(|id| members.iter().any(|member| member.id == *id));
+                        .is_some_and(|id| members.iter().any(|member| member.id == id));
+                    let gone = members
+                        .iter()
+                        .any(|member| member.id == at.1 && member.gone);
                     each.group == at.0
                         && (each.id == Some(at.1)
-                            || (counted.is_none() && each.index == within[depth].index))
+                            || (!counted && !gone && each.index == within[depth].index))
                 })
     }
 
@@ -296,30 +399,46 @@ impl Numbering {
     /// | The occurrence                              | Its identifier        |
     /// |---------------------------------------------|-----------------------|
     /// | stands                                      | its own               |
-    /// | holds nothing, the group never had one      | 0, that of the first  |
-    /// | holds nothing, others of the group are gone | the next not given    |
+    /// | holds nothing, the group never had one, and | 0, that of the first  |
+    /// | no step names one                           |                       |
+    /// | holds nothing, others of the group are gone | the next not given,   |
+    /// | or named by a step, made or not             | past all of those     |
+    /// | the next one, a step being revised stands   | that of the step's    |
+    /// | in one not counted there                    |                       |
     /// | within one that holds nothing               | as of a group that    |
     /// |                                             | never had one         |
     #[must_use]
     pub fn ids_of(&self, within: &[Occurrence]) -> Vec<OccurrenceId> {
         let mut stands = true;
-        let depths = within.iter().enumerate();
-        depths
-            .map(|(depth, at)| {
-                if !stands {
-                    return at.index;
-                }
+        let mut ids: IdPath = Vec::with_capacity(within.len());
+        for (depth, at) in within.iter().enumerate() {
+            // Behind those that stand; within one that holds nothing none do.
+            let mut behind = at.index;
+            let mut next = 0;
+            if stands {
                 let members = self.beside(&within[..depth], at.group);
                 match members.get(at.index) {
-                    Some(member) if !member.gone => member.id,
+                    Some(member) if !member.gone => {
+                        ids.push((at.group, member.id));
+                        continue;
+                    }
                     _ => {
                         stands = false;
                         let standing = members.iter().filter(|member| !member.gone).count();
-                        self.next_in(&within[..depth], at.group) + at.index.saturating_sub(standing)
+                        behind = at.index.saturating_sub(standing);
+                        next = self.next_in(&within[..depth], at.group);
                     }
                 }
-            })
-            .collect()
+            }
+            let revised = self
+                .revised
+                .as_ref()
+                .filter(|path| behind == 0 && path.starts_with(&ids))
+                .and_then(|path| path.get(depth))
+                .filter(|(group, _)| *group == at.group);
+            ids.push((at.group, revised.map_or(next + behind, |(_, id)| *id)));
+        }
+        ids.into_iter().map(|(_, id)| id).collect()
     }
 
     /// Whether a place stands in occurrences none of which is gone.

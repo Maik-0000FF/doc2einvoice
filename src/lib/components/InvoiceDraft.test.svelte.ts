@@ -3512,12 +3512,12 @@ describe('InvoiceDraft and undoing', () => {
   });
 
   // A draft of two steps, the second resting on the first, both made.
-  async function twoSteps(marker = 2): Promise<void> {
+  async function twoSteps(marker = 2, suppressed = false): Promise<void> {
     settings.start(DEFAULT_SETTINGS);
     const before = drafted(119, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
       const steps = [
-        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1' }),
+        step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1', suppressed }),
         step({ id: 2, kind: 'taxLaw' }),
       ];
       const history = { steps, marker, canBack: true, canOn: false };
@@ -3578,6 +3578,23 @@ describe('InvoiceDraft and undoing', () => {
     flushSync();
     expect(movedSteps).toEqual(['revise 1', 'revise null']);
     expect(toast.shown?.action.label).toBe(i18n.t('draft.history.markerPast'));
+  });
+
+  it('edits a suppressed step, then says it is not applied, with a way to unsuppress it', async () => {
+    await twoSteps(2, true);
+    historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    target.querySelector<HTMLElement>('[data-field="2"] input[data-field-value]')?.blur();
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.history.editedSuppressed', { name: `${i18n.termName('BT-112')} changed` }),
+    );
+    toast.shown?.action.run();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'unsuppress 1']);
   });
 
   it('leaves the bar of the history out where the settings hide it', async () => {

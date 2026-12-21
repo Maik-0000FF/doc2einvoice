@@ -33,7 +33,7 @@ use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
 };
-use super::numbering::{Named, Numbering, OccurrenceId, counted};
+use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -629,13 +629,19 @@ pub struct HistoryView {
 }
 
 impl HistoryView {
-    fn of(history: &History, numbering: &Numbering) -> Self {
+    /// The history as the interface is told of it.
+    #[must_use]
+    pub fn of(history: &History, numbering: &Numbering) -> Self {
         let (can_back, can_on) = history.can_go();
+        let uncounted = history.uncounted(numbering);
         Self {
             steps: history
                 .steps()
                 .iter()
-                .map(|step| StepView::of(step, history.has_failed(step.id)).identified(numbering))
+                .map(|step| {
+                    let failed = history.has_failed(step.id);
+                    StepView::of(step, failed).told(step, numbering, &uncounted)
+                })
                 .collect(),
             marker: history.marker(),
             can_back,
@@ -704,16 +710,22 @@ pub enum StepKind {
 }
 
 impl StepView {
-    /// The step with the occurrences it names as they are counted now.
-    fn identified(mut self, numbering: &Numbering) -> Self {
+    /// The step with the occurrences it names by their own identifiers, and in
+    /// its path by the number shown for each ([`Numbering::told`]). Its place
+    /// is that of the first it stands at, and its path leads there, or part of
+    /// the way for several places added together.
+    fn told(mut self, step: &Step, numbering: &Numbering, uncounted: &Uncounted) -> Self {
+        let Some(at) = step.at().first() else {
+            return self;
+        };
         if let Some(place) = &mut self.place {
-            place.identify(numbering);
+            place.within = told_within(at, numbering, uncounted);
         }
-        let named: Vec<Occurrence> = self.path.iter().filter_map(GroupStep::occurrence).collect();
-        identify_steps(&mut self.path, |within| numbering.ids_also_gone(within));
         let repeating = self.path.iter_mut().filter(|step| step.index.is_some());
-        for (step, shown) in repeating.zip(numbering.shown(&named)) {
-            step.index = Some(shown.index);
+        let told = at.iter().zip(numbering.told(at, uncounted));
+        for (step, ((_, id), (_, shown))) in repeating.zip(told) {
+            step.id = Some(*id);
+            step.index = Some(shown);
         }
         self
     }
@@ -1427,21 +1439,38 @@ pub struct MovedView {
     pub places: Vec<PlaceAt>,
 }
 
+/// The occurrences of a path as the interface is given those of a step.
+fn told_within(
+    path: &IdPath,
+    numbering: &Numbering,
+    uncounted: &Uncounted,
+) -> Vec<GroupOccurrence> {
+    path.iter()
+        .zip(numbering.told(path, uncounted))
+        .map(|((_, id), (at, _))| GroupOccurrence {
+            id: Some(*id),
+            ..GroupOccurrence::from(at)
+        })
+        .collect()
+}
+
 impl MovedView {
     /// The step of a change that was taken back or done again, as the
     /// interface is told of it.
     #[must_use]
     pub fn of(step: &Step, numbering: &Numbering) -> Self {
-        let places: BTreeSet<Slot> = step.places(numbering).into_iter().collect();
-        let step = StepView::of(step, false);
-        let places = places.into_iter().map(|slot| {
-            let mut place = PlaceAt::of(&slot);
-            place.identify(numbering);
-            place
-        });
+        let places: BTreeSet<(u16, &IdPath)> = step.places().collect();
+        let uncounted =
+            numbering.uncounted(step.at().iter().chain(places.iter().map(|(_, path)| *path)));
         Self {
-            step: step.identified(numbering),
-            places: places.collect(),
+            step: StepView::of(step, false).told(step, numbering, &uncounted),
+            places: places
+                .into_iter()
+                .map(|(term, path)| PlaceAt {
+                    number: term,
+                    within: told_within(path, numbering, &uncounted),
+                })
+                .collect(),
         }
     }
 }

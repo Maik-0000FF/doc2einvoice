@@ -2056,6 +2056,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the focus leaves the field           | the marker back where it stood    |
   // | it stands behind the marker then     | told so, with a button that moves |
   // |                                      | the marker past it                |
+  // | it stands before it, and is          | told so, with a button that       |
+  // | suppressed                           | unsuppresses it                   |
   // | of no field                          | nothing                           |
   async function editStep(id: number): Promise<void> {
     const step = draft?.history.steps.find((each) => each.id === id);
@@ -2081,7 +2083,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const history = draft?.history;
     const at = history?.steps.findIndex((step) => step.id === ended.id) ?? -1;
     const step = history?.steps[at];
-    if (history === undefined || step === undefined || at < history.marker) {
+    if (history === undefined || step === undefined) {
+      return;
+    }
+    if (at < history.marker) {
+      if (step.suppressed) {
+        toast.tell({
+          text: i18n.t('draft.history.editedSuppressed', { name: stepName(step) }),
+          action: {
+            label: i18n.t('draft.history.unsuppress'),
+            run: () => {
+              void change(WHOLE_DRAFT, (draftId) => historySuppress(draftId, [step.id], false));
+            },
+          },
+        });
+      }
       return;
     }
     toast.tell({

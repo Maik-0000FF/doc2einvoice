@@ -217,13 +217,18 @@ struct SavedStep {
     id: u64,
     input: SavedInput,
     did: SavedDid,
-    at: Vec<SavedPath>,
+    /// None in a history of a program before it was kept: its places are then
+    /// those the step asks for.
+    #[serde(default)]
+    at: Option<Vec<SavedPath>>,
     suppressed: bool,
     touched: Vec<SavedTouched>,
     profile: bool,
     law: bool,
     occurrences: Vec<SavedPath>,
     made: Vec<SavedPath>,
+    #[serde(default)]
+    stands_in: Vec<SavedPath>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -684,7 +689,7 @@ impl SavedStep {
             id: step.id,
             input: SavedInput::of(&step.input),
             did: SavedDid::of(&step.did),
-            at: step.at.iter().map(|path| path_of(path)).collect(),
+            at: Some(step.at.iter().map(|path| path_of(path)).collect()),
             suppressed: step.suppressed,
             touched: step
                 .touched
@@ -700,6 +705,7 @@ impl SavedStep {
             law: step.law,
             occurrences: step.occurrences.iter().map(|path| path_of(path)).collect(),
             made: step.made.iter().map(|path| path_of(path)).collect(),
+            stands_in: step.stands_in.iter().map(|path| path_of(path)).collect(),
         }
     }
 
@@ -707,7 +713,10 @@ impl SavedStep {
     fn into_step(self) -> Option<Step> {
         let input = self.input.into_input().filter(asked_soundly)?;
         let did = self.did.into_did().filter(|did| did_fits(&input, did))?;
-        let at: Vec<Vec<(u16, usize)>> = self.at.into_iter().map(into_path).collect();
+        let at: Vec<Vec<(u16, usize)>> = match self.at {
+            Some(at) => at.into_iter().map(into_path).collect(),
+            None => input.paths(),
+        };
         let at_sound = at.iter().all(|path| path_on(path)) && did.stands_at(&at);
         let touched: Vec<Touched> = self
             .touched
@@ -722,10 +731,16 @@ impl SavedStep {
         let occurrences: BTreeSet<Vec<(u16, usize)>> =
             self.occurrences.into_iter().map(into_path).collect();
         let made: BTreeSet<Vec<(u16, usize)>> = self.made.into_iter().map(into_path).collect();
+        let stands_in: BTreeSet<Vec<(u16, usize)>> =
+            self.stands_in.into_iter().map(into_path).collect();
         let paths_sound = touched
             .iter()
             .all(|place| term_by_number(place.term).is_some() && path_on(&place.path))
-            && occurrences.iter().chain(&made).all(|path| path_on(path));
+            && occurrences
+                .iter()
+                .chain(&made)
+                .chain(&stands_in)
+                .all(|path| path_on(path));
         (paths_sound && at_sound).then_some(Step {
             id: self.id,
             at,
@@ -737,6 +752,7 @@ impl SavedStep {
             law: self.law,
             occurrences,
             made,
+            stands_in,
         })
     }
 }
@@ -1040,13 +1056,6 @@ mod tests {
             }),
             damaged
         );
-        // A place of a step by no path, or by one through another group.
-        for at in [
-            serde_json::json!([]),
-            serde_json::json!([[{"group": bg::VAT_BREAKDOWN, "id": 0}]]),
-        ] {
-            assert_eq!(read_changed(|value| value["steps"][0]["at"] = at), damaged);
-        }
         // A path with an identifier too large to count on from.
         assert_eq!(
             read_changed(|value| {
@@ -1134,6 +1143,33 @@ mod tests {
                 }
             }),
             damaged
+        );
+    }
+
+    // The paths of the places of a step: they lead where the step says it did
+    // something, and may be missing.
+    #[test]
+    fn a_step_is_read_only_with_paths_to_its_places() {
+        let damaged = Some(HistoryDropped::Damaged);
+        // A place of a step by no path, or by one through another group.
+        for at in [
+            serde_json::json!([]),
+            serde_json::json!([[{"group": bg::VAT_BREAKDOWN, "id": 0}]]),
+        ] {
+            assert_eq!(read_changed(|value| value["steps"][0]["at"] = at), damaged);
+        }
+        // Without its paths, as a program before they were kept wrote it: at
+        // the places it asks for.
+        assert_eq!(
+            read_changed(|value| {
+                for step in value["steps"].as_array_mut().into_iter().flatten() {
+                    if let Some(step) = step.as_object_mut() {
+                        step.remove("at");
+                        step.remove("standsIn");
+                    }
+                }
+            }),
+            None
         );
     }
 

@@ -324,6 +324,7 @@
   "draft.history.clear": "Verlauf löschen",
   "draft.history.stepHint": "Doppelklicken zum Bearbeiten · Ziehen zum Neuordnen · Rechtsklicken für weitere Optionen",
   "draft.history.editedRolledBack": "{name}, liegt aber hinter der Verlaufsmarkierung und wird daher nicht angewendet: Markierung dahinter ziehen, um das Ergebnis zu sehen",
+  "draft.history.editedSuppressed": "{name}, ist aber unterdrückt und wird daher nicht angewendet: Unterdrückung aufheben, um das Ergebnis zu sehen",
   "draft.history.markerPast": "Markierung dahinter",
   "toast.close": "Benachrichtigung schließen",
   "draft.placeholder": "z. B. {example}",
