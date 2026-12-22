@@ -215,6 +215,7 @@ describe('AppBar', () => {
       'Save',
       'Save as',
       'Save all',
+      'Export',
       'Check XML',
       'Undo',
       'Redo',
@@ -222,7 +223,6 @@ describe('AppBar', () => {
       'XRechnung',
       'Tax law',
       'Add',
-      'Export',
     ]);
   });
 

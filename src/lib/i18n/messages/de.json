@@ -68,7 +68,6 @@
   "app.tabView": "Ansicht",
   "app.groupFile": "Datei",
   "app.groupDraft": "Entwurf",
-  "app.groupOutput": "Ausgabe",
   "app.undo": "Rückgängig",
   "app.undoHint": "Macht die letzte Änderung am Entwurf rückgängig.",
   "app.redo": "Wiederholen",

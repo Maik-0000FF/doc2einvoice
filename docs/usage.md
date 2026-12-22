@@ -37,10 +37,9 @@ ribbon with two tabs:
 
 | Tab     | Group      | What it holds                                                       |
 | ------- | ---------- | ------------------------------------------------------------------- |
-| Invoice | File       | the start page, **Open PDF**, **Check XML**                         |
+| Invoice | File       | the start page, open, save, **Export**, **Check XML**               |
 | Invoice | Changes    | undo and redo the changes of the draft                              |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| Invoice | Output     | **Export**: the e-invoice as an XML file                            |
 | View    | PDF        | show or hide the PDF, and show it on the right instead              |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |

@@ -68,7 +68,6 @@
   "app.tabView": "View",
   "app.groupFile": "File",
   "app.groupDraft": "Draft",
-  "app.groupOutput": "Output",
   "app.undo": "Undo",
   "app.undoHint": "Undoes the last change of the draft.",
   "app.redo": "Redo",
