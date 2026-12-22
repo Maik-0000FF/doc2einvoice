@@ -639,7 +639,7 @@ impl HistoryView {
                 .steps()
                 .iter()
                 .map(|step| {
-                    let failed = history.has_failed(step.id);
+                    let failed = history.failure(step.id).map(EditRefusal::from);
                     StepView::of(step, failed).told(step, numbering, &uncounted)
                 })
                 .collect(),
@@ -686,9 +686,9 @@ pub struct StepView {
     /// Whether it is left out of the draft though it stands before the
     /// marker.
     pub suppressed: bool,
-    /// Whether it could not be made where it stands: its place does not
-    /// exist there.
-    pub failed: bool,
+    /// Why it could not be made where it stands, as where its place does not
+    /// exist there; none where it could, or was not to be made.
+    pub failed: Option<EditRefusal>,
 }
 
 /// What a change of a draft did.
@@ -757,7 +757,7 @@ impl StepView {
     /// |                               |                | them stand in        |          |
     /// | a group discarded             | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
-    fn of(step: &Step, failed: bool) -> Self {
+    fn of(step: &Step, failed: Option<EditRefusal>) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
             id: step.id,
             kind,
@@ -1482,7 +1482,7 @@ impl MovedView {
         let own = step.at().iter().chain(places.iter().map(|(_, path)| *path));
         let uncounted = history.uncounted_with(numbering, own);
         Self {
-            step: StepView::of(step, false).told(step, numbering, &uncounted),
+            step: StepView::of(step, None).told(step, numbering, &uncounted),
             places: places
                 .into_iter()
                 .map(|(term, path)| PlaceAt {
@@ -1509,7 +1509,7 @@ pub enum EditOutcome {
         /// their way, so that only the core knows which it was.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
-        moved: Option<MovedView>,
+        moved: Option<Box<MovedView>>,
     },
     /// The change was not made.
     Refused {

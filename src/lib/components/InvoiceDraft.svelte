@@ -178,6 +178,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     codeListOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
+    stepFailureMessage,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
@@ -191,6 +192,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { LegalDemandView } from '#lib/ipc/bindings/LegalDemandView.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
+  import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
   import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
@@ -224,7 +226,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     historyClear,
     historyDelete,
     historyDependents,
-    historyFoundedOn,
     historyReorder,
     historyRevise,
     historySeek,
@@ -1716,20 +1717,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     if (notifies) {
-      const message: ToastMessage = {
-        text,
-        action: {
-          label: i18n.t(back === 'undo' ? 'app.undo' : 'app.redo'),
-          icon: APP_ACTIONS[back].button?.icon,
-          run: () => {
-            // No further notice then: whoever used it has decided, and one
-            // offering the opposite each time would never end.
-            void goInHistory(back, false);
-          },
-        },
-      };
-      told = { message, revision: draft?.revision ?? 0 };
-      toast.tell(message);
+      tellWithWayBack(text, back);
     } else {
       announce(text);
     }
@@ -1813,7 +1801,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | sets, empties, restores a field | the value before and after              |
   // | behind the marker              | that it is not applied                   |
   // | left out                       | that it is not applied                   |
-  // | failed                         | that its place does not exist            |
+  // | failed                         | that it is not applied, and why          |
   function stepHint(step: StepView, made: boolean): HistoryStepShown['hint'] {
     const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
     const shownValue = (value: string | null) =>
@@ -1827,10 +1815,63 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }),
       made ? undefined : i18n.t('draft.history.rolledBack'),
       made && step.suppressed ? i18n.t('draft.history.suppressed') : undefined,
-      step.failed ? i18n.t('draft.history.failed') : undefined,
+      step.failed === null
+        ? undefined
+        : i18n.t('draft.history.failed', { reason: failureText(step.failed) }),
       i18n.t('draft.history.stepHint'),
     ].filter((line) => line !== undefined);
     return { name: stepName(step), icon: stepIcon(step), text: lines.join('\n') };
+  }
+
+  // Why a step could not be made, in the language shown.
+  function failureText(refusal: EditRefusal): string {
+    const { name, values } = stepFailureMessage(refusal);
+    return i18n.t(name, values);
+  }
+
+  // Tells what was done of a step, with a button that goes back or on from it;
+  // over what covers the draft it is told aloud alone.
+  //
+  // | The step                          | Told                                  |
+  // | --------------------------------- | ------------------------------------- |
+  // | asked to be made, and it failed   | that it could not be applied, and why |
+  // | any other                         | `text`; nothing where there is none   |
+  function tellStep(id: number, way: HistoryWay, text?: string): void {
+    const step = draft?.history.steps.find((each) => each.id === id);
+    const failure = way === 'redo' ? (step?.failed ?? null) : null;
+    const said =
+      step === undefined || failure === null
+        ? text
+        : i18n.t('draft.history.notApplied', {
+            name: stepName(step),
+            reason: failureText(failure),
+          });
+    if (said === undefined) {
+      return;
+    }
+    if (covered) {
+      announce(said);
+      return;
+    }
+    tellWithWayBack(said, HISTORY[way].back);
+  }
+
+  // Tells what was done, with a button that takes it back, or does it again.
+  function tellWithWayBack(text: string, back: HistoryWay): void {
+    const message: ToastMessage = {
+      text,
+      action: {
+        label: i18n.t(back === 'undo' ? 'app.undo' : 'app.redo'),
+        icon: APP_ACTIONS[back].button?.icon,
+        run: () => {
+          // No further notice then: whoever used it has decided, and one
+          // offering the opposite each time would never end.
+          void goInHistory(back, false);
+        },
+      },
+    };
+    told = { message, revision: draft?.revision ?? 0 };
+    toast.tell(message);
   }
 
   // The texts of the bar of the history, in the language shown.
@@ -1875,8 +1916,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /**
    * Takes one change back alone, with those that rest on it, or applies one
-   * taken back so again, with those it rests on: one action, which its
-   * notice, and Ctrl+Z, take back.
+   * taken back so again, without any other: one action, which its notice, and
+   * Ctrl+Z, take back.
    * The last action is taken back or done again as the key does it.
    */
   export async function chooseInHistory(way: HistoryWay, choice: HistoryChoice): Promise<void> {
@@ -1888,29 +1929,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (step === undefined) {
       return;
     }
-    // What goes or comes along the core finds, in turn with the changes
-    // before, on the draft as they left it.
+    // What goes along the core finds, in turn with the changes before, on the
+    // draft as they left it.
     const took = await changeHistory((draftId) =>
       historyTakeAlone(draftId, choice, way === 'undo'),
     );
     if (!took) {
       return;
     }
-    const text = i18n.t(way === 'undo' ? 'draft.undone' : 'draft.redone', { step: stepName(step) });
-    if (covered) {
-      announce(text);
-      return;
-    }
-    toast.tell({
-      text,
-      action: {
-        label: i18n.t(way === 'undo' ? 'app.redo' : 'app.undo'),
-        icon: APP_ACTIONS[way === 'undo' ? 'redo' : 'undo'].button?.icon,
-        run: () => {
-          void goInHistory(way === 'undo' ? 'redo' : 'undo', false);
-        },
-      },
-    });
+    tellStep(choice, way, i18n.t(HISTORY[way].said, { step: stepName(step) }));
   }
 
   // What the menu of the steps chosen offers, in the order of the model.
@@ -2065,7 +2092,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Clears the history: no value changes by it, so what is typed stays.
+  // Clears the history: the steps go, and with them the earlier values they
+  // hold. The draft stays as it is, so what is typed stays as well.
   async function clearHistory(): Promise<void> {
     if (await change(WHOLE_DRAFT, (draftId) => historyClear(draftId))) {
       revising = undefined;
@@ -2085,8 +2113,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | it is not applied then, as it stands | told so, with a button that       |
   // | behind the marker, is suppressed, or | applies it: past the marker,      |
   // | both                                 | unsuppressed, or both             |
-  // | the same, other suppressed ones      | the same, and that those are      |
-  // | needed for it                        | unsuppressed as well              |
   // | the same, another draft shown or     | told aloud alone: a button would  |
   // | the draft covered                    | stand over what it is not about   |
   // | of no field                          | nothing                           |
@@ -2129,19 +2155,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!behind && !step.suppressed) {
       return;
     }
-    // Suppressed ones it cannot be made without are made again with it, which
-    // is said wherever it stands: nothing suppressed comes back untold.
-    const sentFor = draft?.id;
-    const alone =
-      sentFor === undefined ||
-      (await sendInTurn(() => historyFoundedOn(sentFor, step.id))).length === 0;
-    const [text, label] = !alone
-      ? (['draft.history.editedNeedsSuppressed', 'draft.history.apply'] as const)
-      : !step.suppressed
-        ? (['draft.history.editedRolledBack', 'draft.history.markerPast'] as const)
-        : behind
-          ? (['draft.history.editedSuppressedRolledBack', 'draft.history.apply'] as const)
-          : (['draft.history.editedSuppressed', 'draft.history.unsuppress'] as const);
+    const [text, label] = !step.suppressed
+      ? (['draft.history.editedRolledBack', 'draft.history.markerPast'] as const)
+      : behind
+        ? (['draft.history.editedSuppressedRolledBack', 'draft.history.apply'] as const)
+        : (['draft.history.editedSuppressed', 'draft.history.unsuppress'] as const);
     const message = i18n.t(text, { name: stepName(step) });
     if (covered) {
       announce(message);
@@ -2159,9 +2177,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Applies a step as it stands when that is asked for: the marker may have
-  // moved since, and steps before it may have come or gone.
+  // moved since, and steps before it may have come or gone. Told where it
+  // cannot be made, as where it rests on a suppressed one.
   async function applyStep(id: number): Promise<void> {
-    await changeHistory((draftId) => historyApply(draftId, id), { fromHistory: true });
+    if (await changeHistory((draftId) => historyApply(draftId, id), { fromHistory: true })) {
+      tellStep(id, 'redo');
+    }
   }
 
   // The field of the step being edited lost the focus, once it had it: the
@@ -2194,7 +2215,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         icon: stepIcon(step),
         hint: stepHint(step, at < history.marker),
         struck: step.suppressed,
-        failed: step.failed,
+        failed: step.failed !== null,
         lit: key !== undefined && (key === pointedKey || key === focusedKey),
       };
     });
@@ -2667,11 +2688,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Sends an action on the history of the draft shown: all of them go through
   // here. What is typed at the places of the steps it changed is dropped, by
   // the keys they had before and have after it, and a step being edited is
-  // left, as the core leaves it for every such action. `moved` names a step put
-  // at another place.
+  // left, as the core leaves it for every such action.
   async function changeHistory(
     send: (draft: number) => Promise<EditOutcome>,
-    { fromHistory = false, moved }: { fromHistory?: boolean; moved?: number } = {},
+    { fromHistory = false }: { fromHistory?: boolean } = {},
   ): Promise<boolean> {
     let before: HistoryView | undefined;
     const took = await change(
@@ -2688,7 +2708,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return took;
     }
     revising = undefined;
-    forgetTyping(stepsChanged(before, after, moved).flatMap(stepKeys));
+    forgetTyping(stepsChanged(before, after).flatMap(stepKeys));
     return true;
   }
 
@@ -3734,9 +3754,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ondelete={(chosen: readonly number[]) => void deleteSteps(chosen)}
           onedit={(id: number) => void editStep(id)}
           onreorder={(id: number, slot: number, before: boolean) => {
-            void changeHistory((draftId) => historyReorder(draftId, id, slot, before), {
-              moved: id,
-            });
+            void changeHistory((draftId) => historyReorder(draftId, id, slot, before));
           }}
           controls={controlMenu}
           oncontrol={(entry: string) => {

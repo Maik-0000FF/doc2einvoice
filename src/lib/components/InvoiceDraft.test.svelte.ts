@@ -83,6 +83,7 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
+import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -99,6 +100,7 @@ import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { toast } from '#lib/components/base/toast.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import { joinParts } from '#lib/i18n/format.ts';
 
 import { itemsOf } from '#lib/components/base/menu.ts';
@@ -163,8 +165,6 @@ const discarded: string[] = [];
 const addedTerms: number[] = [];
 // How often the core was asked to take an action back, or to do one again.
 const movedSteps: string[] = [];
-// The suppressed steps a step cannot be made without.
-let foundedOn: number[] = [];
 
 // What the core answers to a place added; at once with `changed` unless a
 // test holds the answer back.
@@ -230,7 +230,6 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
   },
   historyDependents: (_draft: number, steps: readonly number[]): Promise<number[]> =>
     Promise.resolve(steps.includes(1) ? [2] : []),
-  historyFoundedOn: (): Promise<number[]> => Promise.resolve(foundedOn),
   historyRevise: (_draft: number, step: number | null): Promise<EditOutcome> => {
     movedSteps.push(`revise ${String(step)}`);
     return Promise.resolve(changed);
@@ -419,7 +418,6 @@ afterEach(() => {
   closedDrafts.length = 0;
   addedTerms.length = 0;
   movedSteps.length = 0;
-  foundedOn = [];
   discarded.length = 0;
   removedTerms.length = 0;
   sentValues.length = 0;
@@ -3274,7 +3272,7 @@ describe('InvoiceDraft and undoing', () => {
     value: null,
     valueBefore: null,
     suppressed: false,
-    failed: false,
+    failed: null,
     kind: 'set',
     place: null,
     inStead: null,
@@ -3596,9 +3594,23 @@ describe('InvoiceDraft and undoing', () => {
     expect(movedSteps).toEqual(['revise 1', 'revise null', 'apply 1']);
   });
 
-  it('offers to apply an edited step where suppressed ones have to come along', async () => {
+  // The step as the core answers from now on: not made, for the reason given.
+  function failsFromNowOn(failed: EditRefusal): void {
+    if (changed.kind === 'changed') {
+      const { history } = changed.draft;
+      const [first, ...others] = history.steps;
+      if (first !== undefined) {
+        const steps = [{ ...first, failed }, ...others];
+        changed = { ...changed, draft: { ...changed.draft, history: { ...history, steps } } };
+      }
+    }
+  }
+
+  it.each<[EditRefusal, MessageKey]>([
+    [{ reason: 'gone' }, 'draft.history.placeMissing'],
+    [{ reason: 'stillDemanded' }, 'draft.edit.refusal.stillDemanded'],
+  ])('says why an edited step could not be applied: %o', async (failed, reason) => {
     await twoSteps(0);
-    foundedOn = [2];
     historyChip(0)?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await vi.advanceTimersByTimeAsync(0);
     flushSync();
@@ -3606,10 +3618,30 @@ describe('InvoiceDraft and undoing', () => {
     flushSync();
     await vi.advanceTimersByTimeAsync(0);
     flushSync();
-    expect(toast.shown?.action.label).toBe(i18n.t('draft.history.apply'));
+    failsFromNowOn(failed);
+    toast.shown?.action.run();
+    await vi.advanceTimersByTimeAsync(0);
     expect(toast.shown?.text).toBe(
-      i18n.t('draft.history.editedNeedsSuppressed', {
+      i18n.t('draft.history.notApplied', {
         name: `${i18n.termName('BT-112')} changed`,
+        reason: i18n.t(reason),
+      }),
+    );
+    expect(toast.shown?.action.label).toBe(i18n.t('app.undo'));
+    toast.shown?.action.run();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps).toEqual(['revise 1', 'revise null', 'apply 1', 'undo']);
+  });
+
+  it('says so where a change made again from the list could not be applied', async () => {
+    await twoSteps();
+    failsFromNowOn({ reason: 'gone' });
+    await component?.chooseInHistory('redo', 1);
+    expect(movedSteps).toEqual(['make again 1']);
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.history.notApplied', {
+        name: `${i18n.termName('BT-112')} changed`,
+        reason: i18n.t('draft.history.placeMissing'),
       }),
     );
   });

@@ -926,8 +926,8 @@ pub async fn history_suppress(
     .await
 }
 
-/// Takes one step of the history of the draft named back alone, or makes one
-/// taken back so again, with what has to go or come along.
+/// Takes one step of the history of the draft named back alone, with those
+/// that rest on it, or makes one taken back so again, without any other.
 #[tauri::command]
 pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: bool) -> EditOutcome {
     off_the_event_loop(
@@ -944,8 +944,8 @@ pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: boo
     .await
 }
 
-/// Sees to it that a step of the history of the draft named is made: no
-/// longer suppressed, with those it rests on, and before the marker.
+/// Applies a step of the history of the draft named: no longer suppressed, and
+/// before the marker.
 #[tauri::command]
 pub async fn history_apply(app: AppHandle, draft: u64, step: u64) -> EditOutcome {
     off_the_event_loop(
@@ -977,7 +977,8 @@ pub async fn history_delete(app: AppHandle, draft: u64, steps: Vec<u64>) -> Edit
     .await
 }
 
-/// Deletes every step of the history of the draft named.
+/// Deletes every step of the history of the draft named and leaves its values
+/// as they are.
 #[tauri::command]
 pub async fn history_clear(app: AppHandle, draft: u64) -> EditOutcome {
     off_the_event_loop(
@@ -1040,23 +1041,6 @@ pub async fn history_dependents(app: AppHandle, draft: u64, steps: Vec<u64>) -> 
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
                 &steps,
-            )
-        },
-        Vec::new(),
-    )
-    .await
-}
-
-/// The suppressed steps of the history of the draft named that a step cannot
-/// be made without: applying it makes them again as well.
-#[tauri::command]
-pub async fn history_founded_on(app: AppHandle, draft: u64, step: u64) -> Vec<u64> {
-    off_the_event_loop(
-        move || {
-            drafting::history_founded_on(
-                &app.state::<DraftSession>(),
-                DocumentId::from_number(draft),
-                step,
             )
         },
         Vec::new(),

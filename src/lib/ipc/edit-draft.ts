@@ -30,7 +30,6 @@ export const HISTORY_CLEAR_COMMAND = 'history_clear';
 export const HISTORY_REORDER_COMMAND = 'history_reorder';
 export const HISTORY_REVISE_COMMAND = 'history_revise';
 export const HISTORY_DEPENDENTS_COMMAND = 'history_dependents';
-export const HISTORY_FOUNDED_ON_COMMAND = 'history_founded_on';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -99,16 +98,15 @@ export function historySuppress(
 
 /**
  * Takes one step of the history of a draft back alone, with those that rest
- * on it, or makes one taken back so again, with those it rests on: one
- * action.
+ * on it, or makes one taken back so again, without any other: one action.
  */
 export function historyTakeAlone(draft: number, step: number, back: boolean): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_TAKE_ALONE_COMMAND, { draft, step, back });
 }
 
 /**
- * Sees to it that a step of the history of a draft is made: no longer
- * suppressed, with those it rests on, and before the marker. One action.
+ * Applies a step of the history of a draft: no longer suppressed, and before
+ * the marker. One action.
  */
 export function historyApply(draft: number, step: number): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_APPLY_COMMAND, { draft, step });
@@ -119,7 +117,7 @@ export function historyDelete(draft: number, steps: readonly number[]): Promise<
   return invoke<EditOutcome>(HISTORY_DELETE_COMMAND, { draft, steps });
 }
 
-/** Deletes every step of the history of a draft: one action. */
+/** Deletes every step of the history of a draft and leaves its values: one action. */
 export function historyClear(draft: number): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_CLEAR_COMMAND, { draft });
 }
@@ -145,11 +143,6 @@ export function historyRevise(draft: number, step: number | null): Promise<EditO
 /** The steps that rest on those named and would be deleted with them. */
 export function historyDependents(draft: number, steps: readonly number[]): Promise<number[]> {
   return invoke<number[]>(HISTORY_DEPENDENTS_COMMAND, { draft, steps });
-}
-
-/** The suppressed steps a step cannot be made without: applied with it. */
-export function historyFoundedOn(draft: number, step: number): Promise<number[]> {
-  return invoke<number[]>(HISTORY_FOUNDED_ON_COMMAND, { draft, step });
 }
 
 /** Discards a group of the draft whole, with everything in it. */

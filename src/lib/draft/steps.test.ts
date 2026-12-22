@@ -32,7 +32,7 @@ function step(part: Partial<StepView>): StepView {
     value: null,
     valueBefore: null,
     suppressed: false,
-    failed: false,
+    failed: null,
     ...part,
   };
 }
@@ -95,9 +95,11 @@ describe('stepsChanged', () => {
     canBack: true,
     canOn: false,
   });
-  const changed = (before: HistoryView, after: HistoryView, moved?: number): number[] => [
-    ...new Set(stepsChanged(before, after, moved).map(({ id }) => id)),
+  const changed = (before: HistoryView, after: HistoryView): number[] => [
+    ...new Set(stepsChanged(before, after).map(({ id }) => id)),
   ];
+  const inOrder = (...ids: number[]): HistoryView =>
+    history(ids.length, ...ids.map((id) => ({ id })));
 
   // The table of the function, row by row.
   it('names the steps made now and not before, or the other way', () => {
@@ -111,6 +113,42 @@ describe('stepsChanged', () => {
     expect(changed(history(1, { id: 1 }), history(2, { id: 1 }, { id: 4 }))).toEqual([4]);
     // One behind the marker deleted held no value there.
     expect(changed(history(1, { id: 1 }, { id: 2 }), history(1, { id: 1 }))).toEqual([]);
-    expect(changed(three, history(3, { id: 3 }, { id: 1 }, { id: 2 }), 3)).toEqual([3]);
+    const failing = history(3, { id: 1 }, { id: 2, failed: { reason: 'gone' } }, { id: 3 });
+    expect(changed(three, failing)).toEqual([2]);
+    expect(changed(failing, three)).toEqual([2]);
+  });
+
+  // The table of `stepsMoved`, row by row, each also taken back.
+  it.each<[string, number[], number[]]>([
+    ['none where one goes', [1, 2, 4], [3]],
+    ['one put further back', [4, 1, 2, 3], [4]],
+    ['one put further on', [2, 3, 1, 4], [1]],
+    ['two neighbours', [1, 3, 2, 4], [2, 3]],
+    ['all in between in any other order', [4, 2, 3, 1], [1, 2, 3, 4]],
+  ])('names the step moved: %s', (_, then, named) => {
+    const was = inOrder(1, 2, 3, 4);
+    expect(changed(was, inOrder(...then)).sort()).toEqual(named);
+    expect(changed(inOrder(...then), was).sort()).toEqual(named);
+  });
+
+  // It is asked at every place the marker is dragged over: as many steps as
+  // are kept, and far fewer looks at them than each at every other.
+  it('looks at each step a few times only, however many there are', () => {
+    const COUNT = 1000;
+    const MOST_LOOKS = 20;
+    let looks = 0;
+    const counted = (marker: number): HistoryView => ({
+      ...history(marker),
+      steps: Array.from({ length: COUNT }, (_, id) =>
+        Object.defineProperty(step({}), 'id', {
+          get: () => {
+            looks += 1;
+            return id;
+          },
+        }),
+      ),
+    });
+    expect(changed(counted(COUNT), counted(COUNT - 1))).toEqual([COUNT - 1]);
+    expect(looks).toBeLessThan(COUNT * MOST_LOOKS);
   });
 });

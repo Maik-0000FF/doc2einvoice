@@ -208,8 +208,7 @@ pub fn suppress_history(
 }
 
 /// Takes one step of the history of a draft back alone, with those that rest
-/// on it, or makes one taken back so again, with those it rests on: one
-/// action.
+/// on it, or makes one taken back so again, without any other: one action.
 #[must_use]
 pub fn take_alone_in_history(
     session: &DraftSession,
@@ -220,8 +219,8 @@ pub fn take_alone_in_history(
     edited_history(session, id, |held| history::take_alone(held, step, back))
 }
 
-/// Sees to it that a step of the history of a draft is made, unsuppressed and
-/// before the marker, with those it rests on: one action.
+/// Applies a step of the history of a draft, unsuppressed and before the
+/// marker, without any other: one action.
 #[must_use]
 pub fn apply_in_history(
     session: &DraftSession,
@@ -241,13 +240,11 @@ pub fn delete_history(
     edited_history(session, id, |held| history::delete(held, steps))
 }
 
-/// Deletes every step of the history of a draft: one action.
+/// Deletes every step of the history of a draft and leaves its values as they
+/// are: one action.
 #[must_use]
 pub fn clear_history(session: &DraftSession, id: DocumentId) -> EditOutcome {
-    edited_history(session, id, |held| {
-        let all: Vec<history::StepId> = held.history.steps().iter().map(|step| step.id).collect();
-        history::delete(held, &all);
-    })
+    edited_history(session, id, history::clear)
 }
 
 /// The steps of the history of a draft that rest on those named and would go
@@ -260,19 +257,6 @@ pub fn history_dependents(
 ) -> Vec<history::StepId> {
     session
         .change(id, |held| history::dependents(held, steps))
-        .unwrap_or_default()
-}
-
-/// The suppressed steps of the history of a draft a step cannot be made
-/// without: applied, they are made again with it.
-#[must_use]
-pub fn history_founded_on(
-    session: &DraftSession,
-    id: DocumentId,
-    step: history::StepId,
-) -> Vec<history::StepId> {
-    session
-        .change(id, |held| history::founded_on(held, step))
         .unwrap_or_default()
 }
 
@@ -317,9 +301,11 @@ fn went(
     changed.map_or(EditOutcome::Closed, |(action, held)| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
         moved: match action {
-            Some(Action::Changed(step)) => {
-                Some(MovedView::of(&step, &held.history, &held.numbering))
-            }
+            Some(Action::Changed(step)) => Some(Box::new(MovedView::of(
+                &step,
+                &held.history,
+                &held.numbering,
+            ))),
             _ => None,
         },
     })

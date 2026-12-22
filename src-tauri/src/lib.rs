@@ -125,7 +125,6 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::history_suppress,
         commands::history_take_alone,
         commands::history_apply,
-        commands::history_founded_on,
         commands::history_delete,
         commands::history_clear,
         commands::history_reorder,

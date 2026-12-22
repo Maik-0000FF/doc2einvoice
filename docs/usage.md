@@ -128,10 +128,10 @@ invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice**
 tab; the field a change concerned is shown afterwards, with the cursor in it,
 and a notification names the change for a moment and takes it back by its
 button. Each opens the list of the changes, the newest first: the one chosen
-goes alone, and the later ones stay. Where later changes rest on it, as a value
-typed in an invoice line that was added, its entry says how many go with it,
-and they are marked in the list. While a field is typed in, the keys take back
-the typing first. A draft undone to what its file holds has nothing unsaved.
+is undone or done again alone, and the later ones stay. Undone, it takes along
+those that rest on it, as a value typed in an invoice line that was added. While
+a field is typed in, the keys take back the typing first. A draft undone to what
+its file holds has nothing unsaved.
 
 **History.** The bar below the form and the PDF shows every change as a tile, in
 the order they are applied. A marker between them rolls the draft back and on
@@ -140,12 +140,14 @@ after it are not applied. A double click edits a change, dragging puts it at
 another place, and a right click offers more: a change suppressed stays in the
 history without being applied, and one deleted goes with those that rest on it,
 which is asked first. Where an edited change is not applied, a notification says
-why and applies it by its button.
+why and applies it by its button. No other change is applied with it: where it
+rests on a suppressed one, a notification says that it could not be applied.
 
 The history is saved in the draft file, with the values that stood before each
 change: whoever is given the file can read them. **Clear history**, by a right
-click on the buttons of the bar, removes them; the next save leaves none in the
-file. They are never part of the invoice.
+click on the buttons of the bar, removes the changes and these earlier values,
+and leaves the draft as it is; the next save leaves none of them in the file.
+They are never part of the invoice.
 
 **Restoring.** The button with the arrow brings back what was read at a field
 and drops what was entered. It shows only where a value was read.
