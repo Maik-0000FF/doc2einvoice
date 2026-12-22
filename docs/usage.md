@@ -145,11 +145,14 @@ other change is unsuppressed for it: where it rests on a suppressed one, a
 notification says that it could not be applied.
 
 Changes can be named and put into folders, which changes no value. **Rename** in
-the menu, or F2, gives a change a name of its own; emptied, the name goes, and the
-change is named by what it did again. **Group changes** puts changes next to each
-other into a folder, which may lie in another. A click on a folder shows or hides
-its changes; a change dragged into an open folder lies in it, and one dragged out
-of it does not. The menu of a folder names it, takes it away with **Ungroup**,
+the menu, or F2, gives a change a name of its own; emptied, the name goes, and
+the change is named by what it did again. Several changes are chosen by a click
+with Ctrl for each or with Shift for a range, or by Enter with either key.
+**Group changes** puts changes next to each other into a folder, which may lie in
+another. A click on a folder shows or hides its changes; a change dragged into an
+open folder lies in it, and one dragged out of it does not. By the keys, Alt with
+an arrow moves a change one place, also past the marker and into an open folder
+or out of it. The menu of a folder names it, takes it away with **Ungroup**,
 which leaves its changes, selects them, or moves the marker past them. A folder
 without a change is gone. Where the history is saved, names and folders are saved
 with it.
@@ -247,6 +250,7 @@ Ctrl stands for Command on macOS.
 | F1                 | in a field: open its help (on macOS also Command+?)         |
 | Ctrl+Plus, Ctrl+-  | the whole program, or in the PDF its pages: larger, smaller |
 | Ctrl+0             | the program at 100 %, or in the PDF the width of the page   |
+| Alt+Arrows         | in the history: move the change left or right               |
 | Page Up, Page Down | in the PDF: the previous, the next page                     |
 | Home, End          | in the PDF: the first, the last page                        |
 

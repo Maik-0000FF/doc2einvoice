@@ -293,7 +293,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
   import Dock from './base/Dock.svelte';
   import HistoryBar from './base/HistoryBar.svelte';
-  import { canGroup, type HistoryNamed, type HistoryStepShown } from './base/history-bar.ts';
+  import {
+    canGroup,
+    type HistoryNamed,
+    type HistoryStepShown,
+    type HistoryTexts,
+  } from './base/history-bar.ts';
   import {
     DOCK_EDGES,
     FOLD_ICON,
@@ -1920,6 +1925,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     markerHere: i18n.t('draft.history.markerHere'),
     nameField: i18n.t('draft.history.nameField'),
     folderHint: (count: number, open: boolean) => i18n.t(folderHintKey(count, open), { count }),
+    movedTo: ({ at, count, into, applied }: Parameters<HistoryTexts['movedTo']>[0]) =>
+      joinParts([
+        i18n.t('draft.history.movedAt', { at, count }),
+        ...(into === undefined
+          ? []
+          : [
+              into === null
+                ? i18n.t('draft.history.movedOut')
+                : i18n.t('draft.history.movedInto', { name: into }),
+            ]),
+        ...(applied === undefined
+          ? []
+          : [i18n.t(applied ? 'draft.history.movedApplied' : 'draft.history.movedNotApplied')]),
+      ]),
     markerAt: (at: number, count: number) => i18n.t(markerAtKey(count), { at, count }),
   });
 
@@ -3894,9 +3913,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }}
           ondelete={(chosen: readonly number[]) => void deleteSteps(chosen)}
           onedit={(id: number) => void editStep(id)}
-          onreorder={(id: number, slot: number, before: boolean, into: number | null) => {
-            void changeHistory((draftId) => historyReorder(draftId, id, slot, before, into));
-          }}
+          onreorder={(id: number, slot: number, before: boolean, into: number | null) =>
+            changeHistory((draftId) => historyReorder(draftId, id, slot, before, into))}
           onrename={renameInHistory}
           onungroup={(id: number) => {
             void changeHistory((draftId) => historyUngroup(draftId, id));

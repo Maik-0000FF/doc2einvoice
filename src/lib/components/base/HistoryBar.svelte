@@ -36,6 +36,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Delete on a step                               | the steps chosen are to be deleted    |
   // | Escape on a step, steps chosen                 | none chosen                           |
   // | a step double-clicked                          | it is to be edited                    |
+  // | Alt with an arrow on a step                    | it goes one place that way, past the  |
+  // |                                                | marker, into and out of open folders; |
+  // |                                                | its new place is announced            |
+  // | Ctrl or Shift with Enter or Space on a step    | chosen as a click with them chooses   |
   // | a step dragged                                 | a line where it would go; let go, it  |
   // |                                                | goes there, unless that is its place  |
   // | a right click on the transport                 | its menu                              |
@@ -81,6 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type HistoryStepShown,
     type HistoryTexts,
     markerMiddle,
+    nextPlace,
     NAME_WIDTH_TOKEN,
     placeHistory,
     DROP_GAP_TOKEN,
@@ -145,7 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * A step is to go to a slot, on a side of the marker where it is the
      * marker's, and into a folder or outside all.
      */
-    onreorder: (id: number, slot: number, before: boolean, into: number | null) => void;
+    onreorder: (id: number, slot: number, before: boolean, into: number | null) => Promise<unknown>;
     /** A step or a folder is to be named; answers whether that was taken. */
     onrename: (named: HistoryNamed, name: string) => Promise<boolean>;
     /** A folder is to be taken away, its steps left. */
@@ -444,7 +449,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     swallowClick = true;
     const { id, at, drop } = ended;
     if (drop !== undefined && !dropChangesNothing(at, folderOf(at), drop, marker)) {
-      onreorder(id, drop.slot, drop.before, drop.into);
+      void onreorder(id, drop.slot, drop.before, drop.into);
     }
   }
 
@@ -453,7 +458,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | alone                          | it alone; its field shown              |
   // | with Ctrl, with Shift          | as history-bar.ts says                 |
   // | right after a drag             | nothing: that was no click             |
-  function clickStep(event: MouseEvent, id: number, item: number): void {
+  function clickStep(
+    event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+    id: number,
+    item: number,
+  ): void {
     focusAt = item;
     if (swallowClick) {
       swallowClick = false;
@@ -471,6 +480,54 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (next.chosen.length === 1) {
       onshow(id);
     }
+  }
+
+  // Moves a step one place by the keys; the next key waits for the draft to
+  // follow. The keys stay on the step, which is drawn at another place then,
+  // unless they went elsewhere meanwhile.
+  let moving = false;
+  async function moveByKeys(id: number, way: 'back' | 'on'): Promise<void> {
+    const at = steps.findIndex((step) => step.id === id);
+    if (moving || places === undefined || at < 0) {
+      return;
+    }
+    const folder = folderOf(at);
+    const made = at < marker;
+    const to = nextPlace(at, folder, way, marker, places);
+    if (to === undefined) {
+      return;
+    }
+    stop();
+    const held = document.activeElement;
+    moving = true;
+    try {
+      await onreorder(id, to.slot, to.before, to.into);
+    } finally {
+      moving = false;
+    }
+    await tick();
+    const now = steps.findIndex((step) => step.id === id);
+    const item = items.findIndex((each) => each.kind === 'step' && each.at === now);
+    if (now < 0 || item < 0) {
+      return;
+    }
+    // Drawn at another place, the step may have lost the focus to nothing.
+    const active = document.activeElement;
+    if (active === held || active === null || active === document.body) {
+      focusAt = item;
+      chips[item]?.focus();
+    }
+    const into = folderOf(now);
+    const applied = now < marker;
+    announce(
+      texts.movedTo({
+        at: now + 1,
+        count,
+        into:
+          into === folder ? undefined : (folders.find((each) => each.id === into)?.name ?? null),
+        applied: applied === made ? undefined : applied,
+      }),
+    );
   }
 
   /** The folder a step lies in, by the place of the step. */
@@ -733,12 +790,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Delete on a step                | the steps chosen, else it, to delete  |
   // | the key of the menu, Shift+F10  | the menu, at the tile                 |
   // | F2                              | the field that names it               |
+  // | Alt with an arrow, on a step    | it goes one place that way            |
+  // | Ctrl (Command on macOS), Shift  | chosen, as by a click with them       |
+  // | with Enter, Space, on a step    |                                       |
   // | Escape, steps chosen            | none chosen; the key goes no further  |
   function tileKey(event: KeyboardEvent, at: number, named: HistoryNamed): void {
     const { kind, id } = named;
     if (event.key === KEY.Delete && kind === 'step') {
       event.preventDefault();
       ondelete(chosen.includes(id) ? chosen : [id]);
+      return;
+    }
+    if (kind === 'step' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      const way =
+        event.key === KEY.ArrowLeft ? 'back' : event.key === KEY.ArrowRight ? 'on' : undefined;
+      if (way !== undefined) {
+        event.preventDefault();
+        void moveByKeys(id, way);
+        return;
+      }
+    }
+    // Not every engine tells which keys were held in the click it makes of
+    // these: they are taken here, and no click is made of them.
+    if (
+      kind === 'step' &&
+      (event.key === KEY.Enter || event.key === KEY.Space) &&
+      (event.ctrlKey || event.metaKey || event.shiftKey)
+    ) {
+      event.preventDefault();
+      // Held down, the key chooses once.
+      if (!event.repeat) {
+        swallowClick = false;
+        clickStep(event, id, at);
+      }
       return;
     }
     if (event.key === KEY.F2) {

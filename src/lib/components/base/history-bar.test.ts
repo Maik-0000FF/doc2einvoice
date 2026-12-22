@@ -23,6 +23,7 @@ import {
   type HistoryPlaces,
   type HistoryStepShown,
   markerMiddle,
+  nextPlace,
   placeHistory,
   slotAt,
   transportSlot,
@@ -257,6 +258,49 @@ describe('chosenAfter', () => {
     ['with Shift, nothing counted', click(2, false, true), [], undefined, [2], 2],
   ] as const)('%s', (_case, clicked, chosen, from, after, nextFrom) => {
     expect(chosenAfter(clicked, ORDER, chosen, from)).toEqual({ chosen: after, from: nextFrom });
+  });
+});
+
+// The table of the function, row by row, each way.
+describe('nextPlace', () => {
+  const next = (
+    places: HistoryPlaces,
+    at: number,
+    folder: number | null,
+    way: 'back' | 'on',
+    marker: number,
+  ): [number, number | null, boolean] | undefined => {
+    const drop = nextPlace(at, folder, way, marker, places);
+    return drop === undefined ? undefined : [drop.slot, drop.into, drop.before];
+  };
+
+  it('goes past another step, and nowhere at an end', () => {
+    expect(next(PLAIN, 0, null, 'on', 3)).toEqual([2, null, true]);
+    expect(next(PLAIN, 2, null, 'back', 3)).toEqual([1, null, true]);
+    expect(next(PLAIN, 0, null, 'back', 3)).toBeUndefined();
+    expect(next(PLAIN, 2, null, 'on', 0)).toBeUndefined();
+  });
+
+  it('goes past the marker first, its place the same', () => {
+    expect(next(PLAIN, 0, null, 'on', 1)).toEqual([1, null, false]);
+    expect(next(PLAIN, 1, null, 'back', 1)).toEqual([1, null, true]);
+    expect(next(PLAIN, 2, null, 'on', 3)).toEqual([3, null, false]);
+  });
+
+  it('goes past all of a folder folded, and into one open', () => {
+    expect(next(FOLDED, 0, null, 'on', 3)).toEqual([3, null, true]);
+    expect(next(OPEN, 0, null, 'on', 3)).toEqual([1, 9, true]);
+  });
+
+  it('goes out of its folder at the end of it, beside it', () => {
+    expect(next(OPEN, 2, 9, 'on', 3)).toEqual([3, null, true]);
+    expect(next(OPEN, 1, 9, 'back', 3)).toEqual([1, null, true]);
+  });
+
+  it('leaves a folder it was alone in', () => {
+    const alone = placed(stepsIn(9), [FOLDER], [9]);
+    expect(next(alone, 0, 9, 'on', 1)).toEqual([1, null, true]);
+    expect(next(alone, 0, 9, 'back', 1)).toEqual([0, null, true]);
   });
 });
 

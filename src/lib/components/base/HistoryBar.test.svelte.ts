@@ -60,6 +60,8 @@ const TEXTS: HistoryTexts = {
   markerHere: 'Marker here',
   nameField: 'Name',
   folderHint: (count, open) => `${String(count)} ${open ? 'open' : 'folded'}`,
+  movedTo: ({ at, count, into, applied }) =>
+    [String(at), String(count), String(into), String(applied)].join(' '),
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -81,6 +83,8 @@ let component: ReturnType<typeof mount> | undefined;
 let sought: [number, boolean][];
 let shownSteps: number[];
 let pointed: (number | undefined)[];
+// When the draft followed a step moved.
+let reordered: Promise<void>;
 // What the bar told of the steps chosen, deleted, edited and moved.
 let told: string[];
 const bar = $state<{
@@ -134,6 +138,7 @@ function draw(steps: HistoryStepShown[], marker: number, folders: HistoryFolderS
       },
       onreorder: (id: number, slot: number, before: boolean) => {
         told.push(`reorder ${String(id)} ${String(slot)} ${String(before)}`);
+        return reordered;
       },
       onrename: ({ kind, id }: HistoryNamed, name: string) => {
         told.push(`name ${kind} ${String(id)} "${name}"`);
@@ -188,6 +193,7 @@ beforeEach(() => {
   shownSteps = [];
   pointed = [];
   told = [];
+  reordered = Promise.resolve();
   said.length = 0;
 });
 
@@ -334,6 +340,46 @@ describe('HistoryBar', () => {
     chips()[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
     expect(pressedOnes()).toEqual([false, false, false, false]);
+  });
+
+  it('chooses once by a key held down with Ctrl', () => {
+    draw([step(1), step(2)], 2);
+    const press = (repeat: boolean): void => {
+      chips()[0]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat, bubbles: true }),
+      );
+      flushSync();
+    };
+    press(false);
+    press(true);
+    expect(chips()[0]?.getAttribute('aria-pressed')).toBe('true');
+    press(false);
+    expect(chips()[0]?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it.each([
+    ['keeps the focus on a step moved', false],
+    ['leaves the focus where it went while a step was moved', true],
+  ])('%s', async (_case, went) => {
+    let follow = (): void => undefined;
+    reordered = new Promise((resolve) => {
+      follow = resolve;
+    });
+    draw([step(1), step(2), step(3)], 3);
+    chips()[0]?.focus();
+    chips()[0]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }),
+    );
+    expect(told).toEqual(['reorder 1 2 true']);
+    if (went) {
+      chips()[2]?.focus();
+    }
+    bar.steps = [step(2), step(1), step(3)];
+    flushSync();
+    follow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(went ? 'Step 3' : 'Step 1');
+    expect(said).toEqual(['2 3 undefined undefined']);
   });
 
   it('deletes the steps chosen by Delete, and edits one double-clicked', () => {

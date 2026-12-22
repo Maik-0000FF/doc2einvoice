@@ -17,6 +17,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 
+import { MAC_OS } from './actions.ts';
 import HistoryBar from './HistoryBar.svelte';
 import type { HistoryFolderShown, HistoryStepShown, HistoryTexts } from './history-bar.ts';
 
@@ -41,6 +42,8 @@ const TEXTS: HistoryTexts = {
   markerHere: 'Marker here',
   nameField: 'Name',
   folderHint: (count, open) => `${String(count)} ${open ? 'open' : 'folded'}`,
+  movedTo: ({ at, count, into, applied }) =>
+    [String(at), String(count), String(into), String(applied)].join(' '),
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -89,12 +92,15 @@ let shownSteps = $state.raw<readonly HistoryStepShown[]>(STEPS);
 let shownFolders = $state.raw<readonly HistoryFolderShown[]>([]);
 let into: (number | null)[];
 let named: string[];
+// Whether the steps drawn follow what is asked of them.
+let follows: boolean;
 
 beforeEach(() => {
   sought = [];
   reordered = [];
   into = [];
   named = [];
+  follows = false;
   shownSteps = STEPS;
   shownFolders = [];
   marker = STEPS.length;
@@ -131,6 +137,19 @@ beforeEach(() => {
       onreorder: (id: number, slot: number, before: boolean, folder: number | null) => {
         reordered.push([id, slot, before]);
         into.push(folder);
+        // The draft follows, as the core answers: the step at its new place.
+        if (follows) {
+          const at = shownSteps.findIndex((step) => step.id === id);
+          const step = shownSteps[at];
+          if (step !== undefined) {
+            const others = shownSteps.filter((each) => each !== step);
+            const to = slot > at ? slot - 1 : slot;
+            const rest = at < marker ? marker - 1 : marker;
+            shownSteps = [...others.slice(0, to), { ...step, folder }, ...others.slice(to)];
+            marker = to < rest || (to === rest && before) ? rest + 1 : rest;
+          }
+        }
+        return Promise.resolve();
       },
       onrename: (_: unknown, name: string) => {
         named.push(name);
@@ -309,6 +328,63 @@ describe('folders in a browser', () => {
     await onto(box(STEP, 2), box('.history-bar__tray').right + 4);
     expect(reordered.at(-1)).toEqual([3, 3, true]);
     expect(into.at(-1)).toBeNull();
+  });
+
+  // Step 1 by the keys through the open folder to the end and back: each place
+  // in turn, the keys on it all the way.
+  it('lets a step be moved through it by the keys, the focus staying on it', async () => {
+    follows = true;
+    await open();
+    document.querySelector<HTMLButtonElement>(STEP)?.focus();
+    const trace = async (key: string, times: number): Promise<string[]> => {
+      const seen: string[] = [];
+      for (let time = 0; time < times; time += 1) {
+        await userEvent.keyboard(`{Alt>}{${key}}{/Alt}`);
+        await settled();
+        expect(document.activeElement?.getAttribute('aria-label')).toBe('Step 1');
+        const at = shownSteps.findIndex((step) => step.id === 1);
+        seen.push(
+          `${String(at)} ${String(shownSteps[at]?.folder)} ${at < marker ? 'made' : 'not'}`,
+        );
+      }
+      return seen;
+    };
+    expect(await trace('ArrowRight', 6)).toEqual([
+      '0 9 made',
+      '1 9 made',
+      '2 9 made',
+      '2 null made',
+      '2 null not',
+      '2 null not',
+    ]);
+    expect(await trace('ArrowLeft', 6)).toEqual([
+      '2 null made',
+      '2 9 made',
+      '1 9 made',
+      '0 9 made',
+      '0 null made',
+      '0 null made',
+    ]);
+  });
+
+  it('lets steps be chosen by the keys with Ctrl and Shift, once each', async () => {
+    await open();
+    // Command on macOS, which an engine of the tests names as its system.
+    const TOGGLE = MAC_OS ? 'Meta' : 'Control';
+    const chosen = (): (string | null)[] =>
+      [...document.querySelectorAll(`${STEP}[aria-pressed="true"]`)].map((each) =>
+        each.getAttribute('aria-label'),
+      );
+    document.querySelector<HTMLButtonElement>(STEP)?.focus();
+    await userEvent.keyboard(`{${TOGGLE}>}{Enter}{/${TOGGLE}}`);
+    expect(chosen()).toEqual(['Step 1']);
+    document.querySelectorAll<HTMLButtonElement>(STEP)[2]?.focus();
+    await userEvent.keyboard('{Shift>} {/Shift}');
+    await settled();
+    expect(chosen()).toEqual(['Step 1', 'Step 2', 'Step 3']);
+    await userEvent.keyboard(`{${TOGGLE}>} {/${TOGGLE}}`);
+    await settled();
+    expect(chosen()).toEqual(['Step 1', 'Step 2']);
   });
 
   // The marker between the two steps of the folder, folded.
