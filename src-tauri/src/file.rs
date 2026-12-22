@@ -104,9 +104,16 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// # Errors
 ///
 /// The error of making or writing the file; [`io::ErrorKind::AlreadyExists`]
-/// where something is there.
+/// where something is there, also a folder, for which Windows says that access
+/// is denied.
 pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = File::create_new(path)?;
+    let mut file = File::create_new(path).map_err(|error| {
+        if fs::symlink_metadata(path).is_ok() {
+            io::ErrorKind::AlreadyExists.into()
+        } else {
+            error
+        }
+    })?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     if written.is_err() {
         drop(file);
