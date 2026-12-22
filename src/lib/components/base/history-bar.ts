@@ -72,6 +72,17 @@ export interface HistoryTexts {
   readonly nameField: string;
   /** What the hint of a folder says: what it holds, and what a click does. */
   readonly folderHint: (count: number, open: boolean) => string;
+  /**
+   * Where a step moved by the keys stands now, as it is announced: its place,
+   * the folder it went into, null for out of one, and whether it is applied,
+   * where that changed.
+   */
+  readonly movedTo: (moved: {
+    readonly at: number;
+    readonly count: number;
+    readonly into?: string | null | undefined;
+    readonly applied?: boolean | undefined;
+  }) => string;
   /** Where the marker stands, as it is announced. */
   readonly markerAt: (at: number, count: number) => string;
 }
@@ -450,6 +461,52 @@ export function dropAt(x: number, marker: number, places: HistoryPlaces): Histor
   const before =
     target.slot < marker || (target.slot === marker && x < markerMiddle(marker, places));
   return { ...target, before };
+}
+
+/**
+ * Where a step goes that is moved one place by the keys, or nowhere at an end.
+ *
+ * | Beside it, the way it goes            | It goes                               |
+ * | ------------------------------------- | ------------------------------------- |
+ * | another step                          | past it                               |
+ * | the marker                            | past it, its place among the steps    |
+ * |                                       | the same: made, or not any more       |
+ * | a folder folded                       | past all of it                        |
+ * | a folder open                         | into it, at that end                  |
+ * | the end of the folder it lies in      | out of it, beside it                  |
+ * | nothing                               | nowhere                               |
+ */
+export function nextPlace(
+  at: number,
+  folder: number | null,
+  way: 'back' | 'on',
+  marker: number,
+  places: HistoryPlaces,
+): HistoryDrop | undefined {
+  const markerAt = markerMiddle(marker, places);
+  // Every gap in turn; the one the marker stands in on both sides of it.
+  const gaps = places.targets.flatMap((target): HistoryDrop[] =>
+    target.slot === marker && target.x === markerAt
+      ? [
+          { ...target, before: true },
+          { ...target, before: false },
+        ]
+      : [
+          {
+            ...target,
+            before: target.slot < marker || (target.slot === marker && target.x < markerAt),
+          },
+        ],
+  );
+  const beside = way === 'on' ? at + 1 : at;
+  const own = gaps.findIndex(
+    (gap) => gap.slot === beside && gap.into === folder && gap.before === at < marker,
+  );
+  if (own < 0) {
+    return undefined;
+  }
+  const ahead = way === 'on' ? gaps.slice(own + 1) : gaps.slice(0, own).reverse();
+  return ahead.find((gap) => !dropChangesNothing(at, folder, gap, marker));
 }
 
 /**

@@ -60,6 +60,8 @@ const TEXTS: HistoryTexts = {
   markerHere: 'Marker here',
   nameField: 'Name',
   folderHint: (count, open) => `${String(count)} ${open ? 'open' : 'folded'}`,
+  movedTo: ({ at, count, into, applied }) =>
+    [String(at), String(count), String(into), String(applied)].join(' '),
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -134,6 +136,7 @@ function draw(steps: HistoryStepShown[], marker: number, folders: HistoryFolderS
       },
       onreorder: (id: number, slot: number, before: boolean) => {
         told.push(`reorder ${String(id)} ${String(slot)} ${String(before)}`);
+        return Promise.resolve();
       },
       onrename: ({ kind, id }: HistoryNamed, name: string) => {
         told.push(`name ${kind} ${String(id)} "${name}"`);
