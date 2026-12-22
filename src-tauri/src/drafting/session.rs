@@ -90,9 +90,11 @@ pub struct Held {
     /// opened: saving over that file loses it, which is asked first. None
     /// where it was taken up, there was none, or the draft was saved since.
     pub history_unread: Option<HistoryDropped>,
-    /// Whether its own history was left out when it was saved or backed up
-    /// last, being too large for the file.
+    /// Whether its own history was left out when it was saved last, being too
+    /// large for the file.
     pub history_left_out: bool,
+    /// The same of its backup, when that was written last.
+    pub backup_left_out: bool,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
@@ -138,6 +140,7 @@ impl Held {
             saved_steps: None,
             history_unread: None,
             history_left_out: false,
+            backup_left_out: false,
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,

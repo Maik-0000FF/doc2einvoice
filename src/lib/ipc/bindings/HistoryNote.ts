@@ -3,4 +3,4 @@
 /**
  * What became of the history of a draft in its draft file.
  */
-export type HistoryNote = "damaged" | "newer" | "differs" | "leftOut";
+export type HistoryNote = "damaged" | "newer" | "differs" | "leftOut" | "backupLeftOut";

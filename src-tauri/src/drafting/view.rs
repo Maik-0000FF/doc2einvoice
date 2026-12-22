@@ -669,28 +669,36 @@ pub enum HistoryNote {
     /// The file keeps one that does not lead to the values saved: it was not
     /// taken up.
     Differs,
-    /// Its own was too large for the file and left out when it was saved or
-    /// backed up last.
+    /// Its own was too large for the file and left out when it was saved last.
     LeftOut,
+    /// Its own was too large for the automatic backup and left out of it.
+    BackupLeftOut,
 }
 
 impl HistoryNote {
     /// What is to be said of the history of a draft held.
     ///
-    /// | Not taken up on opening | Left out as too large | Said           |
-    /// |-------------------------|-----------------------|----------------|
-    /// | no                      | no                    | nothing        |
-    /// | no                      | yes                   | left out       |
-    /// | damaged, too large      | any                   | damaged        |
-    /// | newer                   | any                   | newer          |
-    /// | differs                 | any                   | differs        |
+    /// | Not taken up on opening | Left out as too large | Said                |
+    /// |-------------------------|-----------------------|---------------------|
+    /// | no                      | no                    | nothing             |
+    /// | no                      | of the file, or both  | left out            |
+    /// | no                      | of the backup alone   | backup left out     |
+    /// | no                      | the same, nothing     | nothing: no backup  |
+    /// |                         | unsaved any more      | is kept             |
+    /// | no                      | any, no step any more | nothing: there is   |
+    /// |                         |                       | none to be left out |
+    /// | damaged, too large      | any                   | damaged             |
+    /// | newer                   | any                   | newer               |
+    /// | differs                 | any                   | differs             |
     #[must_use]
     pub fn of(held: &Held) -> Option<Self> {
         match held.history_unread {
             Some(HistoryDropped::Damaged | HistoryDropped::TooLarge) => Some(Self::Damaged),
             Some(HistoryDropped::Newer { .. }) => Some(Self::Newer),
             Some(HistoryDropped::Differs) => Some(Self::Differs),
-            None => held.history_left_out.then_some(Self::LeftOut),
+            None if held.history.steps().is_empty() => None,
+            None if held.history_left_out => Some(Self::LeftOut),
+            None => (held.backup_left_out && held.unsaved()).then_some(Self::BackupLeftOut),
         }
     }
 }

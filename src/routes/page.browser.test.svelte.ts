@@ -658,7 +658,8 @@ describe('saving all drafts', () => {
 
     it('asks once for all of them', async () => {
       await saveAll();
-      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.title'));
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.titleSeveral'));
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.textSeveral'));
       expect(done).toEqual(['save 1']);
       await tickBox(i18n.t('draft.saveHistory.include'));
       await answer(i18n.t('app.save'));

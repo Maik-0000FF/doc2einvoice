@@ -39,10 +39,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, TryLockError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use super::saved;
+use super::saved_history::HistoryDropped;
 use super::session::DraftSession;
 use super::view::DraftOutcome;
 use super::{recover_file, saved_of};
@@ -95,6 +97,15 @@ struct Note {
     /// written before this was kept says nothing, and the draft was not.
     #[serde(default)]
     read_only: bool,
+    /// Why the history of that draft file was not taken up, where it was not.
+    /// One this program does not know says nothing: the backup is worth more.
+    #[serde(default, deserialize_with = "known")]
+    history_unread: Option<HistoryDropped>,
+}
+
+/// What is read where this program knows it, else nothing.
+fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
+    serde_json::Value::deserialize(from).map(|value| serde_json::from_value(value).ok())
 }
 
 /// A backup left by a program that ended, as recovery takes it up.
@@ -106,6 +117,8 @@ pub struct Found {
     pub saved_as: Option<PathBuf>,
     /// Whether the draft was opened read-only.
     pub read_only: bool,
+    /// Why the history of that draft file was not taken up, where it was not.
+    pub history_unread: Option<HistoryDropped>,
 }
 
 /// A backup left by a program that ended without removing it, as the
@@ -135,8 +148,12 @@ pub struct Clock {
     changed_at: Option<Instant>,
     /// Since when its changes have been without a backup.
     unbacked_since: Option<Instant>,
-    /// The draft and its revision the backup holds.
-    backed_up: Option<(DocumentId, u64)>,
+    /// The draft and its revision the backup holds, and whether it was to hold
+    /// the history.
+    backed_up: Option<(DocumentId, u64, bool)>,
+    /// Whether a backup was to hold the history when the draft was looked at
+    /// last.
+    with_history: bool,
     /// The draft whose backup was removed for good: its tab or the window
     /// was closed. It is not backed up again.
     stopped: Option<DocumentId>,
@@ -163,6 +180,9 @@ impl Clock {
     /// | the draft whose backup was stopped      | remove                       |
     /// | no changes that are not saved           | remove                       |
     /// | changes, as the backup holds them       | keep                         |
+    /// | changes, a backup there written when    | write at once: it holds a    |
+    /// | the history was chosen otherwise        | history never to be saved,   |
+    /// |                                         | or lacks one that is         |
     /// | changes, last one a minute ago or more  | write                        |
     /// | changes, without a backup five minutes  | write                        |
     /// | or more                                 |                              |
@@ -170,16 +190,17 @@ impl Clock {
     pub fn look(
         &mut self,
         held: Option<(DocumentId, u64, bool)>,
-        switched_on: bool,
+        chosen: Chosen,
         now: Instant,
     ) -> Due {
-        let Some((draft, revision, unsaved)) = held.filter(|_| switched_on) else {
+        let Some((draft, revision, unsaved)) = held.filter(|_| chosen.switched_on) else {
             *self = Self::default();
             return Due::Remove;
         };
         if self.stopped == Some(draft) {
             return Due::Remove;
         }
+        self.with_history = chosen.with_history;
         if self.seen != Some((draft, revision)) {
             self.seen = Some((draft, revision));
             self.changed_at = Some(now);
@@ -189,8 +210,13 @@ impl Clock {
             self.backed_up = None;
             return Due::Remove;
         }
-        if self.backed_up == Some((draft, revision)) {
-            return Due::Keep;
+        if let Some((of, held, with_history)) = self.backed_up {
+            if of == draft && with_history != chosen.with_history {
+                return Due::Write;
+            }
+            if (of, held) == (draft, revision) {
+                return Due::Keep;
+            }
         }
         let since = *self.unbacked_since.get_or_insert(now);
         let rested = self
@@ -213,8 +239,10 @@ impl Clock {
     }
 
     /// Notes that the backup now holds the draft as it was seen last.
-    pub const fn written(&mut self, now: Instant) {
-        self.backed_up = self.seen;
+    pub fn written(&mut self, now: Instant) {
+        self.backed_up = self
+            .seen
+            .map(|(draft, revision)| (draft, revision, self.with_history));
         self.unbacked_since = Some(now);
     }
 }
@@ -448,6 +476,7 @@ impl Backups {
             name,
             saved_as: saved_as.map(Path::to_path_buf),
             read_only,
+            history_unread: draft.history_dropped,
         };
         let note = serde_json::to_vec(&note).map_err(io::Error::other)?;
         let backup = folder.join(file_name(&own, saved::EXTENSION));
@@ -611,7 +640,7 @@ impl Backups {
             let seen = session
                 .standing(draft)
                 .map(|(revision, unsaved)| (draft, revision, unsaved));
-            match clock.look(seen, chosen.switched_on, now) {
+            match clock.look(seen, chosen, now) {
                 Due::Write => {
                     if self.write_held(session, draft, chosen.with_history) {
                         clock.written(now);
@@ -640,7 +669,7 @@ impl Backups {
             let Ok(left_out) = written else {
                 return false;
             };
-            session.change(draft, |held| held.history_left_out = left_out);
+            session.change(draft, |held| held.backup_left_out = left_out);
             true
         })
     }
@@ -693,7 +722,13 @@ impl Backups {
             return DraftOutcome::Gone;
         };
         let saved_as = found.saved_as.filter(|path| !held_elsewhere(path));
-        let outcome = recover_file(session, &found.path, saved_as, found.read_only);
+        let outcome = recover_file(
+            session,
+            &found.path,
+            saved_as,
+            found.read_only,
+            found.history_unread,
+        );
         let DraftOutcome::Drafted { draft } = &outcome else {
             return outcome;
         };
@@ -722,7 +757,11 @@ impl Backups {
         };
         let clock = clocks.entry(draft).or_default();
         let now = Instant::now();
-        let _due = clock.look(Some((draft, revision, true)), true, now);
+        let chosen = Chosen {
+            switched_on: true,
+            with_history,
+        };
+        let _due = clock.look(Some((draft, revision, true)), chosen, now);
         let written = self.write_held(session, draft, with_history);
         if written {
             clock.written(now);
@@ -803,12 +842,14 @@ impl Backups {
         let entry = self.left().into_iter().find(|entry| entry.id == id)?;
         let note = read_note(folder, &entry.id);
         let read_only = note.as_ref().is_some_and(|note| note.read_only);
+        let history_unread = note.as_ref().and_then(|note| note.history_unread);
         Some(Found {
             path: folder.join(file_name(&entry.id, saved::EXTENSION)),
             saved_as: note
                 .and_then(|note| note.saved_as)
                 .filter(|_| !entry.saved_newer),
             read_only,
+            history_unread,
         })
     }
 
@@ -952,9 +993,10 @@ mod tests {
     use crate::documents::DocumentId;
     use crate::drafting::edit::{Change, NamedPlace};
     use crate::drafting::saved::Saved;
+    use crate::drafting::saved_history::HistoryDropped;
     use crate::drafting::session::{DraftSession, Held};
     use crate::drafting::test_files::{invoice_page, pdf_of};
-    use crate::drafting::view::DraftOutcome;
+    use crate::drafting::view::{DraftOutcome, HistoryNote};
     use crate::drafting::{change_value, draft_file, saved_of};
 
     /// Backups as they are by default.
@@ -1003,20 +1045,17 @@ mod tests {
         let at = |seconds: u64| start + Duration::from_secs(seconds);
         let mut clock = Clock::default();
 
-        assert_eq!(clock.look(None, true, start), Due::Remove);
-        assert_eq!(
-            clock.look(Some((DRAFT, 0, false)), true, start),
-            Due::Remove
-        );
-        assert_eq!(clock.look(Some((DRAFT, 1, true)), true, at(1)), Due::Keep);
+        assert_eq!(clock.look(None, ON, start), Due::Remove);
+        assert_eq!(clock.look(Some((DRAFT, 0, false)), ON, start), Due::Remove);
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), ON, at(1)), Due::Keep);
         let rested = 1 + QUIET.as_secs();
         assert_eq!(
-            clock.look(Some((DRAFT, 1, true)), true, at(rested)),
+            clock.look(Some((DRAFT, 1, true)), ON, at(rested)),
             Due::Write
         );
         clock.written(at(rested));
         assert_eq!(
-            clock.look(Some((DRAFT, 1, true)), true, at(rested + 1)),
+            clock.look(Some((DRAFT, 1, true)), ON, at(rested + 1)),
             Due::Keep
         );
 
@@ -1025,17 +1064,17 @@ mod tests {
         let longest = LONGEST_UNBACKED.as_secs();
         for second in 0..longest {
             assert_eq!(
-                busy.look(Some((DRAFT, second + 1, true)), true, at(second)),
+                busy.look(Some((DRAFT, second + 1, true)), ON, at(second)),
                 Due::Keep
             );
         }
         assert_eq!(
-            busy.look(Some((DRAFT, longest + 1, true)), true, at(longest)),
+            busy.look(Some((DRAFT, longest + 1, true)), ON, at(longest)),
             Due::Write
         );
 
         assert_eq!(
-            clock.look(Some((DRAFT, 1, true)), false, at(rested)),
+            clock.look(Some((DRAFT, 1, true)), OFF, at(rested)),
             Due::Remove
         );
         assert_eq!(clock, Clock::default());
@@ -1048,10 +1087,10 @@ mod tests {
         let other = DocumentId::from_number(2);
         let mut clock = Clock::default();
         clock.stop(Some(DRAFT));
-        assert_eq!(clock.look(Some((DRAFT, 1, true)), true, start), Due::Remove);
-        assert_eq!(clock.look(Some((DRAFT, 1, true)), true, later), Due::Remove);
-        assert_eq!(clock.look(Some((other, 1, true)), true, start), Due::Keep);
-        assert_eq!(clock.look(Some((other, 1, true)), true, later), Due::Write);
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), ON, start), Due::Remove);
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), ON, later), Due::Remove);
+        assert_eq!(clock.look(Some((other, 1, true)), ON, start), Due::Keep);
+        assert_eq!(clock.look(Some((other, 1, true)), ON, later), Due::Write);
     }
 
     #[test]
@@ -1158,11 +1197,11 @@ mod tests {
                 scheme: None,
             };
             let _changed = change_value(&session, id, &place, change);
-            let _noted = session.change(id, |held| held.history_left_out = true);
+            let _noted = session.change(id, |held| held.backup_left_out = true);
             let ended = Backups::open(Some(inner.clone()));
             assert!(ended.write_now(&session, id, with_history));
             assert_eq!(
-                session.held(id).map(|held| held.history_left_out),
+                session.held(id).map(|held| held.backup_left_out),
                 Some(false)
             );
             drop(ended);
@@ -1178,6 +1217,86 @@ mod tests {
             };
             assert_eq!(draft.history.steps.len(), usize::from(with_history));
         }
+        Ok(())
+    }
+
+    // The table of Clock::look: a backup written when the history was chosen
+    // otherwise is written again at once, though the draft just changed.
+    #[test]
+    fn a_backup_follows_the_choice_of_the_history_at_once() {
+        const WITHOUT: Chosen = Chosen {
+            switched_on: true,
+            with_history: false,
+        };
+        let start = Instant::now();
+        let mut clock = Clock::default();
+        assert_eq!(
+            clock.look(Some((DRAFT, 1, true)), WITHOUT, start),
+            Due::Keep
+        );
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), ON, start), Due::Keep);
+        clock.written(start);
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), ON, start), Due::Keep);
+        for revision in [1, 2] {
+            let mut clock = clock;
+            let seen = Some((DRAFT, revision, true));
+            assert_eq!(clock.look(seen, WITHOUT, start), Due::Write);
+            clock.written(start);
+            assert_eq!(clock.look(seen, WITHOUT, start), Due::Keep);
+        }
+    }
+
+    /// Why the history of its draft file was not taken up is told of a draft
+    /// recovered as well, where it still stands for that file; a reason this
+    /// program does not know costs no backup.
+    #[test]
+    fn a_draft_recovered_tells_that_the_history_of_its_file_was_not_taken_up() -> std::io::Result<()>
+    {
+        let folder = TempDir::new()?;
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let theirs = folder.path().join("invoice.d2e");
+        std::fs::write(&theirs, b"draft file of a later version")?;
+        let inner = folder.path().join("backups");
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        let id = DocumentId::from_number(draft.id);
+        let unread = Some(HistoryDropped::Newer { version: 2 });
+        let _changed = session.change(id, |held| {
+            held.history_unread = unread;
+            held.saved_as = Some(theirs.clone());
+            held.count_change();
+        });
+        let ended = Backups::open(Some(inner.clone()));
+        assert!(ended.write_now(&session, id, true));
+        drop(ended);
+        let later = Backups::open(Some(inner.clone()));
+        let left = later.left();
+        let Some(entry) = left.first() else {
+            unreachable!("the backup was just written")
+        };
+        let recovered = |held_elsewhere: bool| {
+            let session = DraftSession::default();
+            let outcome = later.recover(&session, &entry.id, OFF, |_| held_elsewhere);
+            let DraftOutcome::Drafted { draft } = outcome else {
+                unreachable!("the backup can be read")
+            };
+            // Let go, its backup stays to be recovered once more.
+            later
+                .kept_left
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
+            draft.history_note
+        };
+        assert_eq!(recovered(false), Some(HistoryNote::Newer));
+        assert_eq!(recovered(true), None);
+        let note = inner.join(super::file_name(&entry.id, super::NOTE_EXTENSION));
+        let text = std::fs::read_to_string(&note)?.replace("newer", "unheardOf");
+        std::fs::write(&note, text)?;
+        assert_eq!(recovered(false), None);
         Ok(())
     }
 

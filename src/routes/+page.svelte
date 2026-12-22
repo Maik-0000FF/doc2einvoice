@@ -751,8 +751,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The question whether the history is saved with a draft, asked once for
   // all drafts saved together, and what is told the answer.
   let historyQuestionOpen = $state(false);
+  let historyOfSeveral = $state(false);
   let answerHistory: ((answer: HistoryAnswer | undefined) => void) | undefined;
-  const historyAsking = new AskOnce(async (): Promise<boolean | undefined> => {
+  const historyAsking = new AskOnce(async (several: boolean): Promise<boolean | undefined> => {
+    historyOfSeveral = several;
     const answer = await new Promise<HistoryAnswer | undefined>((resolve) => {
       answerHistory = resolve;
       historyQuestionOpen = true;
@@ -762,6 +764,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     return answer?.withHistory;
   });
+
+  /** How many drafts open have changes that are not saved. */
+  function changedDrafts(): number {
+    return tabs.list.filter((tab) => tab.kind === 'draft' && draftParts[tab.id]?.changed()).length;
+  }
 
   /**
    * Saves every draft open with changes to its draft file, one after the
@@ -953,7 +960,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void shownDraft()?.save(true);
         return;
       case 'saveAll':
-        void historyAsking.together(saveAll);
+        void historyAsking.together(changedDrafts(), saveAll);
         return;
       case 'togglePdf':
         shownDraft()?.togglePdf();
@@ -1223,6 +1230,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <SettingsDialog bind:open={settingsOpen} />
   <HistoryQuestion
     bind:open={historyQuestionOpen}
+    several={historyOfSeveral}
     onanswer={(answer: HistoryAnswer | undefined) => {
       const told = answerHistory;
       answerHistory = undefined;
@@ -1232,7 +1240,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <CloseQuestion
     bind:asked={closeAsked}
     onsave={(keys: readonly number[]) => {
-      void historyAsking.together(() => leaving.save(keys));
+      void historyAsking.together(keys.length, () => leaving.save(keys));
     }}
     onsaverow={(key: number) => {
       void leaving.saveOne(key);

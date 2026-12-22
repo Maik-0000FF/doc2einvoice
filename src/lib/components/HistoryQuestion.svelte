@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // The question whether the history of a draft is saved with it, as whoever
   // is given the draft file can read earlier values in it. The choice stands
-  // before "Don't ask again", which takes it over for the times to come.
+  // before "Don't ask again", which takes it over for the times to come. Where
+  // several drafts are saved at once, it says that it holds for all of them.
   //
   // | Done                                   | The question, and its owner        |
   // | -------------------------------------- | ---------------------------------- |
@@ -24,9 +25,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     open = $bindable(false),
+    several = false,
     onanswer,
   }: {
     open?: boolean;
+    /** The answer holds for several drafts. */
+    several?: boolean;
     onanswer: (answer: HistoryAnswer | undefined) => void;
   } = $props();
 
@@ -57,11 +61,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }
   }
-  title={i18n.t('draft.saveHistory.title')}
+  title={i18n.t(several ? 'draft.saveHistory.titleSeveral' : 'draft.saveHistory.title')}
   closeLabel={i18n.t('draft.discard.cancel')}
   onenter={save}
 >
-  <Note tone="warning">{i18n.t('draft.saveHistory.text')}</Note>
+  <Note tone="warning">
+    {i18n.t(several ? 'draft.saveHistory.textSeveral' : 'draft.saveHistory.text')}
+  </Note>
   <div class="history-question__choices">
     <Checkbox label={i18n.t('draft.saveHistory.include')} bind:checked={withHistory} />
     <Checkbox label={i18n.t('draft.saveHistory.always')} bind:checked={always} />

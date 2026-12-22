@@ -118,7 +118,9 @@ pub struct Saved {
     pub law_kept: Option<String>,
     /// The history of the draft; one without a step is not written.
     pub history: History,
-    /// Why the history the file kept was left out, where it was.
+    /// Why the history the file kept was left out, where it was; of a draft to
+    /// be written, that of the draft file it stands for, which only the note of
+    /// a backup keeps.
     pub history_dropped: Option<HistoryDropped>,
 }
 

@@ -1061,6 +1061,7 @@ export const HISTORY_NOTE_TEXT: Readonly<Record<HistoryNote, MessageKey>> = {
   newer: 'draft.historyNote.newer',
   differs: 'draft.historyNote.differs',
   leftOut: 'draft.historyNote.leftOut',
+  backupLeftOut: 'draft.historyNote.backupLeftOut',
 };
 
 /** Why saving all left a draft with changes unsaved, without asking. */

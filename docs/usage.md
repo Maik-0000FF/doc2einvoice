@@ -153,8 +153,8 @@ automatic backup leaves it out as well.
 A history that is damaged, comes from a later version of the program or does not
 match the saved values is not loaded: the draft opens with its values, and a note
 says so. Saving over such a file asks first, as it removes that history; **Save
-as** keeps the file as it is. A history too large for the file is left out, which
-a note says.
+as** keeps the file as it is. A history too large for the file or for the
+automatic backup is left out of it, which a note says.
 
 **Clear history**, by a right click on the buttons of the bar, removes the changes
 and the values typed before, and leaves the draft as it is; the next save leaves

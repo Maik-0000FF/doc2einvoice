@@ -3,7 +3,8 @@
 
 /**
  * A question each piece of work may ask, asked only once for all the work
- * done together, as where several drafts are saved at once.
+ * done together, as where several drafts are saved at once. It is told
+ * whether its answer holds for several, so that it can say so.
  *
  * | Asked                                   | Answered                         |
  * | --------------------------------------- | -------------------------------- |
@@ -14,15 +15,16 @@
  * | by work done after it                   | by the user again                |
  */
 export class AskOnce<Answer> {
-  readonly #ask: () => Promise<Answer>;
+  readonly #ask: (several: boolean) => Promise<Answer>;
   // The answer the work done together shares, once it asked.
   #shared: Promise<Answer> | undefined;
   // The question open now.
   #open: Promise<Answer> | undefined;
-  // How much work is done together just now.
+  // How much work is done together just now, and whether of several.
   #together = 0;
+  #several = false;
 
-  constructor(ask: () => Promise<Answer>) {
+  constructor(ask: (several: boolean) => Promise<Answer>) {
     this.#ask = ask;
   }
 
@@ -31,7 +33,7 @@ export class AskOnce<Answer> {
     if (this.#shared !== undefined) {
       return this.#shared;
     }
-    this.#open ??= this.#ask().finally(() => {
+    this.#open ??= this.#ask(this.#several).finally(() => {
       this.#open = undefined;
     });
     if (this.#together > 0) {
@@ -40,15 +42,17 @@ export class AskOnce<Answer> {
     return this.#open;
   }
 
-  /** Does work whose questions are answered once for all of it. */
-  async together<Result>(work: () => Promise<Result>): Promise<Result> {
+  /** Does work on `count` things whose questions are answered once for all of it. */
+  async together<Result>(count: number, work: () => Promise<Result>): Promise<Result> {
     this.#together += 1;
+    this.#several ||= count > 1;
     try {
       return await work();
     } finally {
       this.#together -= 1;
       if (this.#together === 0) {
         this.#shared = undefined;
+        this.#several = false;
       }
     }
   }
