@@ -261,6 +261,8 @@
   /* What a search found in a list: a yellow seen through, as it lies on the
      ground of either appearance. */
   --color-search-found: rgb(255 212 0 / 45%);
+  /* The letters on the hit at hand, whose ground is the same in both. */
+  --color-on-found-now: #262a32;
 
   /* Text selected on a page of the PDF, as in common PDF viewers: the blue
      that a blue of 77 171 247 at 40 % gives on the paper, whatever the

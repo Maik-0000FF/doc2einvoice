@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use doc2einvoice_validation::XmlLines;
 use serde::Serialize;
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
@@ -33,6 +34,7 @@ use ts_rs::TS;
 use crate::app_info::AppInfo;
 use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
+use crate::checking::lines::{self, XmlHits, XmlOutcome, XmlPlace, XmlPosition};
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal, SyntaxKind};
 use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
@@ -1763,6 +1765,90 @@ pub async fn check_invoice_again(app: AppHandle, check: u64, profile: ProfileKin
         CHECK_LOST,
     )
     .await
+}
+
+/// What `look` makes of the lines of the check named, off the event loop;
+/// `none` for one that is not held or cannot be cut into lines.
+async fn look_at_lines<Seen: Send + Clone + 'static>(
+    app: AppHandle,
+    check: u64,
+    none: Seen,
+    look: impl FnOnce(&XmlLines) -> Seen + Send + 'static,
+) -> Seen {
+    let otherwise = none.clone();
+    off_the_event_loop(
+        move || {
+            app.state::<CheckSession>()
+                .with_lines(DocumentId::from_number(check), |cut| cut.ok().map(look))
+                .flatten()
+                .unwrap_or(none)
+        },
+        otherwise,
+    )
+    .await
+}
+
+/// The XML of the check named, line by line.
+#[tauri::command]
+pub async fn check_xml(app: AppHandle, check: u64) -> XmlOutcome {
+    off_the_event_loop(
+        move || {
+            app.state::<CheckSession>()
+                .with_lines(DocumentId::from_number(check), XmlOutcome::of)
+                .unwrap_or(XmlOutcome::Closed)
+        },
+        XmlOutcome::Internal,
+    )
+    .await
+}
+
+/// The line of the XML a finding of the check named is about, by the place it
+/// names; none where it names none the document has.
+#[tauri::command]
+pub async fn check_xml_place(app: AppHandle, check: u64, location: String) -> Option<XmlPlace> {
+    look_at_lines(app, check, None, move |cut| {
+        cut.place(&location).map(XmlPlace::from)
+    })
+    .await
+}
+
+/// Where a text stands in the XML of the check named.
+#[tauri::command]
+pub async fn check_xml_search(app: AppHandle, check: u64, asked: String) -> XmlHits {
+    look_at_lines(app, check, XmlHits::default(), move |cut| {
+        lines::hits(cut, &asked)
+    })
+    .await
+}
+
+/// The whole value of a line of the XML of the check named, of which the
+/// interface shows the beginning.
+#[tauri::command]
+pub async fn check_xml_value(app: AppHandle, check: u64, line: usize) -> Option<String> {
+    look_at_lines(app, check, None, move |cut| {
+        cut.lines().get(line).map(|line| cut.value(line).to_owned())
+    })
+    .await
+}
+
+/// Puts the text between two places of the XML of the check named on the
+/// clipboard, whole, whatever is folded or shortened in its view. Answers
+/// whether that worked.
+#[tauri::command]
+pub async fn check_xml_copy(
+    app: AppHandle,
+    check: u64,
+    from: XmlPosition,
+    to: XmlPosition,
+) -> bool {
+    let text = look_at_lines(app.clone(), check, None, move |cut| {
+        Some(cut.copied(from.into(), to.into()))
+    })
+    .await;
+    match text {
+        Some(text) => copy_text(app, text).await,
+        None => false,
+    }
 }
 
 /// Lets go of the check named: its tab was closed. A check not held is left

@@ -279,10 +279,10 @@ Ctrl stands for Command on macOS.
 | Ctrl+O             | read an invoice from a PDF                                  |
 | Ctrl+Shift+O       | check an e-invoice, in XML or embedded in a PDF             |
 | Ctrl+E             | export the e-invoice                                        |
-| Ctrl+B             | show or hide the PDF                                        |
+| Ctrl+B             | show or hide the PDF, or the XML beside a check             |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
-| Ctrl+F             | search the form                                             |
+| Ctrl+F             | search the form, the PDF or the XML                         |
 | Arrows, Enter      | in the rows of the form: from row to row, into the fields   |
 | Ctrl+,             | open the settings                                           |
 | Ctrl+Z             | undo the last change of the draft                           |
@@ -295,6 +295,8 @@ Ctrl stands for Command on macOS.
 | Alt+Arrows         | in the history: move the change left or right               |
 | Page Up, Page Down | in the PDF: the previous, the next page                     |
 | Home, End          | in the PDF: the first, the last page                        |
+| Arrows, Enter      | in the XML: from line to line, fold and unfold              |
+| Escape             | in the XML: back to the finding                             |
 
 The hint of a button names its key. In the ribbon the hint is a card with the name,
 the key and what the button does, or why it cannot be used just then.
@@ -349,6 +351,21 @@ error makes the invoice invalid; a warning or a note does not.
 
 To check the same invoice as another profile, choose it in the list next to
 **Checked as**.
+
+The XML that was checked stands beside the result, indented and coloured, to read
+and not to change. The two panes are moved, sized and folded as the form and the
+PDF of a draft are, in an arrangement of their own; **XML** in the **View** tab or
+Ctrl+B hides the XML and shows it again.
+
+- The place of a finding is a button: it leads to that element in the XML. Escape
+  there, or **Back to the finding**, leads back.
+- An element folds and unfolds by the mark before it. A long value, as an attached
+  file is, is shown by its beginning; the three dots show all of it.
+- Ctrl+F searches the XML, in folded parts too.
+- What is selected and copied is copied whole, also where parts of it are folded.
+  Values stay exactly as the file writes them.
+
+An XML of more than 200 000 lines is checked, but not shown.
 
 Of a PDF only the embedded e-invoice is checked, not whether the printed pages
 show the same. The result says so.

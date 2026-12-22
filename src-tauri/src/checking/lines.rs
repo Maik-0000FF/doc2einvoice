@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The XML of a check as the interface draws it: the lines of the document
+//! (`XmlLines`), long tags and values shortened. An attached file stands in an
+//! invoice as one value of megabytes, which nothing could draw; the whole of it
+//! is asked for on its own.
+
+use doc2einvoice_validation::{Hit, LineKind, LinesError, Place, Position, XmlLines};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// How much of a tag and of a value is shown at first, in characters.
+const SHOWN_CHARS: usize = 200;
+
+/// The most places of a search that are told, beside how many there are.
+const MOST_HITS: usize = 5000;
+
+/// The XML of a check, or why it is not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum XmlOutcome {
+    /// Its lines.
+    Lines {
+        /// In their order.
+        lines: Vec<XmlLineView>,
+    },
+    /// It has more lines than are shown.
+    TooMany {
+        /// The most that are shown.
+        most: usize,
+    },
+    /// The check is not held any more: its tab was closed.
+    Closed,
+    /// It could not be cut into lines, for a reason that lies in the program:
+    /// what was checked is well-formed.
+    Internal,
+}
+
+/// A line of the XML: a tag, a value and a tag, each empty where the line has
+/// none. Lengths are in units of UTF-16, as the interface counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct XmlLineView {
+    /// What stands on it.
+    pub kind: XmlLineKind,
+    /// How many elements it stands in.
+    pub depth: usize,
+    /// The line its element ends on: itself, but for one that is open.
+    pub end: usize,
+    /// The tag it begins with, as far as it is shown at first.
+    pub head: String,
+    /// How long that tag is.
+    pub head_length: usize,
+    /// The value, as far as it is shown at first: at most its first line.
+    pub value: String,
+    /// How long the value is.
+    pub value_length: usize,
+    /// The tag it ends with.
+    pub tail: String,
+}
+
+/// What stands on a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum XmlLineKind {
+    /// The start tag of an element that holds others.
+    Open,
+    /// An element with its text, or without any.
+    Whole,
+    /// The end tag of an element that holds others.
+    Close,
+    /// Text beside elements.
+    Text,
+    /// A comment.
+    Comment,
+    /// The declaration, or an instruction to a program.
+    Instruction,
+}
+
+/// Where a finding leads in the XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct XmlPlace {
+    /// The line of the element.
+    pub line: usize,
+    /// Whether the element named is there; otherwise it is the one around it.
+    pub exact: bool,
+}
+
+/// A place in a line: how far into its text, without the indentation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct XmlPosition {
+    /// The line.
+    pub line: usize,
+    /// How far into its text.
+    pub offset: usize,
+}
+
+/// What a search in the XML found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct XmlHits {
+    /// How often the text stands in it.
+    pub count: usize,
+    /// Where, the first of them.
+    pub hits: Vec<XmlHit>,
+}
+
+/// A text found in a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct XmlHit {
+    /// The line.
+    pub line: usize,
+    /// Where it begins in the text of the line.
+    pub from: usize,
+    /// Where it ends.
+    pub to: usize,
+}
+
+impl XmlOutcome {
+    /// The lines of a document as they are drawn.
+    #[must_use]
+    pub fn of(cut: Result<&XmlLines, &LinesError>) -> Self {
+        match cut {
+            Ok(cut) => Self::Lines {
+                lines: cut
+                    .lines()
+                    .iter()
+                    .map(|line| {
+                        let head = cut.head(line);
+                        let value = cut.value(line);
+                        XmlLineView {
+                            kind: line.kind.into(),
+                            depth: line.depth,
+                            end: line.end,
+                            head_length: units(&head),
+                            head: shortened(&head).to_owned(),
+                            value_length: units(value),
+                            value: shortened(value).to_owned(),
+                            tail: cut.tail(line).into_owned(),
+                        }
+                    })
+                    .collect(),
+            },
+            Err(LinesError::TooMany) => Self::TooMany {
+                most: doc2einvoice_validation::MAX_LINES,
+            },
+            Err(LinesError::Document(_)) => Self::Internal,
+        }
+    }
+}
+
+/// What a search in the lines found.
+#[must_use]
+pub fn hits(cut: &XmlLines, asked: &str) -> XmlHits {
+    let (count, hits) = cut.search(asked, MOST_HITS);
+    XmlHits {
+        count,
+        hits: hits
+            .into_iter()
+            .map(|Hit { line, from, to }| XmlHit { line, from, to })
+            .collect(),
+    }
+}
+
+impl From<Place> for XmlPlace {
+    fn from(Place { line, exact }: Place) -> Self {
+        Self { line, exact }
+    }
+}
+
+impl From<XmlPosition> for Position {
+    fn from(XmlPosition { line, offset }: XmlPosition) -> Self {
+        Self { line, offset }
+    }
+}
+
+impl From<LineKind> for XmlLineKind {
+    fn from(kind: LineKind) -> Self {
+        match kind {
+            LineKind::Open => Self::Open,
+            LineKind::Whole => Self::Whole,
+            LineKind::Close => Self::Close,
+            LineKind::Text => Self::Text,
+            LineKind::Comment => Self::Comment,
+            LineKind::Instruction => Self::Instruction,
+        }
+    }
+}
+
+/// The length of a text as the interface counts it.
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The beginning of a text: up to its first line break, and to
+/// [`SHOWN_CHARS`].
+///
+/// | Text                                 | Shown at first               |
+/// |--------------------------------------|------------------------------|
+/// | short, on one line                   | all of it                    |
+/// | exactly as long as is shown          | all of it                    |
+/// | longer                               | its first characters         |
+/// | with a line break                    | what stands before it        |
+/// | empty                                | nothing                      |
+fn shortened(text: &str) -> &str {
+    let end = text
+        .char_indices()
+        .enumerate()
+        .find(|(count, (_, letter))| *count == SHOWN_CHARS || matches!(letter, '\n' | '\r'))
+        .map_or(text.len(), |(_, (at, _))| at);
+    &text[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use doc2einvoice_validation::{LinesError, XmlLines};
+
+    use super::{SHOWN_CHARS, XmlLineKind, XmlOutcome, shortened};
+
+    // The table of shortened, row by row.
+    #[test]
+    fn a_long_value_is_shown_by_its_beginning() {
+        let long = "ä".repeat(SHOWN_CHARS + 1);
+        let fits = "ä".repeat(SHOWN_CHARS);
+        for (text, expected) in [
+            ("", ""),
+            ("short", "short"),
+            (fits.as_str(), fits.as_str()),
+            (long.as_str(), fits.as_str()),
+            ("one\r\ntwo", "one"),
+            ("\ntwo", ""),
+        ] {
+            assert_eq!(shortened(text), expected);
+        }
+    }
+
+    #[test]
+    fn a_line_tells_how_long_its_parts_are() {
+        let document = format!("<a><b>{}😀</b></a>", "x".repeat(SHOWN_CHARS));
+        let cut = XmlLines::of(&document);
+        let XmlOutcome::Lines { lines } = XmlOutcome::of(cut.as_ref()) else {
+            unreachable!("the document is cut into lines")
+        };
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].kind, XmlLineKind::Open);
+        assert_eq!(lines[0].end, 2);
+        assert_eq!(
+            (lines[1].head.as_str(), lines[1].tail.as_str()),
+            ("<b>", "</b>")
+        );
+        assert_eq!(lines[1].value.len(), SHOWN_CHARS);
+        assert_eq!(lines[1].value_length, SHOWN_CHARS + 2);
+        assert!(matches!(
+            XmlOutcome::of(Err(&LinesError::TooMany)),
+            XmlOutcome::TooMany { .. }
+        ));
+    }
+}

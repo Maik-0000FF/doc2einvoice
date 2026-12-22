@@ -7,18 +7,24 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use doc2einvoice_validation::{LinesError, XmlLines};
 
 use super::document::Document;
 use crate::documents::{DocumentId, normalized};
 
 /// A check held: the file it was read from, as [`normalized`] names it, and
-/// the document read.
+/// the document read, cut into lines once its XML is looked at.
 #[derive(Debug)]
 struct Kept {
     path: PathBuf,
     document: Arc<Document>,
+    lines: Arc<Lines>,
 }
+
+/// The lines of a document, cut at the first look.
+type Lines = OnceLock<Result<XmlLines, LinesError>>;
 
 /// The checks that are held, each by the identifier of its document.
 ///
@@ -62,7 +68,14 @@ impl CheckSession {
         if let Some(open) = open_at(&checks, &path) {
             return Err(open);
         }
-        checks.insert(id, Kept { path, document });
+        checks.insert(
+            id,
+            Kept {
+                path,
+                document,
+                lines: Arc::default(),
+            },
+        );
         Ok(())
     }
 
@@ -72,6 +85,23 @@ impl CheckSession {
         self.checks()
             .get(&id)
             .map(|kept| Arc::clone(&kept.document))
+    }
+
+    /// What `look` makes of the lines of the check named; none for one not
+    /// held. They are cut outside the lock: a large document holds up nothing
+    /// but its own view.
+    pub fn with_lines<Seen>(
+        &self,
+        id: DocumentId,
+        look: impl FnOnce(Result<&XmlLines, &LinesError>) -> Seen,
+    ) -> Option<Seen> {
+        let (document, lines) = self
+            .checks()
+            .get(&id)
+            .map(|kept| (Arc::clone(&kept.document), Arc::clone(&kept.lines)))?;
+        Some(look(
+            lines.get_or_init(|| XmlLines::of(&document.text)).as_ref(),
+        ))
     }
 
     /// Lets go of every check held: the window holds none of them any more.

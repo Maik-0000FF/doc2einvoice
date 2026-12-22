@@ -73,6 +73,9 @@ import {
 import { EXPORT_INVOICE_COMMAND, REVEAL_EXPORT_COMMAND } from '#lib/ipc/export-invoice.ts';
 import type { ExportOutcome } from '#lib/ipc/bindings/ExportOutcome.ts';
 import { ADD_DRAFT_PLACES_COMMAND, SET_DRAFT_VALUE_COMMAND } from '#lib/ipc/edit-draft.ts';
+import { CHECK_XML_COMMAND, CHECK_XML_PLACE_COMMAND } from '#lib/ipc/check-xml.ts';
+import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
+import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
@@ -172,6 +175,35 @@ function draftOf(
   };
 }
 
+/** The XML of a check: an invoice of so many elements. */
+function xmlOf(count: number): XmlOutcome {
+  const line = (
+    kind: XmlLineView['kind'],
+    end: number,
+    head: string,
+    tail: string,
+  ): XmlLineView => ({
+    kind,
+    depth: kind === 'whole' ? 1 : 0,
+    end,
+    head,
+    headLength: head.length,
+    value: '',
+    valueLength: 0,
+    tail,
+  });
+  return {
+    kind: 'lines',
+    lines: [
+      line('open', count + 1, '<Invoice>', ''),
+      ...Array.from({ length: count }, (_, at) =>
+        line('whole', at + 1, `<Part${String(at)}/>`, ''),
+      ),
+      line('close', count + 1, '', '</Invoice>'),
+    ],
+  };
+}
+
 /** A check as the core answers it, with `findings` notes of its schema. */
 function checkOf(fileName: string, findings: number): InvoiceCheck {
   return {
@@ -223,6 +255,11 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return [];
     case OPEN_START_FILE_COMMAND:
       return startedWith;
+    case CHECK_XML_COMMAND:
+      return xmlOf(3);
+    case CHECK_XML_PLACE_COMMAND:
+      done.push(`place ${String(args?.['location'])}`);
+      return { line: 2, exact: true };
     case CHECK_ASKED_COMMAND:
     case DRAFT_ASKED_COMMAND: {
       const cancelled = args?.['cancel'] === true;
@@ -819,6 +856,69 @@ describe('saving all drafts', () => {
     vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS);
     await settled();
     expect(bar()).not.toContain(left);
+  });
+});
+
+describe('the check of an e-invoice', () => {
+  const WIDE = 1200;
+  const SLIM = 480;
+  const tree = (): HTMLElement | null => document.querySelector('[role="tree"]');
+  const place = (): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('td button')].at(1);
+  const seen = (element: Element | null | undefined): boolean =>
+    element?.checkVisibility({ visibilityProperty: true }) === true;
+
+  async function openCheck(width: number): Promise<void> {
+    await page.viewport(width, 800);
+    toOpen.push({ kind: 'checked', id: 2, check: checkOf('march.xml', 2) });
+    await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+    await settled();
+  }
+
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  it('stands beside its XML, and a finding leads there and back', async () => {
+    await openCheck(WIDE);
+    expect(tree()?.textContent).toContain('<Part1/>');
+    // Both panes lie side by side, neither over the other.
+    const panes = [...document.querySelectorAll('.check__pane')].map((each) =>
+      each.getBoundingClientRect(),
+    );
+    expect(panes).toHaveLength(2);
+    expect(panes[0]?.right).toBeLessThanOrEqual(panes[1]?.left ?? 0);
+    place()?.click();
+    await settled();
+    expect(done).toEqual(['place /Invoice[1]']);
+    expect(document.activeElement).toBe(tree());
+    expect(tree()?.querySelector('[aria-selected="true"]')?.textContent).toContain('<Part1/>');
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(place());
+  });
+
+  it('hides its XML by the key that hides the PDF of a draft', async () => {
+    await openCheck(WIDE);
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await settled();
+    expect(tree()).toBeNull();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await settled();
+    expect(seen(tree())).toBe(true);
+  });
+
+  it('changes between the two in a narrow window, there and back', async () => {
+    await openCheck(SLIM);
+    expect(seen(tree())).toBe(false);
+    place()?.click();
+    await settled();
+    expect(seen(tree())).toBe(true);
+    expect(seen(place())).toBe(false);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(seen(place())).toBe(true);
+    expect(document.activeElement).toBe(place());
   });
 });
 
@@ -2481,7 +2581,7 @@ describe('the view of each tab', () => {
     );
     await openCheck();
     const panel = (): HTMLElement | null =>
-      document.querySelector<HTMLElement>('main [role="tabpanel"]:not([inert])');
+      document.querySelector<HTMLElement>('main [role="tabpanel"]:not([inert]) .check__result');
     const long = panel();
     if (long === null) {
       throw new Error('no panel of the long check');

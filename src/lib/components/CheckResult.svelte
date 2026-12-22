@@ -20,17 +20,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Table from './base/Table.svelte';
   import { byPosition, type TableColumn } from './base/table.ts';
   import FindingsTable from './FindingsTable.svelte';
+  import type { LeadToPlace } from './place-cell.ts';
+  import PlaceCell from './PlaceCell.svelte';
 
   const {
     check,
     busy,
     onprofile,
+    onplace,
   }: {
     check: InvoiceCheck;
     /** Whether a check is running; the profile cannot be changed meanwhile. */
     busy: boolean;
     /** Asks for the invoice to be checked again as another profile. */
     onprofile: (profile: ProfileKind) => void;
+    /** Leads to the place of a finding in the document. */
+    onplace?: LeadToPlace | undefined;
   } = $props();
 
   // Identifies the control its label belongs to.
@@ -56,7 +61,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet codeCell(finding: SchemaNote)}{finding.code}{/snippet}
-{#snippet locationCell(finding: SchemaNote)}{finding.location}{/snippet}
+{#snippet locationCell(finding: SchemaNote)}
+  <PlaceCell findings={check.schemaFindings} {finding} {onplace} />
+{/snippet}
 {#snippet textCell(finding: SchemaNote)}{finding.message}{/snippet}
 
 <!-- The control states what the result below it was checked as. A choice that
@@ -116,7 +123,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           })}
         </Note>
       {/if}
-      <FindingsTable findings={ruleSet.findings} />
+      <FindingsTable findings={ruleSet.findings} {onplace} />
     </article>
   {/each}
 </section>
