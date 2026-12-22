@@ -26,6 +26,8 @@ export interface DeleteQuestion {
   /** The key of the row that goes, where a section is deleted. */
   readonly row?: string | undefined;
   readonly send: () => Promise<EditOutcome>;
+  /** An action on the history of the draft, and sent as those are. */
+  readonly ofHistory?: true;
 }
 
 /** What a question says about a field: the text by its name, and whether it warns. */

@@ -9,6 +9,7 @@ import type { MenuEntry } from '#lib/components/base/menu.ts';
 import { LETTERS } from '#lib/i18n/format.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
 import type { StepKind } from '#lib/ipc/bindings/StepKind.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
@@ -28,6 +29,68 @@ export const STEP_KEYS: Readonly<Record<StepKind, MessageKey>> = {
   standard: 'draft.step.standard',
   taxLaw: 'draft.step.taxLaw',
 };
+
+/**
+ * The steps whose place holds another value once an action on the history was
+ * done, each as it is told before it and after it: what is typed there and
+ * not taken was meant for the value before.
+ *
+ * | The step                                     | Among them |
+ * | -------------------------------------------- | ---------- |
+ * | is made now and was not, or the other way,   | yes        |
+ * | also as it failed or does not any more       |            |
+ * | was made and is deleted, or came and is made | yes        |
+ * | was put at another place, also as that was   | yes        |
+ * | taken back or done again                     |            |
+ * | any other                                    | no         |
+ */
+export function stepsChanged(before: HistoryView, after: HistoryView): readonly StepView[] {
+  const made = (history: HistoryView): ReadonlySet<number> =>
+    new Set(
+      history.steps
+        .slice(0, history.marker)
+        .filter((step) => !step.suppressed && step.failed === null)
+        .map(({ id }) => id),
+    );
+  const [madeBefore, madeAfter] = [made(before), made(after)];
+  const moved = stepsMoved(before, after);
+  return [...before.steps, ...after.steps].filter(
+    ({ id }) => moved.has(id) || madeBefore.has(id) !== madeAfter.has(id),
+  );
+}
+
+/**
+ * The steps put at another place among those before and after an action, which
+ * moves one at most.
+ *
+ * | The steps both have                 | Moved                                 |
+ * | ----------------------------------- | ------------------------------------- |
+ * | in the same order                   | none                                  |
+ * | one further on or back              | that one                              |
+ * | two neighbours the other way around | both: which of them was moved is not  |
+ * |                                     | to be told                            |
+ * | in any other order                  | all from the first to the last that   |
+ * |                                     | stands elsewhere                      |
+ */
+function stepsMoved(before: HistoryView, after: HistoryView): ReadonlySet<number> {
+  const ids = (history: HistoryView, other: HistoryView): number[] => {
+    const known = new Set(other.steps.map(({ id }) => id));
+    return history.steps.map(({ id }) => id).filter((id) => known.has(id));
+  };
+  const [was, is] = [ids(before, after), ids(after, before)];
+  const first = was.findIndex((id, at) => id !== is[at]);
+  if (first < 0) {
+    return new Set();
+  }
+  const last = was.findLastIndex((id, at) => id !== is[at]);
+  const [stretch, now] = [was.slice(first, last + 1), is.slice(first, last + 1)];
+  // Without the one moved, the others stand as they stood.
+  const alone = [...stretch.slice(0, 1), ...stretch.slice(-1)].filter((id) => {
+    const others = now.filter((each) => each !== id);
+    return stretch.filter((each) => each !== id).every((each, at) => each === others[at]);
+  });
+  return new Set(alone.length > 0 ? alone : stretch);
+}
 
 /** How many characters of a value a list shows: enough to tell two apart. */
 const VALUE_SHOWN = 32;

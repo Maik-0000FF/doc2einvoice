@@ -926,8 +926,8 @@ pub async fn history_suppress(
     .await
 }
 
-/// Takes one step of the history of the draft named back alone, or makes one
-/// taken back so again, with what has to go or come along.
+/// Takes one step of the history of the draft named back alone, with those
+/// that rest on it, or makes one taken back so again, without any other.
 #[tauri::command]
 pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: bool) -> EditOutcome {
     off_the_event_loop(
@@ -937,6 +937,23 @@ pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: boo
                 DocumentId::from_number(draft),
                 step,
                 back,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Applies a step of the history of the draft named: no longer suppressed, and
+/// before the marker.
+#[tauri::command]
+pub async fn history_apply(app: AppHandle, draft: u64, step: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::apply_in_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
             )
         },
         EDIT_LOST,
@@ -960,7 +977,8 @@ pub async fn history_delete(app: AppHandle, draft: u64, steps: Vec<u64>) -> Edit
     .await
 }
 
-/// Deletes every step of the history of the draft named.
+/// Deletes every step of the history of the draft named and leaves its values
+/// as they are.
 #[tauri::command]
 pub async fn history_clear(app: AppHandle, draft: u64) -> EditOutcome {
     off_the_event_loop(

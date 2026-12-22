@@ -33,7 +33,7 @@ use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
 };
-use super::numbering::{Named, Numbering, OccurrenceId, counted};
+use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -629,13 +629,19 @@ pub struct HistoryView {
 }
 
 impl HistoryView {
-    fn of(history: &History, numbering: &Numbering) -> Self {
+    /// The history as the interface is told of it.
+    #[must_use]
+    pub fn of(history: &History, numbering: &Numbering) -> Self {
         let (can_back, can_on) = history.can_go();
+        let uncounted = history.uncounted(numbering);
         Self {
             steps: history
                 .steps()
                 .iter()
-                .map(|step| StepView::of(step, history.has_failed(step.id)).identified(numbering))
+                .map(|step| {
+                    let failed = history.failure(step.id).map(EditRefusal::from);
+                    StepView::of(step, failed).told(step, numbering, &uncounted)
+                })
                 .collect(),
             marker: history.marker(),
             can_back,
@@ -658,6 +664,11 @@ pub struct StepView {
     /// together; none for an occurrence discarded, and for a change of the
     /// whole draft.
     pub place: Option<PlaceAt>,
+    /// The place shown in the stead of that one, where that is in an
+    /// occurrence that is not there now, as its step is not made: the field to
+    /// lead to, if the invoice demands it. None where the place is there, or
+    /// was deleted.
+    pub in_stead: Option<PlaceAt>,
     /// The groups the change concerns, outermost first: those the place
     /// stands in, or the occurrence discarded; empty for a term of the
     /// invoice itself and for the whole draft. An occurrence is named by the
@@ -675,9 +686,9 @@ pub struct StepView {
     /// Whether it is left out of the draft though it stands before the
     /// marker.
     pub suppressed: bool,
-    /// Whether it could not be made where it stands: its place does not
-    /// exist there.
-    pub failed: bool,
+    /// Why it could not be made where it stands, as where its place does not
+    /// exist there; none where it could, or was not to be made.
+    pub failed: Option<EditRefusal>,
 }
 
 /// What a change of a draft did.
@@ -704,16 +715,33 @@ pub enum StepKind {
 }
 
 impl StepView {
-    /// The step with the occurrences it names as they are counted now.
-    fn identified(mut self, numbering: &Numbering) -> Self {
+    /// The step with the occurrences it names by their own identifiers, and in
+    /// its path by the number shown for each ([`Numbering::told`]). Its place
+    /// is that of the first it stands at, and its path leads there, or part of
+    /// the way for several places added together.
+    fn told(mut self, step: &Step, numbering: &Numbering, uncounted: &Uncounted) -> Self {
+        let Some(at) = step.at().first() else {
+            return self;
+        };
         if let Some(place) = &mut self.place {
-            place.identify(numbering);
+            place.within = told_within(at, numbering, uncounted);
+            let number = place.number;
+            self.in_stead = numbering.in_stead_of(at).map(|within| PlaceAt {
+                number,
+                within: within
+                    .into_iter()
+                    .map(|(at, id)| GroupOccurrence {
+                        id: Some(id),
+                        ..GroupOccurrence::from(at)
+                    })
+                    .collect(),
+            });
         }
-        let named: Vec<Occurrence> = self.path.iter().filter_map(GroupStep::occurrence).collect();
-        identify_steps(&mut self.path, |within| numbering.ids_also_gone(within));
         let repeating = self.path.iter_mut().filter(|step| step.index.is_some());
-        for (step, shown) in repeating.zip(numbering.shown(&named)) {
-            step.index = Some(shown.index);
+        let told = at.iter().zip(numbering.told(at, uncounted));
+        for (step, ((_, id), (_, shown))) in repeating.zip(told) {
+            step.id = Some(*id);
+            step.index = Some(shown);
         }
         self
     }
@@ -729,11 +757,12 @@ impl StepView {
     /// |                               |                | them stand in        |          |
     /// | a group discarded             | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
-    fn of(step: &Step, failed: bool) -> Self {
+    fn of(step: &Step, failed: Option<EditRefusal>) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
             id: step.id,
             kind,
             place: Some(PlaceAt::of(slot)),
+            in_stead: None,
             path: path_of(slot.term, &slot.within),
             term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
             value: step.value().map(str::to_owned),
@@ -745,6 +774,7 @@ impl StepView {
             id: step.id,
             kind,
             place: None,
+            in_stead: None,
             path,
             term: None,
             value: None,
@@ -1427,21 +1457,39 @@ pub struct MovedView {
     pub places: Vec<PlaceAt>,
 }
 
+/// The occurrences of a path as the interface is given those of a step.
+fn told_within(
+    path: &IdPath,
+    numbering: &Numbering,
+    uncounted: &Uncounted,
+) -> Vec<GroupOccurrence> {
+    path.iter()
+        .zip(numbering.told(path, uncounted))
+        .map(|((_, id), (at, _))| GroupOccurrence {
+            id: Some(*id),
+            ..GroupOccurrence::from(at)
+        })
+        .collect()
+}
+
 impl MovedView {
     /// The step of a change that was taken back or done again, as the
-    /// interface is told of it.
+    /// interface is told of it: by the numbers the bar of the history gives,
+    /// beside all its steps.
     #[must_use]
-    pub fn of(step: &Step, numbering: &Numbering) -> Self {
-        let places: BTreeSet<Slot> = step.places(numbering).into_iter().collect();
-        let step = StepView::of(step, false);
-        let places = places.into_iter().map(|slot| {
-            let mut place = PlaceAt::of(&slot);
-            place.identify(numbering);
-            place
-        });
+    pub fn of(step: &Step, history: &History, numbering: &Numbering) -> Self {
+        let places: BTreeSet<(u16, &IdPath)> = step.places().collect();
+        let own = step.at().iter().chain(places.iter().map(|(_, path)| *path));
+        let uncounted = history.uncounted_with(numbering, own);
         Self {
-            step: step.identified(numbering),
-            places: places.collect(),
+            step: StepView::of(step, None).told(step, numbering, &uncounted),
+            places: places
+                .into_iter()
+                .map(|(term, path)| PlaceAt {
+                    number: term,
+                    within: told_within(path, numbering, &uncounted),
+                })
+                .collect(),
         }
     }
 }
@@ -1461,7 +1509,12 @@ pub enum EditOutcome {
         /// their way, so that only the core knows which it was.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
-        moved: Option<MovedView>,
+        moved: Option<Box<MovedView>>,
+        /// Whether the history was cleared by it, or that taken back or done
+        /// again: steps went or came, and every value is as it was.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        cleared: bool,
     },
     /// The change was not made.
     Refused {

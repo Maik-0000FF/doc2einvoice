@@ -217,12 +217,18 @@ struct SavedStep {
     id: u64,
     input: SavedInput,
     did: SavedDid,
+    /// None in a history of a program before it was kept: its places are then
+    /// those the step asks for.
+    #[serde(default)]
+    at: Option<Vec<SavedPath>>,
     suppressed: bool,
     touched: Vec<SavedTouched>,
     profile: bool,
     law: bool,
     occurrences: Vec<SavedPath>,
     made: Vec<SavedPath>,
+    #[serde(default)]
+    stands_in: Vec<SavedPath>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -683,6 +689,7 @@ impl SavedStep {
             id: step.id,
             input: SavedInput::of(&step.input),
             did: SavedDid::of(&step.did),
+            at: Some(step.at.iter().map(|path| path_of(path)).collect()),
             suppressed: step.suppressed,
             touched: step
                 .touched
@@ -698,6 +705,7 @@ impl SavedStep {
             law: step.law,
             occurrences: step.occurrences.iter().map(|path| path_of(path)).collect(),
             made: step.made.iter().map(|path| path_of(path)).collect(),
+            stands_in: step.stands_in.iter().map(|path| path_of(path)).collect(),
         }
     }
 
@@ -705,6 +713,11 @@ impl SavedStep {
     fn into_step(self) -> Option<Step> {
         let input = self.input.into_input().filter(asked_soundly)?;
         let did = self.did.into_did().filter(|did| did_fits(&input, did))?;
+        let at: Vec<Vec<(u16, usize)>> = match self.at {
+            Some(at) => at.into_iter().map(into_path).collect(),
+            None => input.paths(),
+        };
+        let at_sound = at.iter().all(|path| path_on(path)) && did.stands_at(&at);
         let touched: Vec<Touched> = self
             .touched
             .into_iter()
@@ -718,12 +731,19 @@ impl SavedStep {
         let occurrences: BTreeSet<Vec<(u16, usize)>> =
             self.occurrences.into_iter().map(into_path).collect();
         let made: BTreeSet<Vec<(u16, usize)>> = self.made.into_iter().map(into_path).collect();
+        let stands_in: BTreeSet<Vec<(u16, usize)>> =
+            self.stands_in.into_iter().map(into_path).collect();
         let paths_sound = touched
             .iter()
             .all(|place| term_by_number(place.term).is_some() && path_on(&place.path))
-            && occurrences.iter().chain(&made).all(|path| path_on(path));
-        paths_sound.then_some(Step {
+            && occurrences
+                .iter()
+                .chain(&made)
+                .chain(&stands_in)
+                .all(|path| path_on(path));
+        (paths_sound && at_sound).then_some(Step {
             id: self.id,
+            at,
             input,
             did,
             suppressed: self.suppressed,
@@ -731,7 +751,9 @@ impl SavedStep {
             profile: self.profile,
             law: self.law,
             occurrences,
+            gives: BTreeSet::new(),
             made,
+            stands_in,
         })
     }
 }
@@ -1125,6 +1147,33 @@ mod tests {
         );
     }
 
+    // The paths of the places of a step: they lead where the step says it did
+    // something, and may be missing.
+    #[test]
+    fn a_step_is_read_only_with_paths_to_its_places() {
+        let damaged = Some(HistoryDropped::Damaged);
+        // A place of a step by no path, or by one through another group.
+        for at in [
+            serde_json::json!([]),
+            serde_json::json!([[{"group": bg::VAT_BREAKDOWN, "id": 0}]]),
+        ] {
+            assert_eq!(read_changed(|value| value["steps"][0]["at"] = at), damaged);
+        }
+        // Without its paths, as a program before they were kept wrote it: at
+        // the places it asks for.
+        assert_eq!(
+            read_changed(|value| {
+                for step in value["steps"].as_array_mut().into_iter().flatten() {
+                    if let Some(step) = step.as_object_mut() {
+                        step.remove("at");
+                        step.remove("standsIn");
+                    }
+                }
+            }),
+            None
+        );
+    }
+
     // The values of a history never reach the invoice. A draft that becomes
     // one has a line discarded, a step suppressed and one behind the marker:
     // what was read, discarded, suppressed and undone stands only in the
@@ -1329,9 +1378,9 @@ mod tests {
         held
     }
 
-    // The table of History::rename: the revising left with nothing changed,
-    // and with the field changed and back again, the marker moved for the
-    // view or just behind the step from the first.
+    // The revising left with nothing changed, and with the field changed and
+    // back again, the marker moved for the view or just behind the step from
+    // the first: the draft holds what it held, at the same indexes.
     #[test]
     fn a_draft_comes_back_to_the_indexes_it_had_when_a_revising_is_left() {
         for marker in [2, 1] {
@@ -1346,11 +1395,6 @@ mod tests {
                     set(&mut held, &second, "Another");
                     set(&mut held, &second, "Changed");
                 }
-                assert!(
-                    held.history
-                        .content_left()
-                        .is_some_and(|left| left.same_as(&began))
-                );
                 history::revised(&mut held);
                 assert!(!held.history.is_revising());
                 assert!(Content::of(&held).same_as(&began));
@@ -1358,12 +1402,11 @@ mod tests {
         }
     }
 
-    // What History::rename leaves alone: the value of the step revised
-    // removed, the line behind moves up in the view; what the draft held when
-    // the revising began keeps its indexes. Taken back, the draft holds just
-    // that.
+    // The value of the step revised removed, the line behind moves up in the
+    // view. Taken back, the draft holds what it held when the revising began,
+    // at the same indexes.
     #[test]
-    fn what_a_draft_held_when_a_revising_began_is_not_renumbered() {
+    fn a_line_removed_while_a_step_is_revised_comes_back_at_its_index() {
         let mut held = renumbered();
         let began = Content::of(&held);
         let step = held.history.steps()[0].id;
@@ -1376,13 +1419,42 @@ mod tests {
             },
         );
         assert!(held.history.is_revising());
-        assert!(
-            held.history
-                .content_left()
-                .is_some_and(|left| left.same_as(&began))
-        );
         history::back(&mut held);
         assert!(!held.history.is_revising());
         assert!(Content::of(&held).same_as(&began));
+    }
+
+    // A step that brought a line back as a new one, behind the marker when
+    // the draft is saved: opened again, it still tells the new line, not the
+    // one that is gone.
+    #[test]
+    fn a_step_behind_the_marker_tells_the_line_it_brought_back() {
+        let mut held = read_draft();
+        recorded(
+            &mut held,
+            Input::Discard(NamedGroup::from(GroupAt {
+                group: bg::LINE,
+                within: line(0),
+            })),
+        );
+        let mut gone = NamedPlace::from(slot(bt::ITEM_NAME, line(1)));
+        gone.within[0].id = Some(0);
+        recorded(
+            &mut held,
+            Input::Change {
+                place: gone,
+                change: Change::Restore,
+            },
+        );
+        let place = held.history.steps()[1].at.clone();
+        assert_eq!(place, [vec![(bg::LINE, 2)]]);
+        history::seek(&mut held, 1, false);
+        let mut again = opened(&held);
+        let Ok(history) = read(&written(&held)) else {
+            unreachable!("the history is read");
+        };
+        assert_eq!(taken_up(&mut again, history), Ok(()));
+        assert_eq!(again.history.steps()[1].at, place);
+        assert_eq!(again.history.steps()[1].did, held.history.steps()[1].did);
     }
 }

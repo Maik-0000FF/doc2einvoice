@@ -178,6 +178,28 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
   }
 }
 
+/**
+ * The text that tells the user why a step of the history was not made.
+ *
+ * | The change was refused, as                     | Told                       |
+ * | ---------------------------------------------- | -------------------------- |
+ * | its section or value is not there where the    | that the place does not    |
+ * | step stands                                    | exist there                |
+ * | anything else, as the invoice needs the group  | as for a change just asked |
+ * | it deletes                                     | for                        |
+ */
+export function stepFailureMessage(refusal: EditRefusal): Message {
+  switch (refusal.reason) {
+    case 'gone':
+    case 'misplaced':
+    case 'nothingThere':
+    case 'nothingToRestore':
+      return { name: 'draft.history.placeMissing' };
+    default:
+      return editRefusalMessage(refusal);
+  }
+}
+
 /** The text that says what keeps a value or a group from going into an invoice. */
 export const PROBLEM_KEYS: Readonly<Record<ProblemKindView, MessageKey>> = {
   missing: 'draft.problem.missing',

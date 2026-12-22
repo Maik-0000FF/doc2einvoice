@@ -24,6 +24,7 @@ import {
   hintText,
   type HintWords,
   editRefusalMessage,
+  stepFailureMessage,
   occurrenceNumber,
   ORIGIN_KEYS,
   pageNoteMessages,
@@ -204,6 +205,23 @@ describe('editRefusalMessage', () => {
         name: PROBLEM_KEYS[problem],
       });
     }
+  });
+});
+
+// The table of stepFailureMessage (summary.ts), row by row.
+describe('stepFailureMessage', () => {
+  it.each<EditRefusal>([
+    { reason: 'gone' },
+    { reason: 'misplaced' },
+    { reason: 'nothingThere' },
+    { reason: 'nothingToRestore' },
+  ])('says of $reason that the place does not exist there', (refusal) => {
+    expect(stepFailureMessage(refusal)).toEqual({ name: 'draft.history.placeMissing' });
+  });
+
+  it('says anything else as of a change just asked for', () => {
+    const refusal: EditRefusal = { reason: 'stillDemanded' };
+    expect(stepFailureMessage(refusal)).toEqual(editRefusalMessage(refusal));
   });
 });
 
