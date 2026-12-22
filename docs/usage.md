@@ -146,14 +146,16 @@ notification says that it could not be applied.
 
 Changes can be named and put into folders, which changes no value. **Rename** in
 the menu, or F2, gives a change a name of its own; emptied, the name goes, and
-the change is named by what it did again. **Group changes** puts changes next to
-each other into a folder, which may lie in another. A click on a folder shows or
-hides its changes; a change dragged into an open folder lies in it, and one
-dragged out of it does not. By the keys, Alt with an arrow moves a change one
-place, also past the marker and into an open folder or out of it. The menu of a
-folder names it, takes it away with **Ungroup**, which leaves its changes,
-selects them, or moves the marker past them. A folder without a change is gone.
-Where the history is saved, names and folders are saved with it.
+the change is named by what it did again. Several changes are chosen by a click
+with Ctrl for each or with Shift for a range, or by Enter with either key.
+**Group changes** puts changes next to each other into a folder, which may lie in
+another. A click on a folder shows or hides its changes; a change dragged into an
+open folder lies in it, and one dragged out of it does not. By the keys, Alt with
+an arrow moves a change one place, also past the marker and into an open folder
+or out of it. The menu of a folder names it, takes it away with **Ungroup**,
+which leaves its changes, selects them, or moves the marker past them. A folder
+without a change is gone. Where the history is saved, names and folders are saved
+with it.
 
 The history can be saved in the draft file, with the values that stood before
 each change: whoever is given the file can read them. Saving asks whether it goes

@@ -483,7 +483,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Moves a step one place by the keys; the next key waits for the draft to
-  // follow. The keys stay on the step, which is drawn at another place then.
+  // follow. The keys stay on the step, which is drawn at another place then,
+  // unless they went elsewhere meanwhile.
   let moving = false;
   async function moveByKeys(id: number, way: 'back' | 'on'): Promise<void> {
     const at = steps.findIndex((step) => step.id === id);
@@ -497,6 +498,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     stop();
+    const held = document.activeElement;
     moving = true;
     try {
       await onreorder(id, to.slot, to.before, to.into);
@@ -509,8 +511,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (now < 0 || item < 0) {
       return;
     }
-    focusAt = item;
-    chips[item]?.focus();
+    // Drawn at another place, the step may have lost the focus to nothing.
+    const active = document.activeElement;
+    if (active === held || active === null || active === document.body) {
+      focusAt = item;
+      chips[item]?.focus();
+    }
     const into = folderOf(now);
     const applied = now < marker;
     announce(
@@ -812,8 +818,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       (event.ctrlKey || event.metaKey || event.shiftKey)
     ) {
       event.preventDefault();
-      swallowClick = false;
-      clickStep(event, id, at);
+      // Held down, the key chooses once.
+      if (!event.repeat) {
+        swallowClick = false;
+        clickStep(event, id, at);
+      }
       return;
     }
     if (event.key === KEY.F2) {
