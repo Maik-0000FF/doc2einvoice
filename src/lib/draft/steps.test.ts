@@ -7,7 +7,15 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
-import { markerAtKey, shortValue, type StepNames, stepsChanged, stepSubject } from './steps.ts';
+import {
+  folderHintKey,
+  freeFolderName,
+  markerAtKey,
+  shortValue,
+  type StepNames,
+  stepsChanged,
+  stepSubject,
+} from './steps.ts';
 
 const NAMES: StepNames = {
   term: (identifier) => `<${identifier}>`,
@@ -24,6 +32,8 @@ const SELLER: GroupStep = { group: 4, groupIdentifier: 'BG-4', index: null, id: 
 function step(part: Partial<StepView>): StepView {
   return {
     id: 1,
+    name: null,
+    folder: null,
     kind: 'set',
     place: null,
     inStead: null,
@@ -88,10 +98,34 @@ describe('markerAtKey', () => {
   });
 });
 
+describe('folderHintKey', () => {
+  it.each([
+    [1, false, 'draft.history.folderFoldedOne'],
+    [1, true, 'draft.history.folderOpenOne'],
+    [2, false, 'draft.history.folderFolded'],
+    [2, true, 'draft.history.folderOpen'],
+  ] as const)('of %i steps, open: %s', (count, open, key) => {
+    expect(folderHintKey(count, open)).toBe(key);
+  });
+});
+
+// The table of freeFolderName (steps.ts), row by row.
+describe('freeFolderName', () => {
+  it.each([
+    [[], 'Folder 1'],
+    [['Folder 1', 'Lines'], 'Folder 3'],
+    [['Folder 1', 'Folder 3'], 'Folder 4'],
+  ])('beside %j', (names, free) => {
+    const folders = names.map((name, id) => ({ id, name, parent: null }));
+    expect(freeFolderName(folders, (number) => `Folder ${String(number)}`)).toBe(free);
+  });
+});
+
 describe('stepsChanged', () => {
   const history = (marker: number, ...steps: Partial<StepView>[]): HistoryView => ({
     steps: steps.map(step),
     marker,
+    folders: [],
     canBack: true,
     canOn: false,
   });

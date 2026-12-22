@@ -1022,6 +1022,7 @@ pub async fn history_reorder(
     step: u64,
     slot: usize,
     before: bool,
+    into: Option<u64>,
 ) -> EditOutcome {
     off_the_event_loop(
         move || {
@@ -1031,6 +1032,84 @@ pub async fn history_reorder(
                 step,
                 slot,
                 before,
+                into,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Names a step of the history of the draft named, or takes its name away.
+#[tauri::command]
+pub async fn history_rename(app: AppHandle, draft: u64, step: u64, name: String) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::rename_in_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+                &name,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Puts steps of the history of the draft named into a new folder.
+#[tauri::command]
+pub async fn history_group(
+    app: AppHandle,
+    draft: u64,
+    steps: Vec<u64>,
+    name: String,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::group_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+                &name,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Names a folder of the history of the draft named.
+#[tauri::command]
+pub async fn history_rename_folder(
+    app: AppHandle,
+    draft: u64,
+    folder: u64,
+    name: String,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::rename_folder(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                folder,
+                &name,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Takes a folder of the history of the draft named away, its steps left.
+#[tauri::command]
+pub async fn history_ungroup(app: AppHandle, draft: u64, folder: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::ungroup_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                folder,
             )
         },
         EDIT_LOST,

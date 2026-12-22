@@ -8,6 +8,7 @@
 import type { MenuEntry } from '#lib/components/base/menu.ts';
 import { LETTERS } from '#lib/i18n/format.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
+import type { FolderView } from '#lib/ipc/bindings/FolderView.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { HistoryView } from '#lib/ipc/bindings/HistoryView.ts';
 import type { StepKind } from '#lib/ipc/bindings/StepKind.ts';
@@ -90,6 +91,35 @@ function stepsMoved(before: HistoryView, after: HistoryView): ReadonlySet<number
     return stretch.filter((each) => each !== id).every((each, at) => each === others[at]);
   });
   return new Set(alone.length > 0 ? alone : stretch);
+}
+
+/** What the hint of a folder of the history says, by how many steps it holds. */
+export function folderHintKey(count: number, open: boolean): MessageKey {
+  if (count === 1) {
+    return open ? 'draft.history.folderOpenOne' : 'draft.history.folderFoldedOne';
+  }
+  return open ? 'draft.history.folderOpen' : 'draft.history.folderFolded';
+}
+
+/**
+ * The name of a new folder: with the number after that of the folders there,
+ * or the next one no folder has.
+ *
+ * | The folders there      | Named      |
+ * | ---------------------- | ---------- |
+ * | none                   | Folder 1   |
+ * | Folder 1, Lines        | Folder 3   |
+ * | Folder 1, Folder 3     | Folder 4   |
+ */
+export function freeFolderName(
+  folders: readonly FolderView[],
+  name: (number: number) => string,
+): string {
+  let number = folders.length + 1;
+  while (folders.some((folder) => folder.name === name(number))) {
+    number += 1;
+  }
+  return name(number);
 }
 
 /** How many characters of a value a list shows: enough to tell two apart. */

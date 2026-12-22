@@ -798,7 +798,7 @@
 
   --origin-mark-gap: var(--look-space-4);
 
-  /* ---- HistoryBar.svelte, HistoryChip.svelte ---- */
+  /* ---- HistoryBar.svelte, HistoryChip.svelte, HistoryFolder.svelte ---- */
 
   /* The card below the panes of a draft, on the ground of the toolbars, as
      the model lays its history out in one row: the title, the transport,
@@ -831,6 +831,30 @@
   /* The mark of a step not made, at its upper right corner. */
   --history-step-badge: var(--look-space-10);
   --history-step-badge-ink: var(--color-danger);
+  /* A folder: the tile of a step made as wide as its name, at most 96, and the
+     number of its steps ask for; past a line the arrow, in a well of 20. */
+  --history-folder-font-size: var(--look-font-size-small);
+  --history-folder-icon-inset: var(--look-space-4);
+  --history-folder-icon-gap: var(--look-space-3);
+  --history-folder-name-width: var(--look-history-folder-name);
+  --history-folder-name-gap: var(--look-space-4);
+  --history-folder-count-gap: var(--look-space-6);
+  --history-folder-count-ink: var(--color-text-quiet);
+  --history-folder-rule-inset: var(--look-space-6);
+  --history-folder-arrow-start: var(--look-space-3);
+  --history-folder-arrow-end: var(--look-space-4);
+  --history-folder-well: var(--look-history-folder-well);
+  --history-folder-well-hover: var(--color-control-border);
+  /* The ground under an open folder and what it holds: 4 past them on every
+     side, in the soft accent, within another in the ground of the timeline
+     and so in turn, framed in the accent. */
+  --history-tray-pad: var(--look-history-tray-pad);
+  --history-tray-ground: var(--color-accent-soft);
+  --history-tray-ground-within: var(--color-timeline);
+  --history-tray-border: var(--look-border-width) solid var(--color-tray-edge);
+  --history-tray-radius: calc(var(--history-step-radius) + var(--history-tray-pad));
+  /* The field a step or a folder is named in, over its tile. */
+  --history-name-width: var(--look-history-name);
   /* The marker: a line and a hollow circle at its foot, 5 off the top and
      bottom edges, filled with the ground of the timeline. */
   --history-marker: var(--look-history-marker);

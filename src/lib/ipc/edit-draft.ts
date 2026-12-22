@@ -28,6 +28,10 @@ export const HISTORY_APPLY_COMMAND = 'history_apply';
 export const HISTORY_DELETE_COMMAND = 'history_delete';
 export const HISTORY_CLEAR_COMMAND = 'history_clear';
 export const HISTORY_REORDER_COMMAND = 'history_reorder';
+export const HISTORY_RENAME_COMMAND = 'history_rename';
+export const HISTORY_GROUP_COMMAND = 'history_group';
+export const HISTORY_RENAME_FOLDER_COMMAND = 'history_rename_folder';
+export const HISTORY_UNGROUP_COMMAND = 'history_ungroup';
 export const HISTORY_REVISE_COMMAND = 'history_revise';
 export const HISTORY_DEPENDENTS_COMMAND = 'history_dependents';
 
@@ -122,14 +126,46 @@ export function historyClear(draft: number): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_CLEAR_COMMAND, { draft });
 }
 
-/** Puts a step of the history of a draft at another place: one action. */
+/**
+ * Puts a step of the history of a draft at another place, into a folder or
+ * outside all of them: one action.
+ */
 export function historyReorder(
   draft: number,
   step: number,
   slot: number,
   before: boolean,
+  into: number | null,
 ): Promise<EditOutcome> {
-  return invoke<EditOutcome>(HISTORY_REORDER_COMMAND, { draft, step, slot, before });
+  return invoke<EditOutcome>(HISTORY_REORDER_COMMAND, { draft, step, slot, before, into });
+}
+
+/** Names a step of the history of a draft; an empty name takes its name away. One action. */
+export function historyRename(draft: number, step: number, name: string): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_RENAME_COMMAND, { draft, step, name });
+}
+
+/** Puts steps of the history of a draft that follow one another into a new folder: one action. */
+export function historyGroup(
+  draft: number,
+  steps: readonly number[],
+  name: string,
+): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_GROUP_COMMAND, { draft, steps, name });
+}
+
+/** Names a folder of the history of a draft: one action. */
+export function historyRenameFolder(
+  draft: number,
+  folder: number,
+  name: string,
+): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_RENAME_FOLDER_COMMAND, { draft, folder, name });
+}
+
+/** Takes a folder of the history of a draft away and leaves its steps: one action. */
+export function historyUngroup(draft: number, folder: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(HISTORY_UNGROUP_COMMAND, { draft, folder });
 }
 
 /**

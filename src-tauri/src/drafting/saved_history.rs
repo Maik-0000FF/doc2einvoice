@@ -22,6 +22,8 @@
 //! | count that cannot be, a step named twice, a  |                           |
 //! | tax law this version does not know, an index |                           |
 //! | or identifier too large to count on from)    |                           |
+//! | folders of steps that cannot be              | the history, without any  |
+//! |                                              | folder                    |
 
 use std::collections::BTreeSet;
 
@@ -29,6 +31,7 @@ use doc2einvoice_model::{Draft, Occurrence, group_by_number, stands_at, term_by_
 use serde::{Deserialize, Serialize};
 
 use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot, group_stands};
+use super::folders::{Folder, name_of};
 use super::history::{Did, History, Input, Kept, State, Step, Touched};
 use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering, can_be_counted};
 use super::saved::{
@@ -70,6 +73,15 @@ pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
         base: SavedBase::of(kept.base),
         steps: kept.steps.iter().map(|step| SavedStep::of(step)).collect(),
         marker: kept.marker,
+        folders: kept
+            .folders
+            .iter()
+            .map(|folder| SavedFolder {
+                id: folder.id,
+                name: folder.name.clone(),
+                parent: folder.parent,
+            })
+            .collect(),
         next: kept.next,
     };
     serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)
@@ -115,7 +127,16 @@ pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
     if !can_be_counted(places.iter().map(Vec::as_slice)) {
         return Err(HistoryDropped::Damaged);
     }
-    History::of_kept(base, steps, saved.marker, saved.next).ok_or(HistoryDropped::Damaged)
+    let folders = saved
+        .folders
+        .into_iter()
+        .map(|folder| Folder {
+            id: folder.id,
+            name: folder.name,
+            parent: folder.parent,
+        })
+        .collect();
+    History::of_kept(base, steps, saved.marker, folders, saved.next).ok_or(HistoryDropped::Damaged)
 }
 
 /// Every place the base and the steps name, by the indexes of its
@@ -170,7 +191,21 @@ struct SavedHistory {
     base: SavedBase,
     steps: Vec<SavedStep>,
     marker: usize,
+    /// None in a history of a program before there were any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<SavedFolder>,
     next: u64,
+}
+
+/// A folder of steps; folders that cannot be are left out alone, as they
+/// change no value.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedFolder {
+    id: u64,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<u64>,
 }
 
 /// The draft before the first step kept.
@@ -224,6 +259,10 @@ struct SavedStep {
     #[serde(default)]
     at: Option<Vec<SavedPath>>,
     suppressed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder: Option<u64>,
     touched: Vec<SavedTouched>,
     profile: bool,
     law: bool,
@@ -693,6 +732,8 @@ impl SavedStep {
             did: SavedDid::of(&step.did),
             at: Some(step.at.iter().map(|path| path_of(path)).collect()),
             suppressed: step.suppressed,
+            name: step.name.clone(),
+            folder: step.folder,
             touched: step
                 .touched
                 .iter()
@@ -749,6 +790,8 @@ impl SavedStep {
             input,
             did,
             suppressed: self.suppressed,
+            name: self.name.as_deref().and_then(name_of),
+            folder: self.folder,
             touched,
             profile: self.profile,
             law: self.law,
@@ -1176,6 +1219,51 @@ mod tests {
         );
     }
 
+    // Names and folders are kept with the history. Those that cannot be are
+    // left out alone: the steps and every value stay.
+    #[test]
+    fn names_and_folders_are_kept_and_only_they_are_left_out_where_they_cannot_be() {
+        type Laid = Vec<(Option<String>, Option<u64>)>;
+        let mut held = edited();
+        let ids: Vec<u64> = held.history.steps().iter().map(|step| step.id).collect();
+        history::rename(&mut held, ids[0], "First");
+        let Ok(folder) = history::group(&mut held, &ids[..2], "Folder 1") else {
+            unreachable!("the steps follow one another")
+        };
+        let laid = |history: &History| -> Laid {
+            let steps = history.steps().iter();
+            steps.map(|step| (step.name.clone(), step.folder)).collect()
+        };
+        let read_as = |change: &dyn Fn(&mut serde_json::Value)| {
+            let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&written(&held)) else {
+                unreachable!("the entry is JSON")
+            };
+            change(&mut value);
+            let Ok(history) = read(value.to_string().as_bytes()) else {
+                unreachable!("the history is read")
+            };
+            (laid(&history), history.folders().to_vec())
+        };
+        let kept = read_as(&|_| ());
+        assert_eq!(kept, (laid(&held.history), held.history.folders().to_vec()));
+        assert_eq!(kept.0[1], (None, Some(folder)));
+
+        let changes: [&dyn Fn(&mut serde_json::Value); 4] = [
+            &|value| value["folders"][0]["parent"] = serde_json::json!(folder),
+            &|value| value["folders"][0]["name"] = serde_json::json!(" "),
+            &|value| value["folders"] = serde_json::json!([]),
+            &|value| value["folders"][0]["id"] = serde_json::json!(value["next"].clone()),
+        ];
+        for change in changes {
+            let (steps, folders) = read_as(change);
+            assert!(folders.is_empty());
+            assert!(steps.iter().all(|(_, folder)| folder.is_none()));
+            assert_eq!(steps[0].0.as_deref(), Some("First"));
+        }
+        let unnamed = read_as(&|value| value["steps"][0]["name"] = serde_json::json!("  "));
+        assert_eq!(unnamed.0[0], (None, Some(folder)));
+    }
+
     // The values of a history never reach the invoice. A draft that becomes
     // one has a line discarded, a step suppressed and one behind the marker:
     // what was read, discarded, suppressed and undone stands only in the
@@ -1290,9 +1378,9 @@ mod tests {
         let mut held = edited().with_nothing_unsaved();
         assert!(!held.unsaved());
         let first = held.history.steps()[0].id;
-        history::reorder(&mut held, first, 2, true);
+        history::reorder(&mut held, first, 2, true, None);
         assert!(held.unsaved());
-        history::reorder(&mut held, first, 0, true);
+        history::reorder(&mut held, first, 0, true, None);
         assert!(!held.unsaved());
         // A step behind the marker deleted: the values stand as they were,
         // but what it set leaves the file only once it is saved.

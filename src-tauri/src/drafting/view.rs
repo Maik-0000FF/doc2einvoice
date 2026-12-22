@@ -627,10 +627,28 @@ pub struct HistoryView {
     /// made; those after it are not.
     #[ts(type = "number")]
     pub marker: usize,
+    /// The folders the steps lie in, in the order they were made. The steps of
+    /// each follow one another, those of the folders in it among them.
+    pub folders: Vec<FolderView>,
     /// Whether an action on the history can be taken back.
     pub can_back: bool,
     /// Whether an action taken back can be done again.
     pub can_on: bool,
+}
+
+/// A folder of steps of the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderView {
+    /// What names the folder in its history.
+    #[ts(type = "number")]
+    pub id: u64,
+    /// Its name.
+    pub name: String,
+    /// The folder it lies in; none for one that lies in no other.
+    #[ts(type = "number | null")]
+    pub parent: Option<u64>,
 }
 
 impl HistoryView {
@@ -649,6 +667,15 @@ impl HistoryView {
                 })
                 .collect(),
             marker: history.marker(),
+            folders: history
+                .folders()
+                .iter()
+                .map(|folder| FolderView {
+                    id: folder.id,
+                    name: folder.name.clone(),
+                    parent: folder.parent,
+                })
+                .collect(),
             can_back,
             can_on,
         }
@@ -711,6 +738,11 @@ pub struct StepView {
     /// What names the step in its history.
     #[ts(type = "number")]
     pub id: u64,
+    /// The name the user gave it; none where it is named by what it did.
+    pub name: Option<String>,
+    /// The innermost folder it lies in; none for one outside every folder.
+    #[ts(type = "number | null")]
+    pub folder: Option<u64>,
     /// What was done.
     pub kind: StepKind,
     /// The place it was done at: the one changed, the first of those added
@@ -813,6 +845,8 @@ impl StepView {
     fn of(step: &Step, failed: Option<EditRefusal>) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
             id: step.id,
+            name: step.name.clone(),
+            folder: step.folder,
             kind,
             place: Some(PlaceAt::of(slot)),
             in_stead: None,
@@ -825,6 +859,8 @@ impl StepView {
         };
         let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
             id: step.id,
+            name: step.name.clone(),
+            folder: step.folder,
             kind,
             place: None,
             in_stead: None,

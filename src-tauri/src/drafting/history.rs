@@ -22,7 +22,8 @@
 //!
 //! Every action on the history can be taken back and done again ([`back`],
 //! [`on`]): a change recorded, the marker moved, a step moved, suppressed or
-//! deleted, the history cleared.
+//! deleted, the history cleared, a step named, put into a folder or taken out
+//! of it (`folders`).
 //!
 //! | The steps                                | The draft                         |
 //! |------------------------------------------|-----------------------------------|
@@ -48,6 +49,7 @@ use doc2einvoice_model::{Draft, Entry, Occurrence};
 use doc2einvoice_validation::Profile;
 
 use super::edit::{self, Change, EditError, GroupAt, NamedGroup, NamedPlace, Slot};
+use super::folders::{Folder, FolderId, GroupRefusal, Layout, name_of};
 use super::legal::TaxLawChoice;
 use super::numbering::{self, Named, Numbering, OccurrenceId, Renumbered, Uncounted};
 use super::session::Held;
@@ -367,6 +369,10 @@ pub struct Step {
     /// Whether it is left out of the draft though it stands before the
     /// marker.
     pub suppressed: bool,
+    /// The name the user gave it; none where it is named by what it did.
+    pub name: Option<String>,
+    /// The innermost folder it lies in; none for one outside every folder.
+    pub folder: Option<FolderId>,
     /// What it touched: each place by its path, with the values found there
     /// before and left there after it (the first of each, as text).
     pub(super) touched: Vec<Touched>,
@@ -401,8 +407,8 @@ pub(super) struct Touched {
 impl Step {
     /// Whether two are the same step asking for the same, in the same
     /// occurrences, also those they make in another step's stead: made of one
-    /// draft, they leave the same. What they did, and whether they are
-    /// suppressed, is not compared.
+    /// draft, they leave the same. What they did, whether they are suppressed,
+    /// how they are named and in which folder they lie is not compared.
     fn asks_as(&self, other: &Self) -> bool {
         self.id == other.id && self.input == other.input && self.stands_in == other.stands_in
     }
@@ -641,6 +647,8 @@ pub(super) struct Kept<'a> {
     pub(super) steps: &'a [Arc<Step>],
     /// The number of steps before the marker.
     pub(super) marker: usize,
+    /// The folders the steps lie in.
+    pub(super) folders: &'a [Folder],
     /// The identifier of the next step.
     pub(super) next: StepId,
 }
@@ -653,6 +661,38 @@ struct Order {
     base: Option<Arc<State>>,
     steps: Vec<Arc<Step>>,
     marker: usize,
+    /// The folders the steps lie in.
+    folders: Vec<Folder>,
+}
+
+impl Order {
+    /// The folders, with the one each step lies in.
+    fn layout(&self) -> Layout {
+        Layout {
+            folders: self.folders.clone(),
+            places: self.steps.iter().map(|step| step.folder).collect(),
+        }
+    }
+
+    /// Lays the steps out as given.
+    fn lay_out(&mut self, layout: Layout) {
+        for (step, folder) in self.steps.iter_mut().zip(layout.places) {
+            if step.folder != folder {
+                Arc::make_mut(step).folder = folder;
+            }
+        }
+        self.folders = layout.folders;
+    }
+
+    /// Takes the folders without a step away.
+    fn prune(&mut self) {
+        if self.folders.is_empty() {
+            return;
+        }
+        let mut layout = self.layout();
+        layout.prune();
+        self.folders = layout.folders;
+    }
 }
 
 /// An action on the history, as the interface names it.
@@ -670,6 +710,14 @@ pub enum Action {
     Deleted(Vec<StepId>),
     /// Every step was deleted, the draft left as it was.
     Cleared,
+    /// A step was named.
+    Renamed(StepId),
+    /// Steps were put into a new folder.
+    Grouped(FolderId),
+    /// A folder was named.
+    FolderRenamed(FolderId),
+    /// A folder was taken away, its steps left.
+    Ungrouped(FolderId),
 }
 
 /// An action that can be taken back, with what stood before it.
@@ -722,6 +770,12 @@ impl History {
         &self.order.steps
     }
 
+    /// The folders the steps lie in, in the order they were made.
+    #[must_use]
+    pub fn folders(&self) -> &[Folder] {
+        &self.order.folders
+    }
+
     /// Where the marker stands: the number of steps before it.
     #[must_use]
     pub const fn marker(&self) -> usize {
@@ -772,6 +826,7 @@ impl History {
                 base: self.order.base.clone(),
                 steps: self.order.steps.clone(),
                 marker: self.marker_kept(),
+                folders: self.order.folders.clone(),
             },
         }
     }
@@ -816,6 +871,8 @@ impl History {
     /// | a change made and undone: the step goes      | yes            |
     /// | with the action                              |                |
     /// | the history cleared                          | no             |
+    /// | a step or a folder named, a folder made or   | no             |
+    /// | taken away, a step put into one or out of it |                |
     /// | the marker moved                             | no             |
     /// | the marker moved, and moved back             | yes            |
     /// | a step taken up to be revised, the marker   | yes            |
@@ -834,10 +891,13 @@ impl History {
         (same_base || now.is_empty())
             && self.marker_kept() == then.marker
             && now.len() == then.steps.len()
-            && now
-                .iter()
-                .zip(&then.steps)
-                .all(|(one, other)| one.asks_as(other) && one.suppressed == other.suppressed)
+            && self.order.folders == then.folders
+            && now.iter().zip(&then.steps).all(|(one, other)| {
+                one.asks_as(other)
+                    && one.suppressed == other.suppressed
+                    && one.name == other.name
+                    && one.folder == other.folder
+            })
     }
 
     /// What a draft file keeps of the history: its base, its steps in their
@@ -855,6 +915,7 @@ impl History {
             base,
             steps: &self.order.steps,
             marker: self.marker_kept(),
+            folders: &self.order.folders,
             next: self.next,
         })
     }
@@ -873,11 +934,16 @@ impl History {
     /// | the next identifier past [`LARGEST_STEP_ID`]   | none: it could |
     /// |                                                | not be counted |
     /// |                                                | on             |
+    /// | folders that cannot be, or named by an         | without any    |
+    /// | identifier not before the next                 | folder: none   |
+    /// |                                                | changes a      |
+    /// |                                                | value          |
     #[must_use]
     pub(super) fn of_kept(
         base: State,
         steps: Vec<Step>,
         marker: usize,
+        folders: Vec<Folder>,
         next: StepId,
     ) -> Option<Self> {
         let ids: BTreeSet<StepId> = steps.iter().map(|step| step.id).collect();
@@ -889,12 +955,21 @@ impl History {
         {
             return None;
         }
+        let mut order = Order {
+            base: Some(Arc::new(base)),
+            steps: steps.into_iter().map(Arc::new).collect(),
+            marker,
+            folders,
+        };
+        if !order.layout().is_sound() || order.folders.iter().any(|folder| folder.id >= next) {
+            let places = vec![None; order.steps.len()];
+            order.lay_out(Layout {
+                folders: Vec::new(),
+                places,
+            });
+        }
         Some(Self {
-            order: Order {
-                base: Some(Arc::new(base)),
-                steps: steps.into_iter().map(Arc::new).collect(),
-                marker,
-            },
+            order,
             next,
             ..Self::default()
         })
@@ -1157,8 +1232,13 @@ fn record_elsewhere(held: &mut Held, input: Input) -> Result<bool, EditError> {
         return Ok(false);
     }
     let input = resolved(input, &made.did, &made.whole, held);
-    let step = Arc::new(step_of(held, held.history.next, input, &made));
+    let mut step = step_of(held, held.history.next, input, &made);
     let history = &mut held.history;
+    // Put between two steps of a folder, it lies in that folder.
+    if !history.order.folders.is_empty() {
+        step.folder = history.order.layout().between(history.order.marker);
+    }
+    let step = Arc::new(step);
     history.next += 1;
     history
         .order
@@ -1243,6 +1323,8 @@ fn step_of(held: &Held, id: StepId, input: Input, made: &Changed) -> Step {
         input,
         did: did.clone(),
         suppressed: false,
+        name: None,
+        folder: None,
         touched,
         profile: before.profile != after.profile,
         law: before.law != after.law,
@@ -1281,6 +1363,7 @@ fn fold_oldest(held: &mut Held) {
     };
     let history = &mut held.history;
     let oldest = history.order.steps.remove(0);
+    history.order.prune();
     let made = history.order.marker > 0 && !oldest.suppressed;
     if history.order.marker > 0 {
         history.order.marker -= 1;
@@ -1309,6 +1392,7 @@ fn fold_oldest(held: &mut Held) {
             order.base.clone_from(&folded);
             order.steps.remove(0);
             order.marker = order.marker.saturating_sub(1);
+            order.prune();
         }
         fits
     };
@@ -1758,9 +1842,20 @@ pub fn seek(held: &mut Held, slot: usize, moving: bool) {
 /// |                                           | keep their side             |
 /// | at the marker, `before`                   | made                        |
 /// | at the marker, not `before`               | not made                    |
-/// | at its own place                          | as it was; nothing is taken |
+/// | at its own place, in the same folder      | as it was; nothing is taken |
 /// | not in the history                        | as it was; nothing is taken |
-pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool) {
+///
+/// `into` names the folder it is put into, none for outside every folder. At
+/// the edge of a folder a step may lie in it or beside it; elsewhere the
+/// steps around it leave no choice.
+///
+/// | The slot                                  | The folder of the step      |
+/// |-------------------------------------------|-----------------------------|
+/// | in the middle of a folder                 | that one, whatever is named |
+/// | at the edge of the folder named, or the   | the one named               |
+/// | one it alone was in                       |                             |
+/// | anywhere else                             | the one around the slot     |
+pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool, into: Option<FolderId>) {
     // A step being revised is left first: the marker goes back to where it
     // stood, as for every action on the history.
     revised(held);
@@ -1782,15 +1877,27 @@ pub fn reorder(held: &mut Held, id: StepId, slot: usize, before: bool) {
         marker += 1;
     }
     let marker = marker.min(steps.len());
-    if steps == order.steps && marker == order.marker {
-        return;
-    }
-    let base = order.base.clone();
-    let order = Order {
-        base,
+    let mut next = Order {
+        base: order.base.clone(),
         steps,
         marker,
+        folders: order.folders.clone(),
     };
+    if !next.folders.is_empty() {
+        let mut layout = next.layout();
+        layout.places[to] = into.filter(|into| next.folders.iter().any(|each| each.id == *into));
+        if layout.split().is_some() {
+            layout.places.remove(to);
+            let around = layout.between(to);
+            layout.places.insert(to, around);
+        }
+        layout.prune();
+        next.lay_out(layout);
+    }
+    if next == *order {
+        return;
+    }
+    let order = next;
     let changed = first_change(&held.history.order, &order);
     held.history.take(Action::Reordered(id));
     held.history.order = order;
@@ -2012,6 +2119,7 @@ pub fn delete(held: &mut Held, ids: &[StepId]) {
     let order = &mut held.history.order;
     order.steps.retain(|step| !ids.contains(&step.id));
     order.marker -= gone_before;
+    order.prune();
     replay(held, from);
 }
 
@@ -2041,6 +2149,82 @@ pub fn clear(held: &mut Held) {
     history.failed.clear();
     history.kept.clear();
     held.count_change();
+}
+
+/// Lays the steps out anew by one action, where `change` changes anything: the
+/// draft stays as it is.
+fn laid_out(held: &mut Held, action: Action, change: impl FnOnce(&mut Order)) {
+    let mut order = held.history.order.clone();
+    change(&mut order);
+    if order == held.history.order {
+        return;
+    }
+    held.history.take(action);
+    held.history.order = order;
+    held.count_change();
+}
+
+/// Names a step, as one action.
+///
+/// | The name                              | Afterwards                         |
+/// |---------------------------------------|------------------------------------|
+/// | any text                              | its name, without the space around |
+/// |                                       | it, cut at the limit               |
+/// | nothing, or only space                | none: it is named by what it did   |
+/// | the one it has, or no such step       | as it was; nothing is taken        |
+pub fn rename(held: &mut Held, id: StepId, name: &str) {
+    revised(held);
+    laid_out(held, Action::Renamed(id), |order| {
+        if let Some(step) = order.steps.iter_mut().find(|step| step.id == id) {
+            Arc::make_mut(step).name = name_of(name);
+        }
+    });
+}
+
+/// Puts the steps named into a new folder of the name given, as one action.
+/// Returns its identifier.
+///
+/// # Errors
+///
+/// Returns why not ([`Layout::group`]); a name of nothing but space makes none
+/// either, as steps that are apart.
+pub fn group(held: &mut Held, ids: &[StepId], name: &str) -> Result<FolderId, GroupRefusal> {
+    revised(held);
+    let history = &held.history;
+    let chosen: Vec<usize> = (history.order.steps.iter().enumerate())
+        .filter(|(_, step)| ids.contains(&step.id))
+        .map(|(at, _)| at)
+        .collect();
+    let folder = history.next;
+    let mut layout = history.order.layout();
+    // As many folders as steps are kept: far more than are ever looked at.
+    let name = name_of(name).filter(|_| layout.folders.len() < STEPS_LIMIT);
+    layout.group(folder, name.ok_or(GroupRefusal::Apart)?, &chosen)?;
+    held.history.next += 1;
+    laid_out(held, Action::Grouped(folder), |order| order.lay_out(layout));
+    Ok(folder)
+}
+
+/// Names a folder, as one action; a name of nothing but space changes nothing.
+pub fn rename_folder(held: &mut Held, id: FolderId, name: &str) {
+    revised(held);
+    laid_out(held, Action::FolderRenamed(id), |order| {
+        let folder = order.folders.iter_mut().find(|folder| folder.id == id);
+        if let (Some(folder), Some(name)) = (folder, name_of(name)) {
+            folder.name = name;
+        }
+    });
+}
+
+/// Takes a folder away and leaves its steps where they stand, as one action.
+pub fn ungroup(held: &mut Held, id: FolderId) {
+    revised(held);
+    laid_out(held, Action::Ungrouped(id), |order| {
+        let mut layout = order.layout();
+        if layout.ungroup(id) {
+            order.lay_out(layout);
+        }
+    });
 }
 
 /// Where the step being revised stands, and what it is to ask for now, if a
@@ -2182,6 +2366,8 @@ fn changed_step(held: &mut Held, old: &Step, change: Change) -> Result<Step, Edi
     let changed = made_as(held, &input, &old.made, &stands_in, false)?;
     let mut step = step_of(held, old.id, input, &changed);
     step.suppressed = old.suppressed;
+    step.name.clone_from(&old.name);
+    step.folder = old.folder;
     // Told before the step goes into an action, which names what it touched.
     step.touch_own_place(&changed.whole, held);
     step.made.retain(|path| !stands_in.contains(path));
@@ -2318,6 +2504,7 @@ mod tests {
 
     use super::{Content, Did, Input, STEPS_LIMIT, StepId, record};
     use crate::drafting::edit::{Change, EditError, GroupAt, NamedGroup, NamedPlace, Slot};
+    use crate::drafting::folders::{FolderId, GroupRefusal};
     use crate::drafting::legal::TaxLawChoice;
     use crate::drafting::numbering::{self, Named};
     use crate::drafting::saved_history;
@@ -3172,11 +3359,45 @@ mod tests {
         })
     }
 
+    /// Names a step, and puts steps into a folder or out of it, by chance: a run
+    /// of steps into a new one, or any steps, which may be refused; a folder
+    /// taken away, or a step moved into one.
+    fn lay_out_by_chance(held: &mut Held, draw: &mut impl FnMut(usize) -> usize) {
+        let steps = order(held);
+        let any = |draw: &mut dyn FnMut(usize) -> usize| steps.get(draw(steps.len())).copied();
+        let folders: Vec<FolderId> = held.history.folders().iter().map(|each| each.id).collect();
+        match (draw(4), folders.get(draw(folders.len().max(1))).copied()) {
+            (0, _) => {
+                if let Some(id) = any(draw) {
+                    super::rename(held, id, if draw(2) == 0 { "Named" } else { " " });
+                }
+            }
+            (1, Some(id)) => super::ungroup(held, id),
+            (2, Some(id)) => {
+                if let Some(step) = any(draw) {
+                    let (slot, before) = (draw(steps.len() + 1), draw(2) == 0);
+                    super::reorder(held, step, slot, before, Some(id));
+                }
+            }
+            _ => {
+                let (first, count) = (draw(steps.len() + 1), draw(4));
+                let chosen: Vec<StepId> = steps.iter().skip(first).take(count).copied().collect();
+                let mut before = held.clone();
+                if super::group(held, &chosen, "Folder").is_err() {
+                    super::revised(&mut before);
+                    assert_eq!(order(held), order(&before));
+                    assert_eq!(held.history.folders(), before.history.folders());
+                }
+            }
+        }
+    }
+
     /// One action drawn by chance: a change, or one on the history.
     fn act_by_chance(held: &mut Held, draw: &mut impl FnMut(usize) -> usize, count: usize) {
         let steps: Vec<StepId> = held.history.steps().iter().map(|step| step.id).collect();
         let any = |draw: &mut dyn FnMut(usize) -> usize| steps.get(draw(steps.len())).copied();
-        match draw(18) {
+        match draw(20) {
+            18 | 19 => lay_out_by_chance(held, draw),
             17 => {
                 // Not often, as nothing is left to act on after it.
                 if draw(3) == 0 {
@@ -3213,7 +3434,7 @@ mod tests {
             5 => {
                 if let Some(id) = any(draw) {
                     let (slot, before) = (draw(steps.len() + 1), draw(2) == 0);
-                    super::reorder(held, id, slot, before);
+                    super::reorder(held, id, slot, before, None);
                 }
             }
             6 => {
@@ -3289,6 +3510,7 @@ mod tests {
                 assert!(without_a_gap(&held), "gap, {at}");
                 assert!(is_made_by_its_steps(&held), "{at}");
                 assert!(tells_its_places(&held), "places, {at}");
+                assert!(held.history.order.layout().is_sound(), "folders, {at}");
                 assert!(tells_steps_apart(&held), "told apart, {at}");
                 let steps = order(&held);
                 if let Some(id) = steps.get(draw(steps.len())).copied() {
@@ -3483,18 +3705,18 @@ mod tests {
         let mut held = held();
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
-        super::reorder(&mut held, 1, 0, true);
+        super::reorder(&mut held, 1, 0, true, None);
         assert_eq!(order(&held), [1, 0]);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
         // Dropped behind the marker, it is not made.
-        super::reorder(&mut held, 0, 2, false);
+        super::reorder(&mut held, 0, 2, false, None);
         assert_eq!(order(&held), [1, 0]);
         assert_eq!(held.history.marker(), 1);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["B"]);
         // At its own place, or one not in the history: nothing is taken.
         let taken = held.history.back.len();
-        super::reorder(&mut held, 1, 0, true);
-        super::reorder(&mut held, 99, 0, true);
+        super::reorder(&mut held, 1, 0, true, None);
+        super::reorder(&mut held, 99, 0, true, None);
         assert_eq!(held.history.back.len(), taken);
     }
 
@@ -3508,10 +3730,10 @@ mod tests {
         let mut held = held();
         assert_eq!(add_line(&mut held, 1), Ok(()));
         assert_eq!(change(&mut held, &name, set("Second")), Ok(()));
-        super::reorder(&mut held, 1, 0, true);
+        super::reorder(&mut held, 1, 0, true, None);
         assert!(held.history.has_failed(1));
         assert!(texts(&held, bt::ITEM_NAME, &second).is_empty());
-        super::reorder(&mut held, 1, 2, true);
+        super::reorder(&mut held, 1, 2, true, None);
         assert!(!held.history.has_failed(1));
         assert_eq!(texts(&held, bt::ITEM_NAME, &second), ["Second"]);
     }
@@ -3526,7 +3748,7 @@ mod tests {
         assert_eq!(add_line(&mut held, 2), Ok(()));
         assert_eq!(change(&mut held, &name(1), set("One")), Ok(()));
         assert_eq!(change(&mut held, &name(2), set("Two")), Ok(()));
-        super::reorder(&mut held, 1, 0, true);
+        super::reorder(&mut held, 1, 0, true, None);
         assert_eq!(order(&held), [1, 0, 2, 3]);
         assert!(!held.history.has_failed(2) && !held.history.has_failed(3));
         assert_eq!(texts(&held, bt::ITEM_NAME, &[at(bg::LINE, 1)]), ["One"]);
@@ -3596,7 +3818,7 @@ mod tests {
         states.push(all(&held));
         super::seek(&mut held, 1, false);
         states.push(all(&held));
-        super::reorder(&mut held, 1, 0, true);
+        super::reorder(&mut held, 1, 0, true, None);
         states.push(all(&held));
         super::suppress(&mut held, &[0], true);
         states.push(all(&held));
@@ -3632,7 +3854,7 @@ mod tests {
         }
         super::seek(&mut held, STEPS_LIMIT / 2, false);
         let start = std::time::Instant::now();
-        super::reorder(&mut held, 0, STEPS_LIMIT / 4, true);
+        super::reorder(&mut held, 0, STEPS_LIMIT / 4, true, None);
         let took = start.elapsed();
         eprintln!("made again: {took:?} for {} steps", STEPS_LIMIT / 2);
     }
@@ -3682,14 +3904,14 @@ mod tests {
     #[test]
     fn a_step_moved_leaves_the_others_on_their_side_of_the_marker() {
         let mut held = four_changes();
-        super::reorder(&mut held, 3, 0, false);
+        super::reorder(&mut held, 3, 0, false, None);
         assert_eq!(order(&held), [3, 0, 1, 2]);
         assert_eq!(held.history.marker(), 3);
         assert_eq!(texts(&held, bt::BUYER_NAME, &[]), ["B"]);
         assert!(texts(&held, bt::BUYER_REFERENCE, &[]).is_empty());
 
         let mut held = four_changes();
-        super::reorder(&mut held, 0, 4, true);
+        super::reorder(&mut held, 0, 4, true, None);
         assert_eq!(order(&held), [1, 2, 3, 0]);
         assert_eq!(held.history.marker(), 1);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["RE-1"]);
@@ -3728,7 +3950,7 @@ mod tests {
         let mut held = held();
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
-        super::reorder(&mut held, 1, 0, true);
+        super::reorder(&mut held, 1, 0, true, None);
         let found = |held: &Held, id: StepId| {
             let steps = held.history.steps();
             let step = steps.iter().find(|step| step.id == id);
@@ -3957,7 +4179,7 @@ mod tests {
         super::delete(&mut held, &[ids[1]]);
         assert_eq!(held.history.marker(), 2);
         super::revise(&mut held, ids[0]);
-        super::reorder(&mut held, ids[2], 0, true);
+        super::reorder(&mut held, ids[2], 0, true, None);
         assert_eq!(held.history.marker(), 2);
         assert_eq!(texts(&held, bt::INVOICE_NUMBER, &[]), ["A"]);
     }
@@ -4008,7 +4230,7 @@ mod tests {
         assert_eq!(change(&mut held, &number, set("B")), Ok(()));
         super::seek(&mut held, 0, false);
         let second = held.history.order.steps[1].id;
-        super::reorder(&mut held, second, 0, false);
+        super::reorder(&mut held, second, 0, false, None);
         let stale = held.history.order.clone();
         let actions = held.history.back.len();
         super::seek(&mut held, 2, true);
@@ -4153,7 +4375,7 @@ mod tests {
             .iter()
             .map(|step| step.id)
             .collect();
-        super::reorder(&mut held, ids[1], 0, true);
+        super::reorder(&mut held, ids[1], 0, true, None);
         let mut held = held.with_nothing_unsaved();
         assert_eq!(texts(&held, bt::ITEM_NAME, &[at(bg::LINE, 0)]), ["X"]);
         super::revise(&mut held, ids[0]);
@@ -4272,7 +4494,7 @@ mod tests {
         assert_eq!(change(&mut held, &name(3), set("A")), Ok(()));
         assert_eq!(change(&mut held, &name(4), set("B")), Ok(()));
         let ids = order(&held);
-        super::reorder(&mut held, ids[1], 0, true);
+        super::reorder(&mut held, ids[1], 0, true, None);
         super::revise(&mut held, ids[0]);
         let step = held.history.steps().iter().find(|step| step.id == ids[0]);
         let Some(Did::Set(place)) = step.map(|step| step.did.clone()) else {
@@ -4651,7 +4873,7 @@ mod tests {
         super::revised(&mut held);
         assert_eq!(discard(&mut held, line_at(1)), Ok(()));
         let discarded = order(&held)[1];
-        super::reorder(&mut held, discarded, 0, true);
+        super::reorder(&mut held, discarded, 0, true, None);
         assert!(!held.history.has_failed(id));
         let line = [at(bg::LINE, 2)];
         assert_eq!(texts(&held, bt::ITEM_NAME, &line), ["Second"]);
@@ -4728,7 +4950,7 @@ mod tests {
         };
         assert_eq!(discard(&mut held, group), Ok(()));
         let ids = order(&held);
-        super::reorder(&mut held, ids[2], 1, true);
+        super::reorder(&mut held, ids[2], 1, true, None);
         assert_eq!(order(&held), [ids[0], ids[2], ids[1]]);
         super::revise(&mut held, ids[1]);
         let place = named(&held, &name);
@@ -5234,7 +5456,7 @@ mod tests {
         let deleted: Then = |held, id| super::delete(held, &[id]);
         let behind: Then = |held, id| {
             super::suppress(held, &[id], false);
-            super::reorder(held, id, 3, false);
+            super::reorder(held, id, 3, false, None);
             super::seek(held, 2, false);
         };
         let rows: [(&str, Then, bool); 4] = [
@@ -5664,6 +5886,133 @@ mod tests {
         assert!(redo(&mut held));
         assert!(undo(&mut held));
         assert_eq!(texts(&held, number.term, &[]), ["B"]);
+    }
+
+    /// The names and the folder of each step, and the folders.
+    type Laid = (Vec<(Option<String>, Option<FolderId>)>, Vec<FolderId>);
+    fn laid(held: &Held) -> Laid {
+        let steps = held.history.steps().iter();
+        let folders = held.history.folders().iter();
+        (
+            steps.map(|step| (step.name.clone(), step.folder)).collect(),
+            folders.map(|folder| folder.id).collect(),
+        )
+    }
+
+    /// Steps are named and put into folders without any value changing, each by
+    /// one action that is taken back; the draft is unsaved by it.
+    #[test]
+    fn names_and_folders_change_no_value_and_are_taken_back_one_by_one() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        for text in ["A", "B", "C", "D"] {
+            assert_eq!(change(&mut held, &number, set(text)), Ok(()));
+        }
+        let mut held = held.with_nothing_unsaved();
+        let ids = order(&held);
+        let mut states = vec![laid(&held)];
+        super::rename(&mut held, ids[1], " Corrected ");
+        states.push(laid(&held));
+        let Ok(folder) = super::group(&mut held, &ids[1..3], "Folder 1") else {
+            unreachable!("the steps follow one another")
+        };
+        states.push(laid(&held));
+        super::rename_folder(&mut held, folder, "Number");
+        states.push(laid(&held));
+        super::ungroup(&mut held, folder);
+        states.push(laid(&held));
+        assert_eq!(held.history.steps()[1].name.as_deref(), Some("Corrected"));
+        assert_eq!(states[2].0[1].1, Some(folder));
+        assert_eq!(states[4].1, Vec::<FolderId>::new());
+        assert_eq!(texts(&held, number.term, &[]), ["D"]);
+        for state in states.iter().rev().skip(1) {
+            assert!(held.unsaved());
+            assert!(undo(&mut held));
+            assert_eq!(laid(&held), *state);
+        }
+        assert!(!held.unsaved(), "all taken back");
+        // Nothing changed, nothing taken.
+        let before = held.history.back.len();
+        super::rename(&mut held, ids[0], "  ");
+        super::rename_folder(&mut held, 77, "None");
+        super::ungroup(&mut held, 77);
+        assert_eq!(
+            super::group(&mut held, &[ids[0], ids[2]], "Apart"),
+            Err(GroupRefusal::Apart)
+        );
+        assert_eq!(held.history.back.len(), before);
+    }
+
+    /// A step revised keeps its name and its folder; a new one made between two
+    /// of a folder goes into it, one at its end does not.
+    #[test]
+    fn a_new_step_goes_into_the_folder_around_the_marker() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        for text in ["A", "B", "C"] {
+            assert_eq!(change(&mut held, &number, set(text)), Ok(()));
+        }
+        let ids = order(&held);
+        let Ok(folder) = super::group(&mut held, &ids[0..2], "Folder 1") else {
+            unreachable!("the steps follow one another")
+        };
+        super::rename(&mut held, ids[0], "First");
+        super::revise(&mut held, ids[0]);
+        assert_eq!(change(&mut held, &number, set("A2")), Ok(()));
+        super::revised(&mut held);
+        assert_eq!(laid(&held).0[0], (Some("First".to_owned()), Some(folder)));
+        for (slot, folder) in [(1, Some(folder)), (3, None)] {
+            super::seek(&mut held, slot, false);
+            let text = slot.to_string();
+            assert_eq!(change(&mut held, &number, set(&text)), Ok(()));
+            assert_eq!(held.history.steps()[slot].folder, folder, "slot {slot}");
+        }
+    }
+
+    // The table of `reorder` on folders, row by row.
+    #[test]
+    fn a_step_moved_goes_into_a_folder_or_leaves_it() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let mut held = held();
+        for text in ["A", "B", "C", "D"] {
+            assert_eq!(change(&mut held, &number, set(text)), Ok(()));
+        }
+        let ids = order(&held);
+        let Ok(folder) = super::group(&mut held, &ids[1..3], "Folder 1") else {
+            unreachable!("the steps follow one another")
+        };
+        let inside = Some(folder);
+        for (step, slot, into, order_then, places) in [
+            // Into the middle, whatever is named; to an edge, as named.
+            (0, 2, None, [1, 0, 2, 3], [inside, inside, inside, None]),
+            (3, 3, inside, [0, 1, 2, 3], [None, inside, inside, inside]),
+            (0, 1, inside, [0, 1, 2, 3], [inside, inside, inside, None]),
+            (3, 3, None, [0, 1, 2, 3], [None, inside, inside, None]),
+            // Out of it at its edge, and far from it, whatever is named.
+            (2, 3, None, [0, 1, 2, 3], [None, inside, None, None]),
+            (2, 4, inside, [0, 1, 3, 2], [None, inside, None, None]),
+        ] {
+            let mut held = held.clone();
+            super::reorder(&mut held, ids[step], slot, true, into);
+            assert_eq!(
+                order(&held),
+                order_then.map(|at| ids[at]),
+                "{step} to {slot}"
+            );
+            let laid: Vec<_> = held
+                .history
+                .steps()
+                .iter()
+                .map(|step| step.folder)
+                .collect();
+            assert_eq!(laid, places, "{step} to {slot}");
+        }
+        // The last one out, the folder is gone; taken back, it is there again.
+        super::delete(&mut held, &[ids[1]]);
+        super::reorder(&mut held, ids[2], 0, true, None);
+        assert!(held.history.folders().is_empty());
+        assert!(undo(&mut held));
+        assert_eq!(laid(&held).1, [folder]);
     }
 
     /// The table of `fold_oldest`: what was cleared cannot be taken back once

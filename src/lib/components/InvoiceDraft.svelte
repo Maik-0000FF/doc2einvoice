@@ -70,6 +70,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type HistoryChoice,
     type HistoryLists,
     type HistoryWay,
+    folderHintKey,
+    freeFolderName,
     markerAtKey,
     type StepEntry as ListedStep,
     shortValue,
@@ -232,6 +234,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     historyClear,
     historyDelete,
     historyDependents,
+    historyGroup,
+    historyRename,
+    historyRenameFolder,
+    historyUngroup,
     historyReorder,
     historyRevise,
     historySeek,
@@ -287,7 +293,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
   import Dock from './base/Dock.svelte';
   import HistoryBar from './base/HistoryBar.svelte';
-  import type { HistoryStepShown } from './base/history-bar.ts';
+  import { canGroup, type HistoryNamed, type HistoryStepShown } from './base/history-bar.ts';
   import {
     DOCK_EDGES,
     FOLD_ICON,
@@ -1804,13 +1810,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // values are marked in the PDF, as those of a field are.
   let stepPointed = $state<number>();
   // The bar of the history, stopped before a change from outside.
-  let historyBar = $state<{ stop: () => void }>();
+  let historyBar = $state<{
+    stop: () => void;
+    rename: (named: HistoryNamed) => Promise<void>;
+  }>();
   // The view of the PDF, whose search Ctrl and F opens where it is meant.
   // None while the PDF is hidden: the view went with it.
   let pdfView = $state<{ openSearch: () => Promise<void> } | null>();
 
   // | The step                       | Its hint says                            |
   // | ------------------------------ | ---------------------------------------- |
+  // | named by the user              | what it did, as it would be named by     |
   // | sets, empties, restores a field | the value before and after              |
   // | behind the marker              | that it is not applied                   |
   // | left out                       | that it is not applied                   |
@@ -1820,6 +1830,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const shownValue = (value: string | null) =>
       value === null ? i18n.t('draft.history.valueNone') : shortValue(form.show(value));
     const lines = [
+      step.name === null ? undefined : nameByChange(step),
       step.term === null || (step.value === null && step.valueBefore === null)
         ? undefined
         : i18n.t('draft.history.value', {
@@ -1900,6 +1911,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     markerHint: i18n.t('draft.history.markerHint'),
     stepsMenu: i18n.t('draft.history.stepsMenu'),
     controlsMenu: i18n.t('draft.history.controlsMenu'),
+    folderMenu: i18n.t('draft.history.folderMenu'),
+    fold: i18n.t('draft.history.fold'),
+    unfold: i18n.t('draft.history.unfold'),
+    rename: i18n.t('draft.history.rename'),
+    ungroup: i18n.t('draft.history.ungroup'),
+    selectSteps: i18n.t('draft.history.selectSteps'),
+    markerHere: i18n.t('draft.history.markerHere'),
+    nameField: i18n.t('draft.history.nameField'),
+    folderHint: (count: number, open: boolean) => i18n.t(folderHintKey(count, open), { count }),
     markerAt: (at: number, count: number) => i18n.t(markerAtKey(count), { at, count }),
   });
 
@@ -1958,6 +1978,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Entry                         | Offered                                   |
   // | ----------------------------- | ----------------------------------------- |
   // | Edit change                   | one step, of a field                      |
+  // | Rename                        | one step                                  |
+  // | Group changes                 | always; at rest, and why, where they do   |
+  // |                               | not follow one another                    |
   // | Suppress, or take it back     | always; for several by their number; back |
   // |                               | where all of them are suppressed          |
   // | Roll history marker here      | one step                                  |
@@ -1966,7 +1989,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Delete the changes after the  | one step at or behind the marker, where   |
   // | marker                        | more than it would go                     |
   type StepEntry =
-    'edit' | 'suppress' | 'unsuppress' | 'markerHere' | 'show' | 'delete' | 'deleteAfter';
+    | 'edit'
+    | 'rename'
+    | 'group'
+    | 'suppress'
+    | 'unsuppress'
+    | 'markerHere'
+    | 'show'
+    | 'delete'
+    | 'deleteAfter';
   function stepMenu(chosen: readonly number[]): MenuEntry<StepEntry>[] {
     const history = draft?.history;
     if (history === undefined) {
@@ -1978,17 +2009,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const at = one === undefined ? -1 : history.steps.indexOf(one);
     const after = at >= history.marker ? history.steps.slice(at) : [];
     const back = steps.every((step) => step.suppressed);
-    const item = (id: StepEntry, label: string, disabled = false): MenuEntry<StepEntry> => ({
-      kind: 'item',
-      id,
-      label,
-      disabled,
-    });
+    const item = (
+      id: StepEntry,
+      label: string,
+      disabled = false,
+      more: { readonly keys?: string; readonly note?: string } = {},
+    ): MenuEntry<StepEntry> => ({ kind: 'item', id, label, disabled, ...more });
+    const groups = canGroup(
+      history.steps.map((step) => step.id),
+      chosen,
+    );
     const suppress = back ? 'unsuppress' : 'suppress';
     return [
       ...(one === undefined
         ? []
-        : [item('edit', i18n.t('draft.history.edit'), stepKey(one) === undefined)]),
+        : [
+            item('edit', i18n.t('draft.history.edit'), stepKey(one) === undefined),
+            item('rename', i18n.t('draft.history.rename'), false, { keys: KEY.F2 }),
+          ]),
+      item(
+        'group',
+        i18n.t('draft.history.group'),
+        !groups,
+        groups ? {} : { note: i18n.t('draft.history.groupApart') },
+      ),
       item(
         suppress,
         one === undefined
@@ -2025,6 +2069,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'edit':
         void editStep(first);
         return;
+      case 'rename':
+        void historyBar?.rename({ kind: 'step', id: first });
+        return;
+      case 'group':
+        void groupSteps(chosen);
+        return;
       case 'suppress':
       case 'unsuppress':
         void changeHistory((draftId) => historySuppress(draftId, chosen, entry === 'suppress'));
@@ -2042,6 +2092,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void deleteSteps(history.steps.slice(at).map((step) => step.id));
         return;
     }
+  }
+
+  // Puts steps into a new folder of the first name that is free, and opens the
+  // field that names it.
+  async function groupSteps(ids: readonly number[]): Promise<void> {
+    const known = draft?.history.folders ?? [];
+    const name = freeFolderName(known, (number) => i18n.t('draft.history.folderName', { number }));
+    await changeHistory((draftId) => historyGroup(draftId, ids, name));
+    const made = draft?.history.folders.find(
+      (folder) => !known.some((each) => each.id === folder.id),
+    );
+    if (made !== undefined) {
+      await historyBar?.rename({ kind: 'folder', id: made.id });
+    }
+  }
+
+  // Names a step or a folder; answers whether the core took it.
+  function renameInHistory({ kind, id }: HistoryNamed, name: string): Promise<boolean> {
+    return changeHistory((draftId) =>
+      kind === 'step' ? historyRename(draftId, id, name) : historyRenameFolder(draftId, id, name),
+    );
   }
 
   // | Steps to delete                      | Done                              |
@@ -2223,6 +2294,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         struck: step.suppressed,
         failed: step.failed !== null,
         lit: key !== undefined && (key === pointedKey || key === focusedKey),
+        folder: step.folder,
       };
     });
   });
@@ -2280,8 +2352,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // A change of the draft by name, in the language shown.
+  // A change of the draft by name: the one the user gave it, else by what it
+  // did, in the language shown.
   function stepName(step: StepView): string {
+    return step.name ?? nameByChange(step);
+  }
+
+  function nameByChange(step: StepView): string {
     return i18n.t(STEP_KEYS[step.kind], {
       name: stepSubject(step, {
         term: (identifier) => i18n.termName(identifier),
@@ -3801,8 +3878,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <HistoryBar
           bind:this={historyBar}
           steps={historySteps}
+          folders={draft.history.folders}
           marker={draft.history.marker}
           texts={historyTexts}
+          {say}
           onseek={seekHistory}
           onshow={(id: number) => void showStep(id)}
           onpoint={(id: number | undefined) => {
@@ -3815,8 +3894,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }}
           ondelete={(chosen: readonly number[]) => void deleteSteps(chosen)}
           onedit={(id: number) => void editStep(id)}
-          onreorder={(id: number, slot: number, before: boolean) => {
-            void changeHistory((draftId) => historyReorder(draftId, id, slot, before));
+          onreorder={(id: number, slot: number, before: boolean, into: number | null) => {
+            void changeHistory((draftId) => historyReorder(draftId, id, slot, before, into));
+          }}
+          onrename={renameInHistory}
+          onungroup={(id: number) => {
+            void changeHistory((draftId) => historyUngroup(draftId, id));
           }}
           controls={controlMenu}
           oncontrol={(entry: string) => {

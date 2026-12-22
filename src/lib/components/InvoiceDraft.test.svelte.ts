@@ -234,6 +234,22 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     movedSteps.push(`delete ${steps.join(',')}`);
     return Promise.resolve(changed);
   },
+  historyGroup: (_draft: number, steps: readonly number[], name: string): Promise<EditOutcome> => {
+    movedSteps.push(`group ${steps.join(',')} "${name}"`);
+    return Promise.resolve(changed);
+  },
+  historyRename: (_draft: number, step: number, name: string): Promise<EditOutcome> => {
+    movedSteps.push(`rename ${String(step)} "${name}"`);
+    return Promise.resolve(changed);
+  },
+  historyRenameFolder: (_draft: number, folder: number, name: string): Promise<EditOutcome> => {
+    movedSteps.push(`rename folder ${String(folder)} "${name}"`);
+    return Promise.resolve(changed);
+  },
+  historyUngroup: (_draft: number, folder: number): Promise<EditOutcome> => {
+    movedSteps.push(`ungroup ${String(folder)}`);
+    return Promise.resolve(changed);
+  },
   historyDependents: (_draft: number, steps: readonly number[]): Promise<number[]> =>
     Promise.resolve(steps.includes(1) ? [2] : []),
   historyRevise: (_draft: number, step: number | null): Promise<EditOutcome> => {
@@ -317,7 +333,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
     unsaved: false,
-    history: { steps: [], marker: 0, canBack: false, canOn: false },
+    history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
     historyNote: null,
@@ -3385,6 +3401,8 @@ describe('InvoiceDraft and undoing', () => {
     document.activeElement?.closest<HTMLElement>('[data-field]')?.dataset['field'];
   const step = (part: Partial<StepView>): StepView => ({
     id: 1,
+    name: null,
+    folder: null,
     value: null,
     valueBefore: null,
     suppressed: false,
@@ -3418,7 +3436,7 @@ describe('InvoiceDraft and undoing', () => {
     settings.start(DEFAULT_SETTINGS);
     const before = drafted(111, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
-      const history = { steps: [undone], marker: 1, canBack: true, canOn: false };
+      const history = { steps: [undone], marker: 1, folders: [], canBack: true, canOn: false };
       answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
     }
     prepare({ target });
@@ -3459,7 +3477,7 @@ describe('InvoiceDraft and undoing', () => {
     await readNext();
     const now = drafted(113, 1, [READ_NUMBER, total]);
     if (now.kind === 'drafted') {
-      const history = { steps: [other], marker: 1, canBack: true, canOn: false };
+      const history = { steps: [other], marker: 1, folders: [], canBack: true, canOn: false };
       changed = { kind: 'changed', draft: { ...now.draft, revision: 4, history } };
     }
     await component?.undo();
@@ -3552,7 +3570,7 @@ describe('InvoiceDraft and undoing', () => {
       const now = drafted(117, 1, [READ_NUMBER, date]);
       if (now.kind === 'drafted') {
         const steps = [step({ term: date.term, place: { number: 2, within: [] } })];
-        const history = { steps, marker: 1, canBack: true, canOn: true };
+        const history = { steps, marker: 1, folders: [], canBack: true, canOn: true };
         changed = {
           kind: 'changed',
           draft: { ...now.draft, revision: 1, history },
@@ -3574,7 +3592,13 @@ describe('InvoiceDraft and undoing', () => {
         kind: 'drafted',
         draft: {
           ...named.draft,
-          history: { steps: [step({ id: 4 })], marker: 1, canBack: true, canOn: false },
+          history: {
+            steps: [step({ id: 4 })],
+            marker: 1,
+            folders: [],
+            canBack: true,
+            canOn: false,
+          },
         },
       });
     }
@@ -3626,7 +3650,7 @@ describe('InvoiceDraft and undoing', () => {
         step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1' }),
         step({ id: 2, kind: 'taxLaw' }),
       ];
-      const history = { steps, marker: 1, canBack: true, canOn: true };
+      const history = { steps, marker: 1, folders: [], canBack: true, canOn: true };
       answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
     }
     prepare({ target });
@@ -3648,7 +3672,7 @@ describe('InvoiceDraft and undoing', () => {
     const before = drafted(116, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
       const steps = [step({ id: 1, kind: 'taxLaw' }), step({ id: 2, kind: 'taxLaw' })];
-      const at = (marker: number) => ({ steps, marker, canBack: true, canOn: false });
+      const at = (marker: number) => ({ steps, marker, folders: [], canBack: true, canOn: false });
       answers.push({ kind: 'drafted', draft: { ...before.draft, history: at(0) } });
       changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history: at(1) } };
     }
@@ -3676,7 +3700,7 @@ describe('InvoiceDraft and undoing', () => {
         step({ id: 1, term: TOTAL.term, place: { number: 2, within: [] }, value: '1', ...first }),
         step({ id: 2, kind: 'taxLaw' }),
       ];
-      const history = { steps, marker, canBack: true, canOn: false };
+      const history = { steps, marker, folders: [], canBack: true, canOn: false };
       answers.push({ kind: 'drafted', draft: { ...before.draft, history } });
       changed = { kind: 'changed', draft: { ...before.draft, revision: 1, history } };
     }
@@ -3701,6 +3725,69 @@ describe('InvoiceDraft and undoing', () => {
       ?.click();
     await vi.advanceTimersByTimeAsync(0);
     expect(movedSteps).toEqual(['delete 1,2']);
+  });
+
+  // The menu of a step, and its entry named.
+  function askStepMenu(at: number): HTMLElement[] {
+    historyChip(at)?.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    return [...target.querySelectorAll<HTMLElement>('.history-bar [role="menuitem"]')];
+  }
+  async function pickInMenu(at: number, label: string): Promise<void> {
+    askStepMenu(at)
+      .find((entry) => entry.textContent.includes(label))
+      ?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+  }
+  const nameField = (): HTMLInputElement | null =>
+    target.querySelector<HTMLInputElement>('.history-bar__name input');
+
+  it('offers to name and to group a step after editing it, as the model has them', async () => {
+    await twoSteps();
+    const labels = askStepMenu(0).map((entry) => entry.textContent.trim());
+    expect(labels.slice(0, 4)).toEqual([
+      i18n.t('draft.history.edit'),
+      expect.stringContaining(i18n.t('draft.history.rename')),
+      i18n.t('draft.history.group'),
+      i18n.t('draft.history.suppress'),
+    ]);
+  });
+
+  it('puts a step into a folder and asks for its name', async () => {
+    await twoSteps();
+    if (changed.kind === 'changed') {
+      const { history } = changed.draft;
+      const steps = history.steps.map((each) => (each.id === 1 ? { ...each, folder: 7 } : each));
+      const folders = [{ id: 7, name: 'Folder 1', parent: null }];
+      changed = {
+        ...changed,
+        draft: { ...changed.draft, history: { ...history, steps, folders } },
+      };
+    }
+    await pickInMenu(0, i18n.t('draft.history.group'));
+    expect(movedSteps).toEqual(['group 1 "Folder 1"']);
+    const field = nameField();
+    expect(field?.value).toBe('Folder 1');
+    if (field !== null) {
+      field.value = 'Totals';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(movedSteps.at(-1)).toBe('rename folder 7 "Totals"');
+  });
+
+  it('names a step by the name given to it everywhere, and what it did in its hint', async () => {
+    await twoSteps(2, { name: 'Total put right' });
+    const chip = historyChip(0);
+    expect(chip?.getAttribute('aria-label')).toBe('Total put right');
+    const hint = document.getElementById(chip?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toContain(`${i18n.termName('BT-112')} changed`);
+    await component?.chooseInHistory('undo', 1);
+    expect(toast.shown?.text).toBe(i18n.t('draft.undone', { step: 'Total put right' }));
   });
 
   it('deletes a step at once where none rests on it', async () => {

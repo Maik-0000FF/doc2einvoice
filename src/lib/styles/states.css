@@ -296,6 +296,27 @@
   opacity: var(--history-step-faint);
 }
 
+/* A folder of the history, as a step of it: under the pointer or lit by a step
+   in it, open or with a step chosen in it, and faint behind the marker. */
+[data-control='folder']:is(:hover, [data-lit]):not([data-failed]) {
+  border-color: var(--color-accent);
+  background: var(--color-hover);
+}
+
+[data-control='folder'][data-chosen]:not([data-failed]) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+/* The well of its arrow, under the pointer. */
+[data-control='folder'] [data-well]:hover {
+  background: var(--history-folder-well-hover);
+}
+
+[data-control='folder'][data-faint] {
+  opacity: var(--history-step-faint);
+}
+
 /* A colour chosen: a ring inside the field, around the colour, as the model
    draws it; the colour itself stays as it is. */
 [data-control='swatch'][aria-checked='true'] {

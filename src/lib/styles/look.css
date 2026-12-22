@@ -181,6 +181,10 @@
   --look-history-step: 28px;
   --look-history-pitch: 32px;
   --look-history-gutter: 16px;
+  --look-history-tray-pad: 4px;
+  --look-history-folder-name: 96px;
+  --look-history-folder-well: 20px;
+  --look-history-name: 168px;
   --look-history-marker: 12px;
   --look-history-inset: 5px;
   --look-history-ring: 10px;
@@ -213,6 +217,8 @@
      at 12 % over what lies below. */
   --color-drop-ground: color-mix(in srgb, var(--color-accent) 12%, transparent);
   /* A step of the history being dragged: the accent of dragging, faint. */
+  /* The frame of the ground under an open folder of the history. */
+  --color-tray-edge: color-mix(in srgb, var(--color-accent) 60%, transparent);
   --color-drag-accent-soft: color-mix(in srgb, var(--color-drag-accent) 16%, transparent);
   --color-danger-ground: color-mix(
     in srgb,
