@@ -26,6 +26,7 @@ function finding(severity: SeverityKind): RuleNote {
 function check(severities: readonly (readonly SeverityKind[])[]): InvoiceCheck {
   return {
     fileName: 'invoice.xml',
+    embedded: false,
     syntax: 'ubl',
     profile: 'en16931',
     specificationIdentifier: null,
@@ -55,6 +56,14 @@ const REFUSALS: readonly Refusal[] = [
   { reason: 'malformed', detail: 'unexpected end' },
   { reason: 'tooDeeplyNested', limit: 256 },
   { reason: 'unsupportedDocument', element: 'Order' },
+  { reason: 'lessThanInvoice', profile: 'minimum' },
+  { reason: 'zugferd1' },
+  { reason: 'noEmbeddedInvoice' },
+  { reason: 'severalInvoices' },
+  { reason: 'embeddedDamaged' },
+  { reason: 'embeddedTooLarge', limitBytes: 32 * 1024 * 1024 },
+  { reason: 'encryptedPdf' },
+  { reason: 'damagedPdf' },
   { reason: 'nothingToCheck' },
   { reason: 'internal' },
 ];

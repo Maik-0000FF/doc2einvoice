@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
 use tauri::{
@@ -26,6 +27,8 @@ use tauri::{
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
+
+use ts_rs::TS;
 
 use crate::app_info::AppInfo;
 use crate::checking;
@@ -58,6 +61,10 @@ use crate::web_view;
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
+
+/// The name of the kind of files an e-invoice is checked in: it is written
+/// in XML, or embedded in a PDF.
+const CHECKED_FILE_KIND: &str = "XML, PDF";
 
 /// The kind of file the dialog offers to read an invoice from, as it names
 /// it.
@@ -677,7 +684,11 @@ pub fn set_window_title(window: WebviewWindow, title: String) -> Result<(), Stri
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {
     off_the_event_loop(
-        move || match choose(&app, &window, &[(INVOICE_FILE_KIND, &[INVOICE_EXTENSION])]) {
+        move || match choose(
+            &app,
+            &window,
+            &[(CHECKED_FILE_KIND, &[INVOICE_EXTENSION, PDF_EXTENSION])],
+        ) {
             Chosen::Nothing => CheckOutcome::Cancelled,
             Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
@@ -1347,13 +1358,32 @@ async fn change_draft(
     .await
 }
 
-/// Checks the file the program was started with, as the profile it suggests.
+/// What opening the file the program was started with led to.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", content = "outcome", rename_all = "camelCase")]
+#[ts(export)]
+pub enum StartOutcome {
+    /// It is a PDF or a draft file, opened as one.
+    Draft(DraftOutcome),
+    /// It is anything else, checked as an e-invoice.
+    Check(CheckOutcome),
+}
+
+/// Opens the file the program was started with: a PDF or a draft file as if
+/// it had been chosen to be opened, anything else as an e-invoice to check.
 /// Answers with nothing if the program was started without a file, or if the
 /// file was asked for before.
 #[tauri::command]
-pub async fn check_start_file(app: AppHandle) -> Option<CheckOutcome> {
+pub async fn open_start_file(app: AppHandle) -> Option<StartOutcome> {
     let file = app.state::<StartFile>().take()?;
-    Some(off_the_event_loop(move || open_check(&app, &file), CHECK_LOST).await)
+    let opened = move || {
+        if drafting::is_drafted(&file) {
+            StartOutcome::Draft(open_draft(&app, Some(&file), Opening::Asking))
+        } else {
+            StartOutcome::Check(open_check(&app, &file))
+        }
+    };
+    Some(off_the_event_loop(opened, StartOutcome::Check(CHECK_LOST)).await)
 }
 
 /// The files opened last, newest first.
@@ -1540,6 +1570,9 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// | a draft file another window took at the very     | open elsewhere: let  |
 /// | same moment, once read                           | go again, to be      |
 /// |                                                  | asked about          |
+/// | a PDF an e-invoice is embedded in                | holds an invoice:    |
+/// |                                                  | kept to be asked     |
+/// |                                                  | about, nothing held  |
 /// | any other                                        | read                 |
 fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
     let session = app.state::<DraftSession>();
@@ -1553,6 +1586,16 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
         && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
     {
         return open_elsewhere(app, path, held);
+    }
+    if asking
+        && let Some(path) = path
+        && let Some(can_draft) = drafting::beside_an_invoice(path)
+    {
+        return DraftOutcome::HoldsInvoice {
+            asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
+            name: name_of(path),
+            can_draft,
+        };
     }
     let read_only = matches!(opening, Opening::Answered { read_only: true });
     let outcome = drafting::draft_file_as(&session, path, read_only);
@@ -1586,10 +1629,7 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
 fn open_elsewhere(app: &AppHandle, path: &Path, held: Option<lock::Lock>) -> DraftOutcome {
     DraftOutcome::OpenElsewhere {
         asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
-        name: path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        name: name_of(path),
         holder: held.map(|lock| LockHolder {
             host: lock.host,
             user: lock.user,
@@ -1599,7 +1639,50 @@ fn open_elsewhere(app: &AppHandle, path: &Path, held: Option<lock::Lock>) -> Dra
     }
 }
 
-/// Whether opening a file asks first where another window holds it.
+/// The name of a file, without its directory.
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Makes a draft of the PDF asked about as `asked`, in which an e-invoice is
+/// embedded, of its printed text; or lets go of it where the user cancelled.
+/// A request answered already, or never made, is answered as gone.
+#[tauri::command]
+pub async fn draft_asked(app: AppHandle, asked: u64, cancel: bool) -> DraftOutcome {
+    off_the_event_loop(
+        move || match app.state::<AskedOpens>().take(asked) {
+            None => DraftOutcome::Gone,
+            Some(_) if cancel => DraftOutcome::Cancelled,
+            Some(path) => {
+                let answered = Opening::Answered { read_only: false };
+                open_draft(&app, Some(&path), answered)
+            }
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// Checks the e-invoice embedded in the PDF asked about as `asked`. A request
+/// answered already, or never made, has nothing to check.
+#[tauri::command]
+pub async fn check_asked(app: AppHandle, asked: u64) -> CheckOutcome {
+    off_the_event_loop(
+        move || match app.state::<AskedOpens>().take(asked) {
+            None => CheckOutcome::Refused {
+                refusal: Refusal::NothingToCheck,
+            },
+            Some(path) => open_check(&app, &path),
+        },
+        CHECK_LOST,
+    )
+    .await
+}
+
+/// Whether opening a file asks first, where another window holds it or an
+/// e-invoice is embedded in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Opening {
     /// Asks: the user opened the file just now.

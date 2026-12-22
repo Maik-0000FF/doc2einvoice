@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Reading the visible text of a PDF.
+//! Reading the visible text of a PDF, and the XML files embedded in it.
 //!
 //! A PDF does not contain words or lines. It contains characters, each drawn
 //! at its own place, in whatever order the program that wrote the file chose.
@@ -14,6 +14,8 @@
 //! - [`Limits`]: how large a PDF may be to be read at all.
 //! - [`PageLayout`]: the characters of a page ordered into [`Word`]s,
 //!   [`Line`]s and [`Block`]s.
+//! - [`xml_attachments`]: the XML files embedded in the file, beside its
+//!   pages.
 //!
 //! The file is only read. Nothing here changes a PDF or writes one.
 //!
@@ -33,11 +35,13 @@
 //! assert!(matches!(read(b"not a PDF"), Err(PdfError::Invalid)));
 //! ```
 
+mod attachments;
 mod error;
 mod glyph;
 mod layout;
 mod reader;
 
+pub use attachments::{Attachment, AttachmentFault, AttachmentLimits, xml_attachments};
 pub use error::PdfError;
 pub use glyph::{Extent, Glyph, Page};
 pub use layout::{Block, Line, PageLayout, Word};

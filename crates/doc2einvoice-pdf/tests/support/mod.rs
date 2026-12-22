@@ -66,7 +66,127 @@ pub fn text_at(x: f64, y: f64, text: &str) -> String {
     format!("BT /F1 {FONT_SIZE} Tf {x} {y} Td ({text}) Tj ET\n")
 }
 
+/// A file to embed: its name and the object that holds its content.
+pub type Embedding = (String, Vec<u8>);
+
+pub fn embedding(name: &str, stream: &[u8]) -> Embedding {
+    (name.to_owned(), stream.to_vec())
+}
+
+/// An object that is a stream of `data`, said to be packed `stages` times.
+pub fn packed_stream(data: &[u8], stages: usize) -> Vec<u8> {
+    let filters = "/FlateDecode ".repeat(stages);
+    let mut object = format!(
+        "<< /Type /EmbeddedFile /Length {} /Filter [{filters}] >>\nstream\n",
+        data.len()
+    )
+    .into_bytes();
+    object.extend_from_slice(data);
+    object.extend_from_slice(b"\nendstream");
+    object
+}
+
+/// The objects of files to embed from the number `first` on, a specification
+/// and a stream for each, and the numbers of the specifications.
+fn embedded_objects(files: &[Embedding], first: usize) -> (Vec<Vec<u8>>, Vec<usize>) {
+    let mut objects = Vec::new();
+    let mut numbers = Vec::new();
+    for (name, stream) in files {
+        let number = first + objects.len();
+        numbers.push(number);
+        objects.push(
+            format!(
+                "<< /Type /Filespec /F ({name}) /UF ({name}) /EF << /F {} 0 R >> >>",
+                number + 1
+            )
+            .into_bytes(),
+        );
+        objects.push(stream.clone());
+    }
+    (objects, numbers)
+}
+
+/// The entries of a tree of names: each file under a name of its own.
+fn named_files(numbers: &[usize]) -> String {
+    numbers.iter().fold(String::new(), |mut all, number| {
+        let _ = write!(all, "(n{number}) {number} 0 R ");
+        all
+    })
+}
+
+/// A PDF with one page that embeds the files, as its tree of names says.
+pub fn pdf_embedding(files: &[Embedding]) -> Vec<u8> {
+    pdf_embedding_beside("", files)
+}
+
+/// The same, its page drawn by `content`.
+pub fn pdf_embedding_beside(content: &str, files: &[Embedding]) -> Vec<u8> {
+    let (objects, numbers) = embedded_objects(files, FIRST_EXTRA_OBJECT);
+    let tree = named_files(&numbers);
+    pdf_with_catalog(
+        content,
+        &format!("/Names << /EmbeddedFiles << /Names [{tree}] >> >>"),
+        objects,
+    )
+}
+
+/// A PDF that associates the files with the document, and names them in its
+/// tree as well where `in_tree` says so.
+pub fn pdf_associating(files: &[Embedding], in_tree: bool) -> Vec<u8> {
+    let (objects, numbers) = embedded_objects(files, FIRST_EXTRA_OBJECT);
+    let references = numbers.iter().fold(String::new(), |mut all, number| {
+        let _ = write!(all, "{number} 0 R ");
+        all
+    });
+    let mut entries = format!("/AF [{references}]");
+    if in_tree {
+        let tree = named_files(&numbers);
+        let _ = write!(
+            entries,
+            " /Names << /EmbeddedFiles << /Names [{tree}] >> >>"
+        );
+    }
+    pdf_with_catalog("", &entries, objects)
+}
+
+/// A PDF whose tree of names has a node that names itself as its child.
+pub fn pdf_with_looping_names(file: &Embedding) -> Vec<u8> {
+    let node = FIRST_EXTRA_OBJECT;
+    let (files, numbers) = embedded_objects(std::slice::from_ref(file), node + 1);
+    let mut objects = vec![
+        format!(
+            "<< /Kids [{node} 0 R {node} 0 R] /Names [(a) {} 0 R] >>",
+            numbers[0]
+        )
+        .into_bytes(),
+    ];
+    objects.extend(files);
+    pdf_with_catalog(
+        "",
+        &format!("/Names << /EmbeddedFiles {node} 0 R >>"),
+        objects,
+    )
+}
+
+fn pdf_with_catalog(content: &str, catalog: &str, extra: Vec<Vec<u8>>) -> Vec<u8> {
+    written(&[content], catalog, "", HELVETICA, extra)
+}
+
 fn pdf_of_pages(contents: &[&str], page_entries: &str, font: &str, extra: &[String]) -> Vec<u8> {
+    let extra = extra
+        .iter()
+        .map(|object| object.clone().into_bytes())
+        .collect();
+    written(contents, "", page_entries, font, extra)
+}
+
+fn written(
+    contents: &[&str],
+    catalog: &str,
+    page_entries: &str,
+    font: &str,
+    extra: Vec<Vec<u8>>,
+) -> Vec<u8> {
     let page_number = |index: usize| FONT + 1 + index * OBJECTS_PER_PAGE;
     // Writing to a string cannot fail, so the results are not looked at.
     let mut kids = String::new();
@@ -75,7 +195,7 @@ fn pdf_of_pages(contents: &[&str], page_entries: &str, font: &str, extra: &[Stri
     }
 
     let mut objects = vec![
-        format!("<< /Type /Catalog /Pages {PAGE_TREE} 0 R >>"),
+        format!("<< /Type /Catalog /Pages {PAGE_TREE} 0 R {catalog} >>"),
         format!(
             "<< /Type /Pages /Kids [{kids}] /Count {} >>",
             contents.len()
@@ -90,23 +210,30 @@ fn pdf_of_pages(contents: &[&str], page_entries: &str, font: &str, extra: &[Stri
         ));
         objects.push(stream(content));
     }
-    objects.extend_from_slice(extra);
+    let objects = objects
+        .into_iter()
+        .map(String::into_bytes)
+        .chain(extra)
+        .collect::<Vec<_>>();
 
-    let mut file = String::from(HEADER);
+    let mut file = HEADER.as_bytes().to_vec();
     let mut offsets = Vec::with_capacity(objects.len());
     for (index, object) in objects.iter().enumerate() {
         offsets.push(file.len());
-        let _ = write!(file, "{} 0 obj\n{object}\nendobj\n", index + 1);
+        file.extend(format!("{} 0 obj\n", index + 1).bytes());
+        file.extend_from_slice(object);
+        file.extend_from_slice(b"\nendobj\n");
     }
     let table_offset = file.len();
     let entries = objects.len() + 1;
-    let _ = write!(file, "xref\n0 {entries}\n0000000000 65535 f \n");
+    let mut end = format!("xref\n0 {entries}\n0000000000 65535 f \n");
     for offset in offsets {
-        let _ = writeln!(file, "{offset:010} 00000 n ");
+        let _ = writeln!(end, "{offset:010} 00000 n ");
     }
     let _ = write!(
-        file,
+        end,
         "trailer\n<< /Size {entries} /Root {CATALOG} 0 R >>\nstartxref\n{table_offset}\n%%EOF\n"
     );
-    file.into_bytes()
+    file.extend(end.bytes());
+    file
 }

@@ -28,7 +28,7 @@ const FILE_REFUSAL_KEYS: Readonly<Record<FileRefusal['reason'], MessageKey>> = {
 };
 
 /** Sizes of files are stated in mebibytes. */
-const BYTES_PER_MEBIBYTE = 1024 * 1024;
+export const BYTES_PER_MEBIBYTE = 1024 * 1024;
 
 /** Whether a refusal says that the file was not read at all. */
 export function isFileRefusal<Refusal extends { readonly reason: string }>(

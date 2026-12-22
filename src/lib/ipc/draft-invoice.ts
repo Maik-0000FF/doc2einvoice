@@ -11,6 +11,12 @@ import type { SaveOutcome } from './bindings/SaveOutcome.ts';
 /** A draft file another window holds, as the core names it and its holder. */
 export type OpenElsewhere = Extract<DraftOutcome, { kind: 'openElsewhere' }>;
 
+/** A PDF an e-invoice is embedded in, as the core names it. */
+export type HoldsInvoice = Extract<DraftOutcome, { kind: 'holdsInvoice' }>;
+
+/** What the user wants of such a PDF. */
+export type HoldsInvoiceAnswer = 'check' | 'draft' | 'cancel';
+
 // Names of the commands as registered by the application core.
 export const DRAFT_INVOICE_COMMAND = 'draft_invoice';
 export const SAVE_DRAFT_COMMAND = 'save_draft';
@@ -20,6 +26,7 @@ export const DISCARD_BACKUP_COMMAND = 'discard_backup';
 export const CLOSE_DRAFT_COMMAND = 'close_draft';
 export const RELEASE_DOCUMENTS_COMMAND = 'release_documents';
 export const ANSWER_OPEN_ELSEWHERE_COMMAND = 'answer_open_elsewhere';
+export const DRAFT_ASKED_COMMAND = 'draft_asked';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -73,6 +80,14 @@ export function answerOpenElsewhere(
   answer: OpenElsewhereAnswer,
 ): Promise<DraftOutcome> {
   return invoke<DraftOutcome>(ANSWER_OPEN_ELSEWHERE_COMMAND, { asked, answer });
+}
+
+/**
+ * Makes a draft of the printed text of the PDF asked about as `asked`, in
+ * which an e-invoice is embedded, or lets the core forget it.
+ */
+export function draftAsked(asked: number, cancel: boolean): Promise<DraftOutcome> {
+  return invoke<DraftOutcome>(DRAFT_ASKED_COMMAND, { asked, cancel });
 }
 
 /** The backups left by programs that ended without removing them, the newest first. */

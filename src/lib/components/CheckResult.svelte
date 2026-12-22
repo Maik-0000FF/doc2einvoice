@@ -77,6 +77,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {i18n.t(check.conforms ? 'check.verdict.conforms' : 'check.verdict.fails')}
   </Note>
   <Note spaced>{i18n.t('check.verdict.scope')}</Note>
+  <!-- A verdict on the PDF would be read into it otherwise. -->
+  {#if check.embedded}
+    <Note tone="warning" spaced>{i18n.t('check.verdict.embedded')}</Note>
+  {/if}
 
   <FactList {facts} />
 

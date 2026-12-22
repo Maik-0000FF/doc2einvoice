@@ -184,6 +184,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ALL_CODES,
     CLOSED_CODE_LISTS,
     codeListOf,
+    embeddedNoteMessages,
     HISTORY_NOTE_TEXT,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
@@ -3649,6 +3650,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
        its own ends that. -->
   {#if draft?.readOnly === true}
     <Note tone="warning" size="body" long role="status">{i18n.t('draft.readOnly')}</Note>
+  {/if}
+  <!-- Stands as long as the draft just read is open: its draft file keeps the
+       PDF, and says nothing of it any more. -->
+  {#if draft !== undefined && draft.embeddedNote !== null}
+    <Note tone="notice" size="body" long role="status">
+      {embeddedNoteMessages(draft.embeddedNote).map(messageText).join(' ')}
+    </Note>
   {/if}
   <!-- Stands until the draft is saved with its history whole. -->
   {#if draft !== undefined && draft.historyNote !== null}

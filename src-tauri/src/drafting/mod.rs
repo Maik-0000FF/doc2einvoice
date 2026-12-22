@@ -39,6 +39,8 @@ pub mod session;
 pub mod text;
 pub mod view;
 
+use std::fs::File;
+use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,6 +60,7 @@ use self::view::{
     DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, MovedView,
     SaveFailure, SaveOutcome,
 };
+use crate::checking::embedded::{self, Embedded};
 use crate::documents::DocumentId;
 use crate::file;
 
@@ -482,6 +485,11 @@ fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
             limit_bytes: largest,
         });
     }
+    // What stands in the way of reading it is named by the reading below.
+    let embedded = match embedded::find(&read.bytes) {
+        Ok(Embedded::Unfit(note)) => Some(note),
+        Ok(Embedded::Nothing | Embedded::Invoice(_)) | Err(_) => None,
+    };
     let document = document::of_bytes(read.file_name, read.bytes)?;
     let (layouts, draft) = guarded(|| {
         let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
@@ -494,17 +502,59 @@ fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
         .zip(&layouts)
         .map(|(page, layout)| DraftPage::of(page, layout))
         .collect();
-    let read = Held::read_from(
+    let mut read = Held::read_from(
         document.file_name,
         Arc::clone(&document.bytes),
         pages,
         draft,
     )
     .with_text(layouts.iter().map(PageText::of).collect());
+    read.embedded = embedded;
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => read.with_original(original),
         None => read,
     })
+}
+
+/// Whether the file at `path` is one a draft is made of, a PDF or a draft
+/// file, by what it begins with. One that cannot be read is not.
+#[must_use]
+pub fn is_drafted(path: &Path) -> bool {
+    let mut head = Vec::new();
+    // A device or a pipe may never answer: only a file is opened.
+    let read = path.is_file()
+        && File::open(path)
+            .and_then(|file| file.take(HEAD_BYTES).read_to_end(&mut head))
+            .is_ok();
+    read && (embedded::is_pdf(&head) || saved::looks_like(&head))
+}
+
+/// How much of a file is read to tell what it is.
+const HEAD_BYTES: u64 = 1024;
+
+/// Whether a draft can be made of the PDF at `path` an e-invoice is embedded
+/// in, which is asked about before it is; none where nothing is to be asked.
+///
+/// | File                                              | Answer               |
+/// |---------------------------------------------------|----------------------|
+/// | a PDF with one e-invoice that can be checked, its | yes                  |
+/// | pages showing text                                |                      |
+/// | the same, a scan, or its text beyond the limits   | no                   |
+/// | a PDF with none, or with one that is not checked  | none: drafted, with  |
+/// |                                                   | a note where there   |
+/// |                                                   | is one               |
+/// | a draft file, anything else, or not readable      | none: opened, or     |
+/// |                                                   | refused, as ever     |
+#[must_use]
+pub fn beside_an_invoice(path: &Path) -> Option<bool> {
+    let read = file::read(path, document::largest_bytes()).ok()?;
+    if !embedded::is_pdf(&read.bytes) {
+        return None;
+    }
+    match embedded::find(&read.bytes) {
+        Ok(Embedded::Invoice(_)) => Some(document::of_bytes(read.file_name, read.bytes).is_ok()),
+        _ => None,
+    }
 }
 
 /// The draft a draft file holds, held as it was saved: nothing of it is read
@@ -838,9 +888,9 @@ mod written_pdfs;
 /// The PDF files the tests of this module read.
 #[cfg(test)]
 pub(crate) mod test_files {
-    pub use super::written_pdfs::pdf_of;
     pub use super::written_pdfs::text_at as text_line_at;
     use super::written_pdfs::text_at;
+    pub use super::written_pdfs::{embedding, packed_stream, pdf_embedding_beside, pdf_of};
 
     /// Drawing instructions of a page that shows nothing.
     pub const PAGE_WITHOUT_TEXT: &str = "";
@@ -876,6 +926,12 @@ mod tests {
     use doc2einvoice_model::{bg, bt};
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
+
+    use crate::checking::embedded::EmbeddedNote;
+    use crate::checking::embedded::testing::{
+        EN16931, EXTENDED, MINIMUM, cii, pdf_showing, pdf_with,
+    };
+    use crate::checking::outcome::PartialProfileKind;
 
     use super::edit::{Change, NamedPlace, VALUE_LIMIT};
     use super::history::{Input, StepId, record};
@@ -1632,6 +1688,73 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    // The table of beside_an_invoice, row by row, and the note a draft of each
+    // PDF carries.
+    #[test]
+    fn an_embedded_invoice_is_asked_about_or_noted() -> io::Result<()> {
+        let invoice = cii(EN16931);
+        let extended = cii(EXTENDED);
+        let minimum = cii(MINIMUM);
+        let page = invoice_page("RE-1");
+        let of = |page: &str, text: &str| pdf_showing(page, &[("a.xml", text.as_bytes())]);
+        let rows = [
+            ("an invoice", of(&page, &invoice), Some(true), Some(None)),
+            ("EXTENDED", of(&page, &extended), Some(true), Some(None)),
+            ("a scan", of(PAGE_WITHOUT_TEXT, &invoice), Some(false), None),
+            ("nothing", pdf_with(&[]), None, Some(None)),
+            (
+                "MINIMUM",
+                of(&page, &minimum),
+                None,
+                Some(Some(EmbeddedNote::LessThanInvoice {
+                    profile: PartialProfileKind::Minimum,
+                })),
+            ),
+            (
+                "damaged",
+                of(&page, "<a"),
+                None,
+                Some(Some(EmbeddedNote::Damaged)),
+            ),
+            ("no PDF", b"<Invoice/>".to_vec(), None, None),
+        ];
+        let directory = TempDir::new()?;
+        for (index, (name, bytes, asked, noted)) in rows.into_iter().enumerate() {
+            let path = directory.path().join(format!("{index}.pdf"));
+            fs::write(&path, bytes)?;
+            assert_eq!(super::beside_an_invoice(&path), asked, "{name}");
+            let drafted = match draft_file(&DraftSession::default(), Some(&path)) {
+                DraftOutcome::Drafted { draft } => Some(draft.embedded_note),
+                _ => None,
+            };
+            assert_eq!(drafted, noted, "{name}");
+        }
+        assert_eq!(
+            super::beside_an_invoice(&directory.path().join("none")),
+            None
+        );
+        Ok(())
+    }
+
+    /// What the program is started with is told by what it holds.
+    #[test]
+    fn a_pdf_and_a_draft_file_are_opened_and_anything_else_checked() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice", "RE-1")?;
+        assert!(super::is_drafted(&pdf));
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let file = directory.path().join("draft");
+        let _saved = save_draft(&session, id, &file);
+        assert!(super::is_drafted(&file));
+        let xml = directory.path().join("a.pdf");
+        fs::write(&xml, "<Invoice/>")?;
+        assert!(!super::is_drafted(&xml));
+        assert!(!super::is_drafted(directory.path()));
+        assert!(!super::is_drafted(&directory.path().join("none")));
         Ok(())
     }
 

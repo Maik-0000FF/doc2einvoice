@@ -14,6 +14,11 @@ export type InvoiceCheck = {
  */
 fileName: string, 
 /**
+ * Whether the invoice was embedded in a PDF: only it was checked, not
+ * whether the pages show the same.
+ */
+embedded: boolean, 
+/**
  * The syntax the invoice is written in.
  */
 syntax: SyntaxKind, 

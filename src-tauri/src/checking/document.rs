@@ -5,7 +5,11 @@
 
 use std::path::Path;
 
+use doc2einvoice_pdf::PdfError;
+
+use super::embedded::{self, Embedded};
 use super::outcome::Refusal;
+use crate::drafting::document::{PDF_EXTENSION, largest_bytes};
 use crate::file::{self, FileRefusal};
 
 /// The largest file that is read. An invoice with its attachments embedded is
@@ -26,12 +30,16 @@ const BYTE_ORDER_MARK: char = '\u{FEFF}';
 pub struct Document {
     /// The name of the file, without its directory.
     pub file_name: String,
-    /// The content of the file.
+    /// The invoice: the content of the file, or of the one embedded in it.
     pub text: String,
+    /// Whether it was embedded in a PDF, whose pages may show something else.
+    pub embedded: bool,
 }
 
-/// Reads the file at the given path as text. What a path may lead to is
-/// told beside [`file::read`]; a file is read up to [`MAX_DOCUMENT_BYTES`].
+/// Reads the invoice at the given path as text: an XML file, or a PDF an
+/// invoice is embedded in ([`embedded::find`]), told by what it begins with.
+/// What a path may lead to is told beside [`file::read`]; an XML file is read
+/// up to [`MAX_DOCUMENT_BYTES`], a PDF as large as for a draft.
 ///
 /// | File                                           | Result                       |
 /// |------------------------------------------------|------------------------------|
@@ -39,6 +47,10 @@ pub struct Document {
 /// | the same with a byte order mark in front       | the document without it      |
 /// | empty                                          | the document, with no text   |
 /// | in another encoding (Latin-1, UTF-16)          | refused: not UTF-8           |
+/// | a PDF an invoice is embedded in                | that invoice                 |
+/// | a PDF without one, or with one that is not     | refused, saying so           |
+/// | checked                                        |                              |
+/// | a PDF that needs a password, or is damaged     | refused, saying so           |
 /// | not read                                       | refused, as the reading says |
 ///
 /// Whether the content is an invoice is not decided here.
@@ -47,7 +59,24 @@ pub struct Document {
 ///
 /// Returns the [`Refusal`] that says why the file was not read.
 pub fn load(path: &Path) -> Result<Document, Refusal> {
-    let read = file::read(path, MAX_DOCUMENT_BYTES)?;
+    let named_pdf = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(PDF_EXTENSION));
+    let read = file::read(path, largest_bytes()).map_err(|refusal| match refusal {
+        // Not opened, so told apart by its name alone.
+        FileRefusal::TooLarge { .. } if !named_pdf => TOO_LARGE,
+        refusal => refusal.into(),
+    })?;
+    if embedded::is_pdf(&read.bytes) {
+        return Ok(Document {
+            text: of_pdf(&read.bytes)?,
+            file_name: read.file_name,
+            embedded: true,
+        });
+    }
+    if read.bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(TOO_LARGE);
+    }
     let mut text = String::from_utf8(read.bytes).map_err(|_| Refusal::NotUtf8)?;
     if text.starts_with(BYTE_ORDER_MARK) {
         text.drain(..BYTE_ORDER_MARK.len_utf8());
@@ -55,7 +84,23 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
     Ok(Document {
         file_name: read.file_name,
         text,
+        embedded: false,
     })
+}
+
+const TOO_LARGE: Refusal = Refusal::TooLarge {
+    limit_bytes: MAX_DOCUMENT_BYTES,
+};
+
+/// The invoice embedded in a PDF.
+fn of_pdf(bytes: &[u8]) -> Result<String, Refusal> {
+    match embedded::find(bytes) {
+        Ok(Embedded::Invoice(text)) => Ok(text),
+        Ok(Embedded::Unfit(note)) => Err(note.into()),
+        Ok(Embedded::Nothing) => Err(Refusal::NoEmbeddedInvoice),
+        Err(PdfError::Encrypted) => Err(Refusal::EncryptedPdf),
+        Err(_) => Err(Refusal::DamagedPdf),
+    }
 }
 
 /// Why a file was not read, as a check names it.
@@ -78,6 +123,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{Document, MAX_DOCUMENT_BYTES, load};
+    use crate::checking::embedded::testing::{EN16931, ZUGFERD_1, cii, pdf_with};
     use crate::checking::outcome::Refusal;
 
     const NAME: &str = "invoice.xml";
@@ -104,8 +150,35 @@ mod tests {
             Ok(Document {
                 file_name: NAME.to_owned(),
                 text: TEXT.to_owned(),
+                embedded: false,
             })
         );
+        Ok(())
+    }
+
+    /// Told by what it holds, not by its name.
+    #[test]
+    fn the_invoice_embedded_in_a_pdf_is_the_document() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let invoice = cii(EN16931);
+        let path = written(
+            &directory,
+            &pdf_with(&[("factur-x.xml", invoice.as_bytes())]),
+        )?;
+        assert_eq!(
+            load(&path),
+            Ok(Document {
+                file_name: NAME.to_owned(),
+                text: invoice,
+                embedded: true,
+            })
+        );
+        let path = written(&directory, &pdf_with(&[]))?;
+        assert_eq!(load(&path), Err(Refusal::NoEmbeddedInvoice));
+        let path = written(&directory, &pdf_with(&[("a.xml", ZUGFERD_1.as_bytes())]))?;
+        assert_eq!(load(&path), Err(Refusal::Zugferd1));
+        let path = written(&directory, b"%PDF-1.7 and nothing more")?;
+        assert_eq!(load(&path), Err(Refusal::DamagedPdf));
         Ok(())
     }
 

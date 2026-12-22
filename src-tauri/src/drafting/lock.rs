@@ -1265,9 +1265,9 @@ impl Locks {
     }
 }
 
-/// The draft files whose opening waits for the user's answer to "open
-/// elsewhere", each under a number of its own. The path stays here; the
-/// interface names the request by its number only.
+/// The files whose opening waits for the user's answer, a draft file open
+/// elsewhere or a PDF that holds an e-invoice, each under a number of its own.
+/// The path stays here; the interface names the request by its number only.
 #[derive(Debug, Default)]
 pub struct AskedOpens {
     asked: Mutex<BTreeMap<u64, PathBuf>>,
@@ -1275,7 +1275,7 @@ pub struct AskedOpens {
 }
 
 impl AskedOpens {
-    /// Keeps the draft file at `path` to be asked about, and names it.
+    /// Keeps the file at `path` to be asked about, and names it.
     #[must_use]
     pub fn ask(&self, path: PathBuf) -> u64 {
         let number = self.next.fetch_add(1, Ordering::Relaxed);
@@ -1283,7 +1283,7 @@ impl AskedOpens {
         number
     }
 
-    /// The draft file asked about under `number`, taken out; none for a
+    /// The file asked about under `number`, taken out; none for a
     /// number answered already or never given.
     #[must_use]
     pub fn take(&self, number: u64) -> Option<PathBuf> {

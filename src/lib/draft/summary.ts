@@ -20,6 +20,9 @@ import {
   type NamedCodeList,
   type SystemNamedCodeList,
 } from '#lib/i18n/translate.ts';
+import { PARTIAL_PROFILE_NAMES } from '#lib/check/summary.ts';
+import type { EmbeddedNote } from '#lib/ipc/bindings/EmbeddedNote.ts';
+import { BYTES_PER_MEBIBYTE } from '#lib/file/summary.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
@@ -1064,6 +1067,38 @@ export const HISTORY_NOTE_TEXT: Readonly<Record<HistoryNote, MessageKey>> = {
   leftOut: 'draft.historyNote.leftOut',
   backupLeftOut: 'draft.historyNote.backupLeftOut',
 };
+
+/**
+ * What a draft says of an invoice its PDF embeds and the program does not
+ * check: what it is, and that the draft was made of the printed text.
+ */
+export function embeddedNoteMessages(note: EmbeddedNote): Message[] {
+  const madeOfText: Message = { name: 'embedded.note.madeOfText' };
+  switch (note.kind) {
+    case 'lessThanInvoice':
+      return [
+        {
+          name: 'embedded.note.lessThanInvoice',
+          values: { profile: PARTIAL_PROFILE_NAMES[note.profile] },
+        },
+        madeOfText,
+      ];
+    case 'zugferd1':
+      return [{ name: 'embedded.note.zugferd1' }, madeOfText];
+    case 'several':
+      return [{ name: 'refusal.severalInvoices' }, madeOfText];
+    case 'damaged':
+      return [{ name: 'refusal.embeddedDamaged' }, madeOfText];
+    case 'tooLarge':
+      return [
+        {
+          name: 'refusal.embeddedTooLarge',
+          values: { mebibytes: note.limitBytes / BYTES_PER_MEBIBYTE },
+        },
+        madeOfText,
+      ];
+  }
+}
 
 /** Why saving all left a draft with changes unsaved, without asking. */
 export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere' | 'losesHistory';

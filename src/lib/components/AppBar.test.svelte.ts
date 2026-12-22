@@ -216,7 +216,7 @@ describe('AppBar', () => {
       'Save as',
       'Save all',
       'Export',
-      'Check XML',
+      'Check e-invoice',
       'Undo',
       'Redo',
       'EN 16931',
@@ -377,7 +377,7 @@ describe('AppBar', () => {
 
   it('reports the action of a button of the ribbon', () => {
     draw(STATES);
-    ribbonButton('Check XML')?.click();
+    ribbonButton('Check e-invoice')?.click();
     expect(reported).toEqual(['check']);
   });
 

@@ -61,7 +61,7 @@ pub use profile::{
 };
 pub use report::{RuleSetResult, SchemaFinding, Severity, ValidationFinding, ValidationReport};
 pub use rule_set::{RuleSet, RuleSetInfo};
-pub use specification::{RuleCoverage, specification_identifier};
+pub use specification::{PartialProfile, RuleCoverage, specification_identifier};
 pub use syntax::Syntax;
 pub use tax_law::{
     LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,

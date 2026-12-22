@@ -53,7 +53,7 @@ const FULL_WIDTH: f64 = 1.0;
 /// How many pairs of characters a run needs before its spacing is measured.
 const PAIRS_TO_MEASURE: usize = 2;
 
-const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
+pub const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
 /// How large a PDF may be to be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,11 +134,16 @@ pub fn read_within(data: &[u8], limits: Limits) -> Result<Vec<Page>, PdfError> {
         .map_err(|_| PdfError::ReaderFailure)?
 }
 
-fn read_pages(data: &[u8], limits: Limits) -> Result<Vec<Page>, PdfError> {
-    let pdf = Pdf::new(data.to_vec()).map_err(|error| match error {
+/// The file parsed, without a password.
+pub fn open(data: &[u8]) -> Result<Pdf, PdfError> {
+    Pdf::new(data.to_vec()).map_err(|error| match error {
         LoadPdfError::Decryption(_) => PdfError::Encrypted,
         LoadPdfError::Invalid => PdfError::Invalid,
-    })?;
+    })
+}
+
+fn read_pages(data: &[u8], limits: Limits) -> Result<Vec<Page>, PdfError> {
+    let pdf = open(data)?;
     let page_count = pdf.pages().len();
     if page_count > limits.pages {
         return Err(PdfError::TooManyPages {
