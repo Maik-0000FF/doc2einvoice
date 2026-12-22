@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, mpsc};
@@ -719,7 +719,7 @@ fn taking(path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
         return Err(unfit);
     }
     let bytes = serde_json::to_vec_pretty(lock).map_err(std::io::Error::other)?;
-    match write_new(&place, &bytes) {
+    match file::write_new(&place, &bytes) {
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         written => return written.map(|()| Took::Taken),
     }
@@ -736,7 +736,7 @@ fn taking(path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
                 _ => {}
             }
-            match write_new(&place, &bytes) {
+            match file::write_new(&place, &bytes) {
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     Ok(Took::Held(read(path)))
                 }
@@ -744,21 +744,6 @@ fn taking(path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
             }
         }
     }
-}
-
-/// Writes `bytes` to a new file at `place`, only where nothing stands
-/// there; a file begun but not written whole is taken away again.
-fn write_new(place: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(place)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    if written.is_err() {
-        drop(file);
-        let _removed = fs::remove_file(place);
-    }
-    written
 }
 
 /// Removes this process's lock on the draft file at `path`; another
@@ -2136,7 +2121,7 @@ mod tests {
                 let (place, both) = (&place, &both);
                 scope.spawn(move || {
                     both.wait();
-                    write_new(place, bytes).is_ok()
+                    file::write_new(place, bytes).is_ok()
                 })
             });
             takers.map(|taker| taker.join().unwrap_or(false))
