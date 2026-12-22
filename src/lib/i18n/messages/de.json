@@ -404,6 +404,7 @@
   "draft.duty.or": "Stattdessen genügt auch: {others}.",
   "draft.duty.when.BR-48": "die Rechnung der Umsatzsteuer unterliegt",
   "draft.duty.when.BR-53": "eine Buchungswährung (BT-6) angegeben ist",
+  "draft.duty.when.BR-CO-15": "die Gesamtbeträge ohne (BT-109) und mit Umsatzsteuer (BT-112) verschieden sind",
   "draft.duty.when.BR-61": "die Zahlungsart (BT-81) eine Überweisung ist",
   "draft.duty.when.BR-DE-16": "eine der Steuerkategorien S, Z, E, AE, K, G, L oder M vorkommt",
   "draft.duty.when.BR-DE-23-a": "die Zahlungsart (BT-81) eine Überweisung ist (30 oder 58)",

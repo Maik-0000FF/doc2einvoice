@@ -143,6 +143,7 @@ pub static DUTIES: &[Duty] = &[
     duty("BR-57", EN, BT(80), InGroup(15)),
     duty("BR-61", EN, BT(84), When),
     duty("BR-CO-04", EN, BT(151), InGroup(25)),
+    duty("BR-CO-15", EN, BT(110), When),
     duty("BR-CO-18", EN, BG(23), Always),
     either("BR-CO-19", EN, BT(73), InGroup(14), &[BT(74)]),
     either("BR-CO-19", EN, BT(74), InGroup(14), &[BT(73)]),
@@ -361,7 +362,6 @@ pub static NOT_DUTIES: &[(&str, &str)] = &[
     ("BR-CO-12", "a sum of amounts"),
     ("BR-CO-13", "a sum of amounts"),
     ("BR-CO-14", "a sum of amounts"),
-    ("BR-CO-15", "a sum of amounts"),
     ("BR-CO-16", "a sum of amounts"),
     ("BR-CO-17", "a sum of amounts"),
     ("BR-E-08", "a sum of the category"),
@@ -513,6 +513,8 @@ pub enum Condition {
     },
     /// A value of the term is given.
     Given(u16),
+    /// Both terms are given as amounts, and the two differ.
+    Differ(u16, u16),
 }
 
 /// Where the rules of a VAT category look for it, by the number their
@@ -588,6 +590,9 @@ const BASE_AND_PERCENTAGE: [(u16, u16); 4] = [
 /// | a rule of a VAT category ending in 01    | none: it demands a VAT breakdown   |
 /// | BR-48                                    | a breakdown of a category but O    |
 /// | BR-53                                    | an accounting currency (BT-6)      |
+/// | BR-CO-15                                 | the totals without VAT (BT-109)    |
+/// |                                          | and with it (BT-112) differ: equal |
+/// |                                          | ones add up without a VAT total    |
 /// | BR-61, BR-DE-23-a                        | payment means 30 or 58             |
 /// | BR-DE-24-a                               | payment means 48, 54 or 55         |
 /// | BR-DE-25-a                               | payment means 59                   |
@@ -624,6 +629,10 @@ pub fn condition_of(duty: &Duty) -> Option<Condition> {
             codes: NOT_SUBJECT_TO_VAT,
         }),
         "BR-53" => Some(Condition::Given(bt::VAT_ACCOUNTING_CURRENCY_CODE)),
+        "BR-CO-15" => Some(Condition::Differ(
+            bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+        )),
         "BR-61" | "BR-DE-23-a" => Some(means(CREDIT_TRANSFER_MEANS)),
         "BR-DE-24-a" => Some(means(CARD_MEANS)),
         "BR-DE-25-a" => Some(means(DIRECT_DEBIT_MEANS)),

@@ -331,6 +331,7 @@ pub(super) mod tests {
             entry(bt::BUYER_COUNTRY_CODE, &[], "FR"),
             entry(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], "100.00"),
             entry(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], "100.00"),
+            entry(bt::INVOICE_TOTAL_VAT_AMOUNT, &[], "19.00"),
             entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119.00"),
             entry(bt::AMOUNT_DUE_FOR_PAYMENT, &[], "119.00"),
             entry(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &row, "100.00"),

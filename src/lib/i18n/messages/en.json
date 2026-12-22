@@ -404,6 +404,7 @@
   "draft.duty.or": "Instead of it, this will do as well: {others}.",
   "draft.duty.when.BR-48": "the invoice is subject to VAT",
   "draft.duty.when.BR-53": "an accounting currency (BT-6) is given",
+  "draft.duty.when.BR-CO-15": "the totals without VAT (BT-109) and with VAT (BT-112) differ",
   "draft.duty.when.BR-61": "the payment means (BT-81) is a credit transfer",
   "draft.duty.when.BR-DE-16": "one of the VAT categories S, Z, E, AE, K, G, L or M occurs",
   "draft.duty.when.BR-DE-23-a": "the payment means (BT-81) is a credit transfer (30 or 58)",

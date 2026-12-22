@@ -566,6 +566,16 @@
     "category": null
   },
   {
+    "rule": "BR-CO-15",
+    "profile": "en16931",
+    "subject": "BT-110",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": null
+  },
+  {
     "rule": "BR-CO-18",
     "profile": "en16931",
     "subject": "BG-23",

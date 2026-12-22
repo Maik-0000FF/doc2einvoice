@@ -11,8 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
-    Entry, Group, Occurrence, bt, group_by_number, group_chain, repeatable_groups, stands_at,
-    term_by_number,
+    Entry, Group, Occurrence, amount_value, bt, group_by_number, group_chain, repeatable_groups,
+    stands_at, term_by_number,
 };
 use doc2einvoice_validation::{
     Condition, Duty, Need, Profile, Subject, TAX_LAWS, condition_of, duties_under,
@@ -518,6 +518,7 @@ fn conditions_itself(term: u16, profile: Profile) -> bool {
         .any(|condition| match condition {
             Condition::Coded { terms, .. } => terms.contains(&term),
             Condition::CodedOther { term: named, .. } | Condition::Given(named) => named == term,
+            Condition::Differ(one, other) => one == term || other == term,
         })
 }
 
@@ -669,9 +670,13 @@ fn contexts_of(
 /// | coded other                       | of its term states a code not  |
 /// |                                   | among its codes                |
 /// | given                             | of its term stands             |
+/// | differ                            | of its first term is an amount |
+/// |                                   | other than one of its second   |
+/// |                                   | term beside it                 |
 ///
 /// Codes are compared as the rules compare them: without the space around
-/// them, in capitals.
+/// them, in capitals. Amounts are compared by their value: 100 is 100.00. A
+/// text that is no amount differs from none, as the conversion names it.
 fn met_at(condition: Condition, entries: &[Entry]) -> Vec<Vec<Occurrence>> {
     let code = |entry: &Entry| entry.text.trim().to_uppercase();
     let found: BTreeSet<Vec<Occurrence>> = entries
@@ -684,6 +689,16 @@ fn met_at(condition: Condition, entries: &[Entry]) -> Vec<Vec<Occurrence>> {
                 entry.term == term && !codes.contains(&code(entry).as_str())
             }
             Condition::Given(term) => entry.term == term,
+            Condition::Differ(term, beside) => {
+                entry.term == term
+                    && amount_value(&entry.text).is_some_and(|amount| {
+                        entries
+                            .iter()
+                            .filter(|other| other.term == beside && other.within == entry.within)
+                            .filter_map(|other| amount_value(&other.text))
+                            .any(|other| other != amount)
+                    })
+            }
         })
         .map(|entry| entry.within.clone())
         .collect();
@@ -1008,6 +1023,42 @@ mod tests {
         assert!(!places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY));
     }
 
+    /// The totals without and with VAT, and whether the VAT total is demanded.
+    #[test]
+    fn totals_that_differ_demand_the_vat_between_them() {
+        for (without_vat, with_vat, demanded) in [
+            (Some("100.00"), Some("119.00"), true),
+            (Some("-100.00"), Some("-119.00"), true),
+            (Some("100.00"), Some("100.00"), false),
+            // The same amount, written in another way.
+            (Some("100"), Some("100.00"), false),
+            (Some("0"), Some("0.00"), false),
+            // Without one of the two nothing can be said yet.
+            (Some("100.00"), None, false),
+            (None, Some("119.00"), false),
+            (None, None, false),
+            // No amount: the conversion says so.
+            (Some("100.00"), Some("119,00 EUR"), false),
+            (Some(""), Some("119.00"), false),
+        ] {
+            let entries: Vec<Entry> = [
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, without_vat),
+                (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, with_vat),
+            ]
+            .into_iter()
+            .filter_map(|(term, text)| text.map(|text| coded(term, text, Vec::new())))
+            .collect();
+            for profile in Profile::ALL {
+                assert_eq!(
+                    of_invoice(&demanded_places(&entries, profile))
+                        .contains(&bt::INVOICE_TOTAL_VAT_AMOUNT),
+                    demanded,
+                    "{without_vat:?} {with_vat:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_credit_transfer_demands_its_account_in_the_first_transfer() {
         let entries = [coded(bt::PAYMENT_MEANS_TYPE_CODE, "58", Vec::new())];
@@ -1194,6 +1245,11 @@ mod tests {
                 Some(Condition::Given(term)) => {
                     codes.entry(term).or_default().push(ANY_VALUE);
                 }
+                Some(Condition::Differ(one, other)) => {
+                    let [first, second] = DIFFERENT_AMOUNTS;
+                    codes.entry(one).or_default().push(first);
+                    codes.entry(other).or_default().push(second);
+                }
                 None => {}
             }
         }
@@ -1204,6 +1260,8 @@ mod tests {
     const OTHER_CODE: &str = "ZZZ";
     /// A value that is no code.
     const ANY_VALUE: &str = "value";
+    /// Two amounts that differ.
+    const DIFFERENT_AMOUNTS: [&str; 2] = ["100.00", "119.00"];
     /// How many occurrences of each repeatable group the drafts below use.
     const OCCURRENCES: usize = 2;
     /// How many drafts are made of the values below.
@@ -1480,6 +1538,7 @@ mod tests {
                 Condition::CodedOther { term: named, .. } | Condition::Given(named) => {
                     named == term
                 }
+                Condition::Differ(one, other) => one == term || other == term,
             })
     }
 

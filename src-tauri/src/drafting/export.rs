@@ -258,7 +258,9 @@ mod tests {
     use std::io;
     use std::sync::Arc;
 
-    use doc2einvoice_model::{CREDIT_NOTE_TYPE_CODES, Draft, Entry, Origin, bt, term_by_id};
+    use doc2einvoice_model::{
+        CREDIT_NOTE_TYPE_CODES, Draft, Entry, Occurrence, Origin, bg, bt, term_by_id,
+    };
     use doc2einvoice_syntax::Gap;
     use tempfile::TempDir;
 
@@ -284,29 +286,55 @@ mod tests {
         held
     }
 
-    /// The least draft with its VAT total, which UBL asks of every invoice.
-    fn whole() -> Vec<Entry> {
+    /// Values of a draft, those of one term set to another text.
+    fn set(entries: Vec<Entry>, term: u16, text: &str) -> Vec<Entry> {
+        entries
+            .into_iter()
+            .map(|mut entry| {
+                if entry.term == term {
+                    text.clone_into(&mut entry.text);
+                }
+                entry
+            })
+            .collect()
+    }
+
+    /// The least draft, naming a sales order without a purchase order, which
+    /// UBL cannot express.
+    fn with_a_sales_order() -> Vec<Entry> {
         let mut entries = least();
-        entries.push(Entry::new(
-            bt::INVOICE_TOTAL_VAT_AMOUNT,
-            "19.00",
-            Origin::Rule,
-        ));
+        entries.push(Entry::new(bt::SALES_ORDER_REFERENCE, "SO-1", Origin::User));
         entries
     }
 
-    /// The same, a value of the invoice itself set to another.
-    fn with(term: u16, text: &str) -> Held {
-        let mut entries = whole();
-        entries.retain(|entry| entry.term != term);
-        entries.push(Entry::new(term, text, Origin::User));
-        held(entries)
+    /// The least draft exempt from VAT, without a VAT total.
+    fn exempt() -> Vec<Entry> {
+        let mut entries = least();
+        entries.retain(|entry| entry.term != bt::INVOICE_TOTAL_VAT_AMOUNT);
+        let row = vec![Occurrence {
+            group: bg::VAT_BREAKDOWN,
+            index: 0,
+        }];
+        entries.push(
+            Entry::new(bt::VAT_EXEMPTION_REASON_TEXT, "Exempt", Origin::User).in_occurrences(row),
+        );
+        [
+            (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100.00"),
+            (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            (bt::VAT_CATEGORY_TAX_AMOUNT, "0.00"),
+            (bt::VAT_CATEGORY_CODE, "E"),
+            (bt::VAT_CATEGORY_RATE, "0"),
+            (bt::INVOICED_ITEM_VAT_CATEGORY_CODE, "E"),
+            (bt::INVOICED_ITEM_VAT_RATE, "0"),
+        ]
+        .into_iter()
+        .fold(entries, |entries, (term, text)| set(entries, term, text))
     }
 
     #[test]
     fn a_complete_draft_is_written_in_both_syntaxes_and_left_as_it_is() -> io::Result<()> {
         let service = ValidationService::start()?;
-        let draft = held(whole());
+        let draft = held(least());
         let before = draft.clone();
         for (syntax, root) in [
             (SyntaxKind::Ubl, "Invoice-2"),
@@ -328,7 +356,7 @@ mod tests {
     fn a_credit_note_is_written_as_one() -> io::Result<()> {
         let service = ValidationService::start()?;
         for kind in CREDIT_NOTE_TYPE_CODES {
-            let draft = with(bt::INVOICE_TYPE_CODE, kind);
+            let draft = held(set(least(), bt::INVOICE_TYPE_CODE, kind));
             for syntax in BOTH {
                 let bytes = checked(&service, &draft, syntax, "invoice.xml");
                 assert!(bytes.is_ok(), "{kind} {syntax:?}: {bytes:?}");
@@ -340,13 +368,20 @@ mod tests {
     #[test]
     fn a_draft_that_lacks_a_value_is_not_written() -> io::Result<()> {
         let service = ValidationService::start()?;
-        let mut entries = whole();
-        entries.retain(|entry| entry.term != bt::BUYER_NAME);
-        let draft = held(entries);
+        let lacking = |term: u16| {
+            let mut entries = least();
+            entries.retain(|entry| entry.term != term);
+            held(entries)
+        };
         // Nor is one that lacks only what tax law demands.
-        let mut by_law = held(whole());
+        let mut by_law = held(least());
         by_law.tax_law = TaxLawChoice::Automatic;
-        for draft in [draft, by_law] {
+        for draft in [
+            lacking(bt::BUYER_NAME),
+            // The totals differ, and what lies between them is not said.
+            lacking(bt::INVOICE_TOTAL_VAT_AMOUNT),
+            by_law,
+        ] {
             for syntax in BOTH {
                 assert_eq!(
                     checked(&service, &draft, syntax, "invoice.xml"),
@@ -360,7 +395,7 @@ mod tests {
     #[test]
     fn what_a_syntax_cannot_express_is_named_and_whether_the_other_can() -> io::Result<()> {
         let service = ValidationService::start()?;
-        let draft = with(bt::SALES_ORDER_REFERENCE, "SO-1");
+        let draft = held(with_a_sales_order());
         assert_eq!(
             checked(&service, &draft, SyntaxKind::Ubl, "invoice.xml"),
             Err(ExportOutcome::NotExpressible {
@@ -375,33 +410,64 @@ mod tests {
         Ok(())
     }
 
-    /// Without a VAT total the draft becomes an invoice, but UBL has no way to
-    /// write it, and as CII it breaks a rule: neither is written, and the one
-    /// is not offered for the other.
+    /// An invoice without VAT needs no VAT total, but UBL asks for one.
     #[test]
-    fn an_invoice_that_fails_the_check_is_not_written() -> io::Result<()> {
+    fn an_invoice_without_vat_lacks_its_vat_total_in_ubl_alone() -> io::Result<()> {
         let service = ValidationService::start()?;
-        let draft = held(least());
+        let draft = held(exempt());
         assert_eq!(
             checked(&service, &draft, SyntaxKind::Ubl, "invoice.xml"),
             Err(ExportOutcome::NotExpressible {
                 gap: GapView::Lacks {
                     needed: "BT-110".to_owned()
                 },
-                other_can: false
+                other_can: true
             })
         );
-        let rejected = checked(&service, &draft, SyntaxKind::Cii, "invoice.xml");
-        let broken = match rejected {
-            Err(ExportOutcome::Rejected { check }) => check
-                .rule_sets
-                .iter()
-                .flat_map(|set| &set.findings)
-                .map(|note| note.rule_id.clone())
-                .collect(),
-            _ => Vec::new(),
+        let written = checked(&service, &draft, SyntaxKind::Cii, "invoice.xml");
+        assert!(written.is_ok(), "{written:?}");
+        Ok(())
+    }
+
+    /// Totals that do not add up are only hinted at in the form, but break a
+    /// rule: nothing is written, and a syntax it fails in is not offered for
+    /// one that cannot express it.
+    #[test]
+    fn an_invoice_that_fails_the_check_is_not_written() -> io::Result<()> {
+        let service = ValidationService::start()?;
+        let wrong = |entries| {
+            let entries = set(entries, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "120.00");
+            held(set(entries, bt::AMOUNT_DUE_FOR_PAYMENT, "120.00"))
         };
-        assert_eq!(broken, ["BR-CO-15"]);
+        for syntax in BOTH {
+            let broken: Vec<String> =
+                match checked(&service, &wrong(least()), syntax, "invoice.xml") {
+                    Err(ExportOutcome::Rejected { check }) => check
+                        .rule_sets
+                        .iter()
+                        .flat_map(|set| &set.findings)
+                        .map(|note| note.rule_id.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+            assert_eq!(broken, ["BR-CO-15"], "{syntax:?}");
+        }
+        let neither = checked(
+            &service,
+            &wrong(with_a_sales_order()),
+            SyntaxKind::Ubl,
+            "invoice.xml",
+        );
+        assert!(
+            matches!(
+                neither,
+                Err(ExportOutcome::NotExpressible {
+                    other_can: false,
+                    ..
+                })
+            ),
+            "{neither:?}"
+        );
         Ok(())
     }
 
