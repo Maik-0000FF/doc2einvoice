@@ -106,7 +106,7 @@ export function historyTakeAlone(draft: number, step: number, back: boolean): Pr
 
 /**
  * Applies a step of the history of a draft: no longer suppressed, and before
- * the marker. One action.
+ * the marker, without unsuppressing any other. One action.
  */
 export function historyApply(draft: number, step: number): Promise<EditOutcome> {
   return invoke<EditOutcome>(HISTORY_APPLY_COMMAND, { draft, step });

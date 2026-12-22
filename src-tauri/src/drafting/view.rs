@@ -1510,6 +1510,11 @@ pub enum EditOutcome {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         moved: Option<Box<MovedView>>,
+        /// Whether the history was cleared by it, or that taken back or done
+        /// again: steps went or came, and every value is as it was.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        cleared: bool,
     },
     /// The change was not made.
     Refused {

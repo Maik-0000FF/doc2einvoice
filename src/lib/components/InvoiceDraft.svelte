@@ -2088,15 +2088,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (entry === 'playButton') {
       keepArrangement({ historyPlayShown: !settings.shown.historyPlayShown });
     } else {
-      void clearHistory();
-    }
-  }
-
-  // Clears the history: the steps go, and with them the earlier values they
-  // hold. The draft stays as it is, so what is typed stays as well.
-  async function clearHistory(): Promise<void> {
-    if (await change(WHOLE_DRAFT, (draftId) => historyClear(draftId))) {
-      revising = undefined;
+      // The steps go, and with them the earlier values they hold.
+      void changeHistory(historyClear);
     }
   }
 
@@ -2686,20 +2679,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Sends an action on the history of the draft shown: all of them go through
-  // here. What is typed at the places of the steps it changed is dropped, by
-  // the keys they had before and have after it, and a step being edited is
+  // here. Beginning and ending to edit a step does not: it is no action, but a
+  // state of the view (`editStep`, `endRevising`). A step being edited is
   // left, as the core leaves it for every such action.
+  //
+  // | The action                               | What is typed and not taken    |
+  // | ---------------------------------------- | ------------------------------ |
+  // | clears the history, or takes that back   | stays: every value is as it    |
+  // | or does it again                         | was                            |
+  // | any other                                | dropped at the places of the   |
+  // |                                          | steps it changed, by the keys  |
+  // |                                          | they had before and have after |
   async function changeHistory(
     send: (draft: number) => Promise<EditOutcome>,
     { fromHistory = false }: { fromHistory?: boolean } = {},
   ): Promise<boolean> {
     let before: HistoryView | undefined;
+    let cleared: boolean | undefined;
     const took = await change(
       WHOLE_DRAFT,
-      (draftId) => {
+      async (draftId) => {
         // As the changes before it left the draft.
         before = draft?.history;
-        return send(draftId);
+        const outcome = await send(draftId);
+        cleared = outcome.kind === 'changed' ? outcome.cleared : undefined;
+        return outcome;
       },
       { fromHistory },
     );
@@ -2708,7 +2712,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return took;
     }
     revising = undefined;
-    forgetTyping(stepsChanged(before, after).flatMap(stepKeys));
+    if (cleared !== true) {
+      forgetTyping(stepsChanged(before, after).flatMap(stepKeys));
+    }
     return true;
   }
 

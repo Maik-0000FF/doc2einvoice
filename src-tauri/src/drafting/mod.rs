@@ -173,6 +173,7 @@ pub fn seek_history(
     changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
         moved: None,
+        cleared: false,
     })
 }
 
@@ -190,6 +191,7 @@ fn edited_history(
     changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
         moved: None,
+        cleared: false,
     })
 }
 
@@ -220,7 +222,7 @@ pub fn take_alone_in_history(
 }
 
 /// Applies a step of the history of a draft, unsuppressed and before the
-/// marker, without any other: one action.
+/// marker, without unsuppressing any other: one action.
 #[must_use]
 pub fn apply_in_history(
     session: &DraftSession,
@@ -244,7 +246,11 @@ pub fn delete_history(
 /// are: one action.
 #[must_use]
 pub fn clear_history(session: &DraftSession, id: DocumentId) -> EditOutcome {
-    edited_history(session, id, history::clear)
+    let mut outcome = edited_history(session, id, history::clear);
+    if let EditOutcome::Changed { cleared, .. } = &mut outcome {
+        *cleared = true;
+    }
+    outcome
 }
 
 /// The steps of the history of a draft that rest on those named and would go
@@ -300,6 +306,7 @@ fn went(
     });
     changed.map_or(EditOutcome::Closed, |(action, held)| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
+        cleared: matches!(action, Some(Action::Cleared)),
         moved: match action {
             Some(Action::Changed(step)) => Some(Box::new(MovedView::of(
                 &step,
@@ -335,6 +342,7 @@ fn answered(id: DocumentId, changed: Option<Result<Held, EditError>>) -> EditOut
         Some(Ok(held)) => EditOutcome::Changed {
             draft: Box::new(described(id, &held)),
             moved: None,
+            cleared: false,
         },
         Some(Err(error)) => EditOutcome::Refused {
             refusal: error.into(),
@@ -1430,6 +1438,7 @@ mod tests {
         let EditOutcome::Changed {
             moved: Some(subject),
             draft,
+            ..
         } = back_change(&session, id)
         else {
             unreachable!("both steps stand")
@@ -1440,6 +1449,28 @@ mod tests {
             (StepKind::Set, 1)
         );
         assert_eq!(draft.history.steps.last().map(|step| step.id), note);
+        Ok(())
+    }
+
+    /// Clearing the history, and that taken back or done again, is told as a
+    /// change of no value; every other action is not.
+    #[test]
+    fn the_core_tells_that_the_history_was_cleared() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let told = |outcome: EditOutcome| match outcome {
+            EditOutcome::Changed { cleared, .. } => Some(cleared),
+            EditOutcome::Refused { .. } | EditOutcome::Closed => None,
+        };
+        let set_one = change_value(&session, id, &number(), set("RE-2"));
+        assert_eq!(told(set_one), Some(false));
+        assert_eq!(told(super::clear_history(&session, id)), Some(true));
+        assert_eq!(told(back_change(&session, id)), Some(true));
+        assert_eq!(told(on_change(&session, id)), Some(true));
+        assert_eq!(told(back_change(&session, id)), Some(true));
+        assert_eq!(told(back_change(&session, id)), Some(false));
         Ok(())
     }
 

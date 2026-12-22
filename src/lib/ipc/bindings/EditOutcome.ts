@@ -16,7 +16,12 @@ draft: InvoiceDraft,
  * was one. The interface asks while earlier changes may still be on
  * their way, so that only the core knows which it was.
  */
-moved?: MovedView, } | { "kind": "refused", 
+moved?: MovedView, 
+/**
+ * Whether the history was cleared by it, or that taken back or done
+ * again: steps went or came, and every value is as it was.
+ */
+cleared?: boolean, } | { "kind": "refused", 
 /**
  * Why not.
  */

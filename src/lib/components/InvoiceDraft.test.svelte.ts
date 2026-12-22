@@ -3219,6 +3219,7 @@ describe('InvoiceDraft and what the tax law asks for', () => {
 // | of a field with a text refused in it     | the text and what was said of it   |
 // |                                          | gone, the value of the core shown  |
 // | of another field than the one typed in   | what is typed stays                |
+// | the clearing of the history              | the same, also at its steps        |
 describe('InvoiceDraft and undoing', () => {
   const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1, id: 1 };
   const item = (index: number): DraftSlot => ({
@@ -3419,6 +3420,35 @@ describe('InvoiceDraft and undoing', () => {
     expect(shownDate()).toBe('99.99.2026');
     expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
   });
+
+  it.each([
+    ['keeps', true, '99.99.2026'],
+    ['drops', false, undefined],
+  ])(
+    '%s a text refused at a step that came back, the clearing undone: %s',
+    async (_, cleared, text) => {
+      settings.start(DEFAULT_SETTINGS);
+      answers.push(drafted(117, 1, [READ_NUMBER, date]));
+      prepare({ target });
+      flushSync();
+      await readNext();
+      const before = shownDate();
+      await typeRefused();
+      const now = drafted(117, 1, [READ_NUMBER, date]);
+      if (now.kind === 'drafted') {
+        const steps = [step({ term: date.term, place: { number: 2, within: [] } })];
+        const history = { steps, marker: 1, canBack: true, canOn: true };
+        changed = {
+          kind: 'changed',
+          draft: { ...now.draft, revision: 1, history },
+          ...(cleared ? { cleared } : {}),
+        };
+      }
+      await component?.undo();
+      flushSync();
+      expect(shownDate()).toBe(text ?? before);
+    },
+  );
 
   it('tells whether an action can be taken back and one done again', async () => {
     let status: DraftStatus | undefined;

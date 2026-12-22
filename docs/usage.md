@@ -140,14 +140,17 @@ after it are not applied. A double click edits a change, dragging puts it at
 another place, and a right click offers more: a change suppressed stays in the
 history without being applied, and one deleted goes with those that rest on it,
 which is asked first. Where an edited change is not applied, a notification says
-why and applies it by its button. No other change is applied with it: where it
-rests on a suppressed one, a notification says that it could not be applied.
+why and applies it by its button; a marker before it moves just past it. No
+other change is unsuppressed for it: where it rests on a suppressed one, a
+notification says that it could not be applied.
 
 The history is saved in the draft file, with the values that stood before each
 change: whoever is given the file can read them. **Clear history**, by a right
-click on the buttons of the bar, removes the changes and these earlier values,
-and leaves the draft as it is; the next save leaves none of them in the file.
-They are never part of the invoice.
+click on the buttons of the bar, removes the changes and the values typed
+before, and leaves the draft as it is; the next save leaves none of them in the
+file. What was read from the PDF stays in the file, also where another value
+took its place, so that it can be restored, and so does the PDF itself.
+Neither the changes nor the earlier values are ever part of the invoice.
 
 **Restoring.** The button with the arrow brings back what was read at a field
 and drops what was entered. It shows only where a value was read.

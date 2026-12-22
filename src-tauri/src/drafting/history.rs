@@ -1926,7 +1926,7 @@ pub fn dependents(held: &Held, ids: &[StepId]) -> Vec<StepId> {
 
 /// Takes one step back alone, or makes one taken back so again, as one
 /// action: taken back, the steps that rest on it are suppressed with it; made
-/// again, no other is made again unasked.
+/// again, no other suppressed one is.
 ///
 /// | The step                                  | Suppressed, or no longer    |
 /// |-------------------------------------------|-----------------------------|
@@ -1948,7 +1948,8 @@ pub fn take_alone(held: &mut Held, id: StepId, back: bool) {
 }
 
 /// Applies a step: no longer suppressed, and before the marker, both as one
-/// action. No other step is made again with it.
+/// action. No other step is unsuppressed with it; those between the marker and
+/// it are made as the marker passes them.
 ///
 /// | The step                             | Afterwards                          |
 /// |--------------------------------------|-------------------------------------|
