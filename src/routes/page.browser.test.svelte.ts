@@ -67,7 +67,7 @@ import {
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
-import { ADD_DRAFT_PLACES_COMMAND } from '#lib/ipc/edit-draft.ts';
+import { ADD_DRAFT_PLACES_COMMAND, SET_DRAFT_VALUE_COMMAND } from '#lib/ipc/edit-draft.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
@@ -75,6 +75,9 @@ import Page from './+page.svelte';
 // How many turns of the event loop the window is given to take up what the
 // core answered: a reading and the drawing it sets off take a few.
 const SETTLE_ROUNDS = 5;
+
+// How long the core takes to answer a value set, in milliseconds.
+const SET_ANSWER_MS = 100;
 
 // How far down a long check is scrolled, in pixels.
 const SCROLLED_DOWN = 400;
@@ -243,6 +246,22 @@ function core(command: string, payload?: InvokeArgs): unknown {
       const outcome: EditOutcome =
         draft === undefined ? { kind: 'closed' } : { kind: 'changed', draft };
       return outcome;
+    }
+    case SET_DRAFT_VALUE_COMMAND: {
+      const id = Number(args?.['draft']);
+      const draft = drafts[id];
+      if (draft === undefined) {
+        return { kind: 'closed' } satisfies EditOutcome;
+      }
+      const changed = { ...draft, revision: draft.revision + 1, unsaved: true };
+      drafts[id] = changed;
+      // Not at once, as the core judges the draft anew: what is done right
+      // after the typing comes before its answer.
+      return new Promise<EditOutcome>((resolve) => {
+        setTimeout(() => {
+          resolve({ kind: 'changed', draft: changed });
+        }, SET_ANSWER_MS);
+      });
     }
     case CLOSE_DRAFT_COMMAND:
       done.push(`let go ${String(args?.['draft'])}`);
@@ -642,6 +661,12 @@ describe('saving all drafts', () => {
       await settled();
     }
 
+    /** Saves the drafts opened before each test, so that they have no changes. */
+    async function saveThose(): Promise<void> {
+      await saveAll();
+      await answer(i18n.t('app.save'));
+    }
+
     beforeEach(async () => {
       asksHistory = true;
       toOpen.push(
@@ -673,6 +698,61 @@ describe('saving all drafts', () => {
         'history false',
       ]);
       expect(settings.kept.historyInFile).toBe('ask');
+    });
+
+    // One without a draft file, one read-only and one without changes are not
+    // saved with the others: the question is of those that are.
+    it('names one draft where only one of those open is saved', async () => {
+      await saveThose();
+      toOpen.push(
+        { kind: 'drafted', draft: draftOf(3, 'third.pdf', true, 'third.d2e') },
+        { kind: 'drafted', draft: draftOf(4, 'fourth.pdf', true) },
+        {
+          kind: 'drafted',
+          draft: { ...draftOf(5, 'fifth.pdf', true, 'fifth.d2e'), readOnly: true },
+        },
+        { kind: 'drafted', draft: draftOf(6, 'sixth.pdf', false, 'sixth.d2e') },
+      );
+      for (let opened = 0; opened < 4; opened += 1) {
+        await openDraft();
+      }
+      await saveAll();
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.text'));
+      expect(dialog()?.textContent).not.toContain(i18n.t('draft.saveHistory.titleSeveral'));
+      await answer(i18n.t('app.save'));
+    });
+
+    // What is typed and not sent yet makes a draft one of those saved.
+    it('names several where one is changed only by what is typed', async () => {
+      await saveThose();
+      toOpen.push(
+        { kind: 'drafted', draft: draftOf(3, 'third.pdf', true, 'third.d2e') },
+        {
+          kind: 'drafted',
+          draft: { ...draftOf(4, 'fourth.pdf', false, 'fourth.d2e'), slots: [SLOT] },
+        },
+      );
+      await openDraft();
+      await openDraft();
+      const heading = [
+        ...document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
+      ].find((each) => each.closest('.draft__form-column') !== null && each.checkVisibility());
+      if (document.querySelector('[data-field="1"] input[data-field-value]') === null) {
+        heading?.click();
+        await settled();
+      }
+      const field = document.querySelector<HTMLInputElement>(
+        '[data-field="1"] input[data-field-value]',
+      );
+      if (field === null) {
+        throw new Error('no field to type in');
+      }
+      await userEvent.fill(field, 'RE-2');
+      await saveAll();
+      await expect
+        .poll(() => dialog()?.textContent)
+        .toContain(i18n.t('draft.saveHistory.textSeveral'));
+      await answer(i18n.t('app.save'));
     });
 
     it('keeps the answer where it is not to be asked again', async () => {

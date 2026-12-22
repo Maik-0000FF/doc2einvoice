@@ -2486,6 +2486,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
+   * Whether saving all would save the draft: it has changes and a draft file
+   * to save to (`saveQuietly`). What is typed counts once it was sent
+   * (`settle`).
+   */
+  export function savable(): boolean {
+    return draft?.unsaved === true && !draft.readOnly && draft.savedName !== null;
+  }
+
+  /**
    * Saves the draft shown, with what is typed and not sent yet: to its draft
    * file, or to one the user chooses where it has none or `choose` asks
    * for another. Saving waits for the changes sent before it.

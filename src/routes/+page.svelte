@@ -142,6 +142,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     save: (choose: boolean) => Promise<boolean>;
     saveQuietly: () => Promise<SaveAllResult>;
     changed: () => boolean;
+    savable: () => boolean;
     close: () => Promise<void>;
     add: (places: Addition) => Promise<void>;
   }
@@ -765,11 +766,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return answer?.withHistory;
   });
 
-  /** How many drafts open have changes that are not saved. */
-  function changedDrafts(): number {
-    return tabs.list.filter((tab) => tab.kind === 'draft' && draftParts[tab.id]?.changed()).length;
-  }
-
   /**
    * Saves every draft open with changes to its draft file, one after the
    * other, in the order of the tabs. It asks once at most, whether their
@@ -782,24 +778,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     savingAll = true;
     const results: SaveAllResult[] = [];
+    const drafts = tabs.list.flatMap((tab) => {
+      const part = tab.kind === 'draft' ? (draftParts[tab.id] ?? undefined) : undefined;
+      return tab.kind !== 'draft' || part === undefined ? [] : [{ tab, part }];
+    });
     try {
-      for (const tab of tabs.list) {
-        const part = tab.kind === 'draft' ? (draftParts[tab.id] ?? undefined) : undefined;
-        if (part === undefined) {
-          continue;
-        }
-        try {
-          const result = await part.saveQuietly();
-          results.push(result);
-          if (result.kind === 'cancelled') {
-            break;
-          }
-        } catch {
-          // The name the tab shows is that of its draft file where it has
-          // one, as every other name of the notice.
-          results.push({ kind: 'failed', name: tab.openName ?? tab.initial.fileName });
-        }
+      // Counted once all that is typed was sent, as it may change a draft. One
+      // that cannot be sent is told by the saving.
+      for (const { part } of drafts) {
+        await part.settle().catch(() => undefined);
       }
+      const count = drafts.filter(({ part }) => part.savable()).length;
+      await historyAsking.together(count, async () => {
+        for (const { tab, part } of drafts) {
+          try {
+            const result = await part.saveQuietly();
+            results.push(result);
+            if (result.kind === 'cancelled') {
+              break;
+            }
+          } catch {
+            // The name the tab shows is that of its draft file where it has
+            // one, as every other name of the notice.
+            results.push({ kind: 'failed', name: tab.openName ?? tab.initial.fileName });
+          }
+        }
+      });
     } finally {
       savingAll = false;
     }
@@ -960,7 +964,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void shownDraft()?.save(true);
         return;
       case 'saveAll':
-        void historyAsking.together(changedDrafts(), saveAll);
+        void saveAll();
         return;
       case 'togglePdf':
         shownDraft()?.togglePdf();
