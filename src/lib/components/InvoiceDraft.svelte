@@ -2689,14 +2689,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * What the export of the draft shown is asked for with, once what is typed
-   * and not sent yet was sent; none where it becomes no invoice, or was closed
-   * meanwhile.
+   * What the export of the draft shown is asked for with; none where it
+   * becomes no invoice, or was closed meanwhile. The draft shown is then the
+   * one exported: what is typed was sent, the history plays no more, and no
+   * step of it is being edited.
    */
   export async function exportAsked(): Promise<ExportAsked | undefined> {
+    historyBar?.stop();
+    await settle();
+    await endRevising();
     await settle();
     const now = shownNow()?.draft;
-    return now?.conversion === 'complete' ? { draft: now.id, lookAt: worthALook(now) } : undefined;
+    return now?.conversion === 'complete'
+      ? { draft: now.id, revision: now.revision, lookAt: worthALook(now) }
+      : undefined;
   }
 
   // Sends the draft named to be saved and shows what came of it, the one way

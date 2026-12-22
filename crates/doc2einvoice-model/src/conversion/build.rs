@@ -33,7 +33,7 @@ use crate::totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 use crate::values::{
     Amount, Code, CountryCode, CurrencyCode, Date, Identifier, ItemClassification,
     OptionalSchemeIdentifier, Percentage, Quantity, RequiredSchemeIdentifier, UnitPriceAmount,
-    VatCategory,
+    VatCategory, forbidden_character,
 };
 
 /// The business terms of a postal address, in the order of its parts: the
@@ -375,6 +375,30 @@ impl ValueForm {
     }
 }
 
+/// Refuses a value no term takes, whatever its form.
+///
+/// | The value                                         | Outcome             |
+/// |---------------------------------------------------|---------------------|
+/// | empty, or only spaces                             | blank               |
+/// | a character no e-invoice can hold in the text, in | forbidden character |
+/// | the scheme or in its version                      |                     |
+/// | anything else                                     | taken               |
+fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
+    if entry.text.trim().is_empty() {
+        return Err(ProblemKind::Blank);
+    }
+    let scheme = entry.scheme.iter().flat_map(|scheme| {
+        std::iter::once(scheme.identifier.as_str()).chain(scheme.version.as_deref())
+    });
+    if std::iter::once(entry.text.as_str())
+        .chain(scheme)
+        .any(|text| forbidden_character(text).is_some())
+    {
+        return Err(ProblemKind::ForbiddenCharacter);
+    }
+    Ok(())
+}
+
 /// Whether a value the user gives for a business term is one the conversion
 /// takes, judged as the conversion judges it: by the form of the term
 /// ([`Term::form`]) and by what the profile gives. Asked for a value that is
@@ -384,6 +408,7 @@ impl ValueForm {
 /// | Term, form                              | Value                         | Outcome                    |
 /// |-----------------------------------------|-------------------------------|----------------------------|
 /// | any                                     | only spaces                   | blank                      |
+/// | any                                     | a control character in it     | forbidden character        |
 /// | BT-24                                   | any                           | given by the profile       |
 /// | BT-23, the profile states a process     | any                           | given by the profile       |
 /// | BT-23, the profile states none          | `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` | taken      |
@@ -421,9 +446,7 @@ pub fn check_value(
     entry: &Entry,
     profile: &InvoiceProfile<'_>,
 ) -> Result<(), ProblemKind> {
-    if entry.text.trim().is_empty() {
-        return Err(ProblemKind::Blank);
-    }
+    takeable(entry)?;
     if term.number == bt::BUSINESS_PROCESS_TYPE && profile.business_process.is_some() {
         return Err(ProblemKind::GivenByProfile);
     }
@@ -644,6 +667,7 @@ impl<'a> Builder<'a> {
     /// | none                                    | no                        | none               |
     /// | entries that contradict each other      | either                    | none, noted by the reader |
     /// | empty, or only spaces                   | either                    | none, noted blank  |
+    /// | a character no e-invoice can hold       | either                    | none, noted forbidden |
     /// | a text its kind does not read           | either                    | none, noted by its kind |
     /// | a text its kind reads                   | either                    | the value          |
     fn read<T>(
@@ -673,12 +697,7 @@ impl<'a> Builder<'a> {
         entry: &Entry,
         kind: impl FnOnce(&Entry) -> Result<T, ProblemKind>,
     ) -> Option<T> {
-        let read = if entry.text.trim().is_empty() {
-            Err(ProblemKind::Blank)
-        } else {
-            kind(entry)
-        };
-        match read {
+        match takeable(entry).and_then(|()| kind(entry)) {
             Ok(value) => Some(value),
             Err(problem) => {
                 self.note(term, within, problem);

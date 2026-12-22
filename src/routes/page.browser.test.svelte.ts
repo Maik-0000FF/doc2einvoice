@@ -243,7 +243,9 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return outcome;
     }
     case EXPORT_INVOICE_COMMAND:
-      done.push(`export ${String(args?.['draft'])} ${String(args?.['syntax'])}`);
+      done.push(
+        `export ${String(args?.['draft'])} at ${String(args?.['revision'])} ${String(args?.['syntax'])}`,
+      );
       return { kind: 'exported', name: 'first.xml' } satisfies ExportOutcome;
     case REVEAL_EXPORT_COMMAND:
       done.push('folder shown');
@@ -860,7 +862,7 @@ describe('exporting the e-invoice', () => {
     await userEvent.click(tickBox());
     await userEvent.click(inDialog(i18n.t('app.export')));
     await settled();
-    expect(done).toEqual(['export 1 ubl']);
+    expect(done).toEqual(['export 1 at 0 ubl']);
     expect(dialog()).toBeNull();
     const reveal = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (each) => each.textContent.trim() === i18n.t('app.reveal'),
@@ -868,7 +870,7 @@ describe('exporting the e-invoice', () => {
     expect(document.body.textContent).toContain(i18n.t('export.done', { name: 'first.xml' }));
     reveal?.click();
     await settled();
-    expect(done).toEqual(['export 1 ubl', 'folder shown']);
+    expect(done).toEqual(['export 1 at 0 ubl', 'folder shown']);
   });
 });
 

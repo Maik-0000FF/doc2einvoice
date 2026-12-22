@@ -73,5 +73,5 @@ pub use values::{
     DocumentReference, EAS_CODES, EU_COUNTRY_CODES, FIRST_YEAR, ICD_CODES, INVOICE_TYPE_CODES,
     Identifier, ItemClassification, LAST_YEAR, LetterCode, OptionalSchemeIdentifier,
     PLACE_TABLE_COUNTRIES, Percentage, Quantity, RequiredSchemeIdentifier, Text, UnitPriceAmount,
-    ValueError, VatCategory,
+    ValueError, VatCategory, forbidden_character,
 };

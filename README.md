@@ -55,8 +55,9 @@ stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
 
 The application reads an invoice from a PDF into a draft, exports it as an
 e-invoice and checks e-invoices, all in its window; checking also runs on the
-command line, and the window can be started with a file. The [usage guide](docs/usage.md) describes the window,
-the draft and its form, the keys, what a result shows and where the limits are.
+command line, and the window can be started with a file. The
+[usage guide](docs/usage.md) describes the window, the draft and its form, the
+keys, what a result shows and where the limits are.
 
 ## Principles
 

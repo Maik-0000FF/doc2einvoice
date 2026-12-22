@@ -15,6 +15,36 @@ use rust_decimal::Decimal;
 /// A written text; it may span several lines and has no length limit.
 pub type Text = String;
 
+/// The characters below the space that XML 1.0 allows: tab, line feed and
+/// carriage return.
+const ALLOWED_CONTROLS: [char; 3] = ['\t', '\n', '\r'];
+
+/// The first character XML 1.0 allows that is no control character.
+const FIRST_PLAIN: char = ' ';
+
+/// The two characters at the end of the first plane that XML 1.0 does not
+/// allow, though they are no control characters.
+const NONCHARACTERS: [char; 2] = ['\u{FFFE}', '\u{FFFF}'];
+
+/// The first character of a text that no e-invoice can hold: both syntaxes
+/// are XML 1.0, which allows it in no form, not even escaped.
+///
+/// | Text                                   | Result                    |
+/// |----------------------------------------|---------------------------|
+/// | letters, digits, `<`, `&`, any script  | none                      |
+/// | tab, line feed, carriage return        | none                      |
+/// | any other character below the space, as a form feed or a null | that character |
+/// | `U+FFFE`, `U+FFFF`                     | that character            |
+/// | `U+007F`, `U+0085`, a private-use or an unassigned character | none: the standard allows them |
+/// | empty                                  | none                      |
+#[must_use]
+pub fn forbidden_character(text: &str) -> Option<char> {
+    text.chars().find(|character| {
+        (*character < FIRST_PLAIN && !ALLOWED_CONTROLS.contains(character))
+            || NONCHARACTERS.contains(character)
+    })
+}
+
 /// A calendar day, without time of day.
 pub type Date = chrono::NaiveDate;
 

@@ -17,11 +17,11 @@ import type { SyntaxKind } from '#lib/ipc/bindings/SyntaxKind.ts';
 import ExportInvoice from './ExportInvoice.svelte';
 
 // What the core was asked to export, and what it answers.
-const sent: [number, SyntaxKind][] = [];
+const sent: [number, number, SyntaxKind][] = [];
 let answer: () => Promise<ExportOutcome>;
 vi.mock('#lib/ipc/export-invoice.ts', () => ({
-  exportInvoice: (draft: number, syntax: SyntaxKind): Promise<ExportOutcome> => {
-    sent.push([draft, syntax]);
+  exportInvoice: (draft: number, revision: number, syntax: SyntaxKind): Promise<ExportOutcome> => {
+    sent.push([draft, revision, syntax]);
     return answer();
   },
 }));
@@ -29,7 +29,11 @@ vi.mock('#lib/ipc/settings.ts', () => ({
   keepSettings: (kept: Settings): Promise<Settings> => Promise.resolve(kept),
 }));
 
-const ASKED: ExportAsked = { draft: 7, lookAt: [{ name: 'export.lookAt.derivedOne' }] };
+const ASKED: ExportAsked = {
+  draft: 7,
+  revision: 3,
+  lookAt: [{ name: 'export.lookAt.derivedOne' }],
+};
 
 let target: HTMLElement;
 let component: { start: (asked: ExportAsked) => void } | undefined;
@@ -125,7 +129,7 @@ describe('the dialog', () => {
     expect(button(i18n.t(CONFIRM)).disabled).toBe(true);
     tickBox();
     await press(i18n.t(CONFIRM));
-    expect(sent).toEqual([[7, 'ubl']]);
+    expect(sent).toEqual([[7, 3, 'ubl']]);
     expect(exported).toEqual(['invoice.xml']);
     expect(dialog()).toBeNull();
     // Each export is confirmed anew.
@@ -142,7 +146,7 @@ describe('the dialog', () => {
     expect(settings.kept.exportSyntax).toBe('cii');
     tickBox();
     await press(i18n.t(CONFIRM));
-    expect(sent).toEqual([[7, 'cii']]);
+    expect(sent).toEqual([[7, 3, 'cii']]);
   });
 
   it('cannot be closed or sent twice while the core is at work', async () => {
@@ -202,6 +206,20 @@ describe('the dialog', () => {
     await press(i18n.t(CONFIRM));
     expect(dialog()?.textContent).toContain(i18n.t('export.rejected'));
     expect(dialog()?.textContent).toContain('cvc-1');
+  });
+
+  it('exports nothing more once the draft is not the one compared', async () => {
+    answer = () => Promise.resolve({ kind: 'changed' });
+    begin(true);
+    tickBox();
+    await press(i18n.t(CONFIRM));
+    expect(dialog()?.textContent).toContain(i18n.t('export.changed'));
+    tickBox();
+    expect(button(i18n.t(CONFIRM)).disabled).toBe(true);
+    document.querySelectorAll<HTMLButtonElement>('dialog[open] [role="radio"]')[1]?.click();
+    await settled();
+    expect(dialog()?.textContent).toContain(i18n.t('export.changed'));
+    expect(sent).toHaveLength(1);
   });
 
   it('says that exporting failed where the core cannot be reached', async () => {

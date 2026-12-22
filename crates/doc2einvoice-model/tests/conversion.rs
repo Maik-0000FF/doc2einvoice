@@ -1866,8 +1866,9 @@ fn every_term_is_read_in_its_form() {
 }
 
 /// What a single value can be refused for, whatever the other values say.
-const VALUE_PROBLEMS: [ProblemKind; 13] = [
+const VALUE_PROBLEMS: [ProblemKind; 14] = [
     ProblemKind::Blank,
+    ProblemKind::ForbiddenCharacter,
     ProblemKind::NotADate,
     ProblemKind::NotANumber,
     ProblemKind::TooManyDecimals,
@@ -1953,6 +1954,30 @@ fn checked(
     doc2einvoice_model::check_value(term, &entry, profile).err()
 }
 
+/// A character no e-invoice can hold is named at its value, in the text and
+/// in the scheme, and no invoice is made.
+#[test]
+fn a_character_no_invoice_can_hold_is_named_at_its_value() {
+    assert_eq!(
+        problems(replaced(bt::BUYER_NAME, "Sample\u{0}Buyer")),
+        [term_problem(
+            bt::BUYER_NAME,
+            &[],
+            ProblemKind::ForbiddenCharacter
+        )]
+    );
+    let mut identifier = entry(bt::BUYER_ELECTRONIC_ADDRESS, &[], "buyer@example.com");
+    identifier.scheme = Some(scheme("E\u{FFFF}M", None));
+    assert_eq!(
+        problems(with(vec![identifier])),
+        [term_problem(
+            bt::BUYER_ELECTRONIC_ADDRESS,
+            &[],
+            ProblemKind::ForbiddenCharacter
+        )]
+    );
+}
+
 // The table of `check_value`, row by row: what the profile gives, and blank.
 #[test]
 fn a_value_the_profile_gives_or_of_spaces_is_refused() {
@@ -1963,6 +1988,13 @@ fn a_value_the_profile_gives_or_of_spaces_is_refused() {
     let process = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
     let rows = [
         (bt::INVOICE_NOTE, &PROFILE, "   ", Some(ProblemKind::Blank)),
+        (
+            bt::INVOICE_NOTE,
+            &PROFILE,
+            "Thank\u{1}you",
+            Some(ProblemKind::ForbiddenCharacter),
+        ),
+        (bt::INVOICE_NOTE, &PROFILE, "Thank\tyou\n", None),
         (
             bt::SPECIFICATION_IDENTIFIER,
             &PROFILE,

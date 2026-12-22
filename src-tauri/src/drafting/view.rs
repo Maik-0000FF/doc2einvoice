@@ -1250,6 +1250,8 @@ pub enum ProblemKindView {
     Conflict,
     /// The value is empty or only spaces.
     Blank,
+    /// The value holds a character no e-invoice can hold.
+    ForbiddenCharacter,
     /// The text is not a day in the form a draft writes.
     NotADate,
     /// The text is not a number in the form a draft writes.
@@ -1299,6 +1301,7 @@ impl From<ProblemKind> for ProblemKindView {
             ProblemKind::Missing => Self::Missing,
             ProblemKind::Conflict => Self::Conflict,
             ProblemKind::Blank => Self::Blank,
+            ProblemKind::ForbiddenCharacter => Self::ForbiddenCharacter,
             ProblemKind::NotADate => Self::NotADate,
             ProblemKind::NotANumber => Self::NotANumber,
             ProblemKind::TooManyDecimals => Self::TooManyDecimals,

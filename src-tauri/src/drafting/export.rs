@@ -8,6 +8,9 @@
 //!
 //! | The draft                                   | Comes to                       |
 //! |---------------------------------------------|--------------------------------|
+//! | is not at the revision that was compared    | nothing written: changed       |
+//! | has a step of its history being edited      | judged as it is once that is   |
+//! |                                             | left, as it is saved           |
 //! | becomes no invoice                          | nothing written: no invoice    |
 //! | becomes one the syntax cannot express       | nothing written: what it lacks |
 //! | becomes one that fails the check            | nothing written: the result of |
@@ -24,6 +27,7 @@ use doc2einvoice_syntax::{Gap, UblDocument, WriteError, write_cii, write_ubl};
 use serde::Serialize;
 use ts_rs::TS;
 
+use super::as_left;
 use super::conversion;
 use super::session::Held;
 use super::view::ConversionKind;
@@ -46,6 +50,9 @@ pub enum ExportOutcome {
     Cancelled,
     /// The draft named is not held any more: its tab was closed.
     Closed,
+    /// The draft was changed since its export was asked for: what the user
+    /// compared is not what would be written.
+    Changed,
     /// The draft becomes no invoice: the form says what it lacks.
     NoInvoice,
     /// The syntax cannot express the invoice.
@@ -167,8 +174,9 @@ const fn other(syntax: SyntaxKind) -> SyntaxKind {
 }
 
 /// The e-invoice the draft held becomes, written in a syntax and passed by
-/// the check of its profile, as the table of the module says; `name` is what
-/// the result of the check calls it.
+/// the check of its profile, as the table of the module says; `revision` is
+/// that of the draft compared, and `name` what the result of the check calls
+/// it.
 ///
 /// # Errors
 ///
@@ -176,9 +184,14 @@ const fn other(syntax: SyntaxKind) -> SyntaxKind {
 pub fn checked(
     service: &ValidationService,
     held: &Held,
+    revision: u64,
     syntax: SyntaxKind,
     name: &str,
 ) -> Result<Vec<u8>, ExportOutcome> {
+    if held.revision != revision {
+        return Err(ExportOutcome::Changed);
+    }
+    let held = &as_left(held);
     // What the draft becomes is judged as it is held now, never taken from a
     // view of it.
     let judged = conversion::judge(held);
@@ -259,17 +272,20 @@ mod tests {
     use std::sync::Arc;
 
     use doc2einvoice_model::{
-        CREDIT_NOTE_TYPE_CODES, Draft, Entry, Occurrence, Origin, bg, bt, term_by_id,
+        CREDIT_NOTE_TYPE_CODES, Draft, Entry, Occurrence, Origin, Scheme, bg, bt, term_by_id,
     };
     use doc2einvoice_syntax::Gap;
+    use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::{ExportOutcome, GapView, checked, put};
+    use super::{ExportOutcome, GapView, put};
     use crate::checking::outcome::SyntaxKind;
     use crate::checking::service::ValidationService;
     use crate::drafting::conversion::tests::least;
+    use crate::drafting::edit::{Change, NamedPlace};
     use crate::drafting::legal::TaxLawChoice;
-    use crate::drafting::session::Held;
+    use crate::drafting::session::{DraftSession, Held};
+    use crate::drafting::{DocumentId, change_value, revise_history};
 
     const BOTH: [SyntaxKind; 2] = [SyntaxKind::Ubl, SyntaxKind::Cii];
 
@@ -284,6 +300,16 @@ mod tests {
         );
         held.tax_law = TaxLawChoice::Unchecked;
         held
+    }
+
+    /// [`super::checked`] of a draft that was not changed since it was compared.
+    fn checked(
+        service: &ValidationService,
+        held: &Held,
+        syntax: SyntaxKind,
+        name: &str,
+    ) -> Result<Vec<u8>, ExportOutcome> {
+        super::checked(service, held, held.revision, syntax, name)
     }
 
     /// Values of a draft, those of one term set to another text.
@@ -348,6 +374,125 @@ mod tests {
             );
         }
         assert_eq!(draft, before);
+        Ok(())
+    }
+
+    /// What XRechnung asks for beside the least draft.
+    fn as_xrechnung() -> Held {
+        let transfer = vec![Occurrence {
+            group: bg::CREDIT_TRANSFER,
+            index: 0,
+        }];
+        let mut entries = least();
+        entries.extend(
+            [
+                (bt::BUYER_REFERENCE, "04011000-12345-34"),
+                (bt::SELLER_CITY, "Sample City"),
+                (bt::SELLER_POST_CODE, "12345"),
+                (bt::SELLER_CONTACT_POINT, "Sample Contact"),
+                (bt::SELLER_CONTACT_TELEPHONE_NUMBER, "+49 30 1234567"),
+                (bt::SELLER_CONTACT_EMAIL_ADDRESS, "contact@seller.example"),
+                (bt::BUYER_CITY, "Buyer City"),
+                (bt::BUYER_POST_CODE, "54321"),
+                (bt::ACTUAL_DELIVERY_DATE, "2026-11-20"),
+                (bt::PAYMENT_MEANS_TYPE_CODE, "58"),
+            ]
+            .map(|(term, text)| Entry::new(term, text, Origin::User)),
+        );
+        entries.extend(
+            [
+                (bt::SELLER_ELECTRONIC_ADDRESS, "invoices@seller.example"),
+                (bt::BUYER_ELECTRONIC_ADDRESS, "invoices@buyer.example"),
+            ]
+            .map(|(term, text)| {
+                Entry::new(term, text, Origin::User).formed_after(Scheme {
+                    identifier: "EM".to_owned(),
+                    version: None,
+                })
+            }),
+        );
+        entries.push(
+            Entry::new(
+                bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                "DE02120300000000202051",
+                Origin::User,
+            )
+            .in_occurrences(transfer),
+        );
+        let mut held = held(entries);
+        held.profile = Profile::XRechnung;
+        held
+    }
+
+    #[test]
+    fn a_complete_draft_is_written_as_xrechnung() -> io::Result<()> {
+        let service = ValidationService::start()?;
+        let draft = as_xrechnung();
+        for syntax in BOTH {
+            let bytes = checked(&service, &draft, syntax, "invoice.xml");
+            let text = bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            let names = Profile::XRechnung.specification_identifier();
+            assert!(
+                matches!(&text, Ok(text) if text.contains(names)),
+                "{syntax:?}: {text:?}"
+            );
+        }
+        Ok(())
+    }
+
+    /// What was compared is what is written: a draft at another revision is
+    /// not.
+    #[test]
+    fn a_draft_changed_since_it_was_compared_is_not_written() -> io::Result<()> {
+        let service = ValidationService::start()?;
+        let mut draft = held(least());
+        let compared = draft.revision;
+        draft.revision += 1;
+        for syntax in BOTH {
+            assert_eq!(
+                super::checked(&service, &draft, compared, syntax, "invoice.xml"),
+                Err(ExportOutcome::Changed)
+            );
+        }
+        Ok(())
+    }
+
+    /// While a step of the history is edited the view shows the draft as of
+    /// that step; the draft as it is once that is left is written.
+    #[test]
+    fn a_step_being_edited_does_not_bring_back_an_old_value() -> io::Result<()> {
+        let service = ValidationService::start()?;
+        let session = DraftSession::default();
+        let id = DocumentId::from_number(1);
+        assert!(session.hold(id, held(least()), None).is_ok());
+        let number = NamedPlace {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+        for text in ["OLD-1", "NEW-2"] {
+            let set = Change::Set {
+                text: text.to_owned(),
+                scheme: None,
+            };
+            let _changed = change_value(&session, id, &number, set);
+        }
+        let first = session
+            .held(id)
+            .and_then(|held| held.history.steps().first().map(|step| step.id));
+        assert!(first.is_some());
+        let _revising = revise_history(&session, id, first);
+        let Some(draft) = session.held(id) else {
+            unreachable!("the draft is held");
+        };
+        assert!(draft.history.is_revising());
+        for syntax in BOTH {
+            let bytes = checked(&service, &draft, syntax, "invoice.xml");
+            let text = bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            assert!(
+                matches!(&text, Ok(text) if text.contains("NEW-2") && !text.contains("OLD-1")),
+                "{syntax:?}: {text:?}"
+            );
+        }
         Ok(())
     }
 

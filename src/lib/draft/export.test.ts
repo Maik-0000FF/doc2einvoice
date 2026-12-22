@@ -58,6 +58,7 @@ const GAPS: readonly GapView[] = [
 ];
 
 const FAILURES: readonly ExportFailure[] = [
+  { kind: 'changed' },
   { kind: 'noInvoice' },
   ...GAPS.flatMap((gap): ExportFailure[] => [
     { kind: 'notExpressible', gap, otherCan: true },

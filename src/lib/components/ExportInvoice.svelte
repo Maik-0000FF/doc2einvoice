@@ -23,6 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the file dialog cancelled              | the dialog stays as it is          |
   // | not written                            | the dialog stays and says why, the |
   // |                                        | rules broken in a list             |
+  // | the draft changed meanwhile            | the same; it is compared anew, so  |
+  // |                                        | nothing can be confirmed any more  |
   // | the tab of the draft closed            | gone                               |
   import { settings } from '#lib/app/settings.svelte.ts';
   import { SYNTAX_KEYS } from '#lib/check/summary.ts';
@@ -65,6 +67,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Why nothing was written the last time, and in which format.
   let failure = $state<{ readonly why: ExportFailure; readonly syntax: SyntaxKind }>();
 
+  // What was compared is not the draft any more: only closing is left.
+  const outdated = $derived(failure?.why.kind === 'changed');
+
   const noticeOpen = $derived(asked !== undefined && !settings.shown.exportNoticeAgreed);
   const dialogOpen = $derived(asked !== undefined && settings.shown.exportNoticeAgreed);
   const broken = $derived(failure?.why.kind === 'rejected' ? brokenRules(failure.why.check) : []);
@@ -103,7 +108,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function choose(syntax: SyntaxKind): void {
-    failure = undefined;
+    if (!outdated) {
+      failure = undefined;
+    }
     keep({ exportSyntax: syntax });
   }
 
@@ -114,7 +121,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const syntax = settings.shown.exportSyntax;
     running = true;
     failure = undefined;
-    const outcome = await exportInvoice(asked.draft, syntax).catch(
+    const outcome = await exportInvoice(asked.draft, asked.revision, syntax).catch(
       () => ({ kind: 'internal' }) as const,
     );
     running = false;
@@ -127,6 +134,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         end();
         return;
       case 'cancelled':
+        return;
+      case 'changed':
+        confirmed = false;
+        failure = { why: outcome, syntax };
         return;
       default:
         failure = { why: outcome, syntax };
@@ -192,7 +203,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         })}
       </Note>
     {/if}
-    <Checkbox label={i18n.t('export.confirm')} disabled={running} bind:checked={confirmed} />
+    <Checkbox
+      label={i18n.t('export.confirm')}
+      disabled={running || outdated}
+      bind:checked={confirmed}
+    />
     {#if said.length > 0}
       <Note tone="danger" role="alert">
         {said.map(({ name, values }) => i18n.t(name, values)).join(' ')}

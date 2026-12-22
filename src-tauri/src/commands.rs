@@ -830,13 +830,15 @@ impl LastExport {
 }
 
 /// Exports the e-invoice the draft named becomes, in the syntax given, to a
-/// new file the user chooses (`drafting::export`). It is written and checked
+/// new file the user chooses (`drafting::export`), if the draft is still at
+/// the revision given, the one the user compared. It is written and checked
 /// first: a file is asked for only once there is something to put there.
 #[tauri::command]
 pub async fn export_invoice(
     app: AppHandle,
     window: WebviewWindow,
     draft: u64,
+    revision: u64,
     syntax: SyntaxKind,
 ) -> ExportOutcome {
     off_the_event_loop(
@@ -850,7 +852,7 @@ pub async fn export_invoice(
                 .to_string_lossy()
                 .into_owned();
             let service = app.state::<ValidationService>();
-            let bytes = match export::checked(&service, &held, syntax, &suggested) {
+            let bytes = match export::checked(&service, &held, revision, syntax, &suggested) {
                 Ok(bytes) => bytes,
                 Err(outcome) => return outcome,
             };

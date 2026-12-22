@@ -9,7 +9,7 @@ export type ExportOutcome = { "kind": "exported",
 /**
  * The name of its file, without the directory.
  */
-name: string, } | { "kind": "cancelled" } | { "kind": "closed" } | { "kind": "noInvoice" } | { "kind": "notExpressible", 
+name: string, } | { "kind": "cancelled" } | { "kind": "closed" } | { "kind": "changed" } | { "kind": "noInvoice" } | { "kind": "notExpressible", 
 /**
  * What stands in the way.
  */

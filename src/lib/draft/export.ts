@@ -17,6 +17,8 @@ import type { SyntaxKind } from '#lib/ipc/bindings/SyntaxKind.ts';
 export interface ExportAsked {
   /** What the core holds the draft by. */
   readonly draft: number;
+  /** The revision the user compares, the only one exported. */
+  readonly revision: number;
   readonly lookAt: readonly Message[];
 }
 
@@ -103,6 +105,7 @@ export type ExportFailure = Exclude<
  *
  * | It ended with                          | Said                                 |
  * | -------------------------------------- | ------------------------------------ |
+ * | a draft changed since it was asked for | that, and to begin again             |
  * | a draft that becomes no invoice        | that the form says what it lacks     |
  * | what the syntax cannot express         | what, and what to do: the other      |
  * |                                        | syntax where that can, else the draft |
@@ -117,6 +120,8 @@ export function failureMessages(
   names: GapNames,
 ): Message[] {
   switch (failure.kind) {
+    case 'changed':
+      return [{ name: 'export.changed' }];
     case 'noInvoice':
       return [{ name: 'app.unavailable.noInvoice' }];
     case 'notExpressible':

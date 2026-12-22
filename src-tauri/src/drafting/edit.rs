@@ -207,6 +207,7 @@ impl From<Misplacement> for EditError {
 /// | set, empty text (the field emptied), values were read     | nothing stands there, what was read set aside; the place added, so it stays shown |
 /// | set, empty text, only typed there before                  | nothing stands there, nothing set aside; the place added |
 /// | set, only spaces                                          | refused: invalid, blank; the draft keeps what stood there |
+/// | set, a control character in the text                      | refused: invalid, forbidden character          |
 /// | set, text in another form (`21.11.2026`)                  | refused: invalid, not a date ([`check_value`]) |
 /// | set, a scheme for a term that has none                    | refused: invalid, scheme not allowed           |
 /// | set, a value given by the profile (BT-24)                 | refused: invalid, given by the profile         |
