@@ -159,7 +159,8 @@ fn every_limit_holds() -> io::Result<()> {
 }
 
 /// A stage on the way that is too large ends the unpacking there, though the
-/// file itself would be small, and nothing is unpacked after it.
+/// file itself would be small. What it did not use is left: the file after it is
+/// still read, up to what is unpacked of all together.
 #[test]
 fn a_stage_on_the_way_is_held_to_the_limit() -> io::Result<()> {
     // Zlib data followed by much that does not belong to it: a small file,
@@ -172,7 +173,14 @@ fn a_stage_on_the_way_is_held_to_the_limit() -> io::Result<()> {
         embedding("b.xml", &packed_stream(XML, 0)),
     ]);
     let too_large = Some(AttachmentFault::TooLarge { limit: SMALL.each });
-    assert_eq!(faults(&read(&pdf)), [too_large, too_large]);
+    assert_eq!(faults(&read(&pdf)), [too_large, None]);
+
+    let two = pdf_embedding(&[
+        embedding("a.xml", &packed_stream(&bomb, 2)),
+        embedding("b.xml", &packed_stream(&bomb, 2)),
+        embedding("c.xml", &packed_stream(XML, 0)),
+    ]);
+    assert_eq!(faults(&read(&two)), [too_large, too_large, too_large]);
     Ok(())
 }
 

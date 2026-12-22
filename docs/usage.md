@@ -5,14 +5,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Using doc2einvoice
 
-The application does two things today: it reads an invoice from a PDF into a
-draft that is reviewed and corrected in a form, and it checks an existing
-e-invoice. Writing the draft as an invoice is not possible yet.
+The application does two things: it reads an invoice from a PDF into a draft that
+is reviewed and corrected in a form and exported as an e-invoice, and it checks
+an existing e-invoice.
 
 - [The window](#the-window)
 - [Reading an invoice from a PDF](#reading-an-invoice-from-a-pdf)
 - [The draft and its form](#the-draft-and-its-form)
 - [Changing, adding and deleting](#changing-adding-and-deleting)
+- [Exporting the e-invoice](#exporting-the-e-invoice)
 - [The PDF beside the form](#the-pdf-beside-the-form)
 - [Keys](#keys)
 - [Settings](#settings)

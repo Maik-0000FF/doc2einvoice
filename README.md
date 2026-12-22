@@ -32,10 +32,10 @@ stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
   the draft from becoming an invoice.
 - **Export the e-invoice.** A draft that becomes an invoice is written as an XML
   file in UBL or CII, for EN 16931 or XRechnung, after it passed the validation.
-- **Check an existing e-invoice.** An XML file in UBL or CII, or one embedded in a
-  PDF (ZUGFeRD, Factur-X), is validated against EN 16931 or XRechnung, and every finding is listed with its rule, in
-  the window or on the command line. The validation is tested against the
-  published rule sets.
+- **Check an existing e-invoice.** An XML file in UBL or CII, or one embedded in
+  a PDF (ZUGFeRD, Factur-X), is validated against EN 16931 or XRechnung, and
+  every finding is listed with its rule, in the window or on the command line.
+  The validation is tested against the published rule sets.
 
 ## Contents
 

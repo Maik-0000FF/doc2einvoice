@@ -12,6 +12,7 @@ use doc2einvoice_validation::{PartialProfile, specification_identifier};
 use serde::Serialize;
 use ts_rs::TS;
 
+use super::document::text_of;
 use super::outcome::{PartialProfileKind, Refusal};
 
 /// How much of what a PDF embeds is read.
@@ -19,11 +20,8 @@ const LIMITS: AttachmentLimits = AttachmentLimits::DEFAULT;
 
 /// How far into a file the mark of a PDF may stand, as readers of PDFs
 /// tolerate it.
-const PDF_MARK_WITHIN: usize = 1024;
+pub const PDF_MARK_WITHIN: usize = 1024;
 const PDF_MARK: &[u8] = b"%PDF-";
-
-/// The mark some programs put in front of a text in UTF-8.
-const BYTE_ORDER_MARK: char = '\u{FEFF}';
 
 /// Whether a file is a PDF, by what it begins with.
 #[must_use]
@@ -57,7 +55,8 @@ pub enum EmbeddedNote {
     /// It is an invoice in ZUGFeRD 1.0, older than EN 16931.
     #[serde(rename = "zugferd1")]
     Zugferd1,
-    /// There are several invoices, and nothing says which one counts.
+    /// There are several invoices that differ, and nothing says which one
+    /// counts.
     Several,
     /// It is damaged, or written or packed in a way that is not read.
     Damaged,
@@ -92,7 +91,8 @@ impl From<EmbeddedNote> for Refusal {
 /// | one of the profile EXTENDED, or of any other     | the invoice: the check   |
 /// | beyond EN 16931                                  | names what it left out   |
 /// | an invoice beside anything below                 | the invoice              |
-/// | several invoices                                 | unfit: several           |
+/// | the same invoice more than once                  | that invoice             |
+/// | several invoices that differ                     | unfit: several           |
 /// | the profile MINIMUM or BASIC WL                  | unfit: less than an      |
 /// |                                                  | invoice                  |
 /// | ZUGFeRD 1.0                                      | unfit: ZUGFeRD 1.0       |
@@ -117,7 +117,9 @@ pub fn find(bytes: &[u8]) -> Result<Embedded, PdfError> {
             Err(AttachmentFault::Unreadable) => EmbeddedNote::Damaged,
             Ok(content) => match judged(content) {
                 Judged::Invoice(text) => {
-                    invoices.push(text);
+                    if !invoices.contains(&text) {
+                        invoices.push(text);
+                    }
                     continue;
                 }
                 Judged::Other => continue,
@@ -161,12 +163,9 @@ enum Judged {
 }
 
 fn judged(content: Vec<u8>) -> Judged {
-    let Ok(mut text) = String::from_utf8(content) else {
+    let Ok(text) = text_of(content) else {
         return Judged::Unfit(EmbeddedNote::Damaged);
     };
-    if text.starts_with(BYTE_ORDER_MARK) {
-        text.drain(..BYTE_ORDER_MARK.len_utf8());
-    }
     match specification_identifier(&text).map_err(Refusal::from) {
         Ok(identifier) => match PartialProfile::of(identifier.as_deref()) {
             Some(profile) => Judged::Unfit(EmbeddedNote::LessThanInvoice {
@@ -274,6 +273,11 @@ mod tests {
                     ("b.xml", minimum.as_bytes()),
                     (NAME, invoice.as_bytes()),
                 ],
+                found(&invoice),
+            ),
+            (
+                "the same twice",
+                vec![(NAME, invoice.as_bytes()), ("copy.xml", marked.as_bytes())],
                 found(&invoice),
             ),
             (

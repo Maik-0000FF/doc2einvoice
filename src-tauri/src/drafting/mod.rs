@@ -60,7 +60,7 @@ use self::view::{
     DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, MovedView,
     SaveFailure, SaveOutcome,
 };
-use crate::checking::embedded::{self, Embedded};
+use crate::checking::embedded::{self, Embedded, PDF_MARK_WITHIN};
 use crate::documents::DocumentId;
 use crate::file;
 
@@ -524,13 +524,10 @@ pub fn is_drafted(path: &Path) -> bool {
     // A device or a pipe may never answer: only a file is opened.
     let read = path.is_file()
         && File::open(path)
-            .and_then(|file| file.take(HEAD_BYTES).read_to_end(&mut head))
+            .and_then(|file| file.take(PDF_MARK_WITHIN as u64).read_to_end(&mut head))
             .is_ok();
     read && (embedded::is_pdf(&head) || saved::looks_like(&head))
 }
-
-/// How much of a file is read to tell what it is.
-const HEAD_BYTES: u64 = 1024;
 
 /// Whether a draft can be made of the PDF at `path` an e-invoice is embedded
 /// in, which is asked about before it is; none where nothing is to be asked.

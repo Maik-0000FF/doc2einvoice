@@ -459,7 +459,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         takeCheck(opened.outcome);
       }
     } catch (error) {
-      openError = i18n.t('check.failed', { detail: String(error) });
+      // What the file is was not told: the text fits every kind.
+      openError = i18n.t('app.openFailed', { detail: String(error) });
     } finally {
       checks -= 1;
       starting = false;

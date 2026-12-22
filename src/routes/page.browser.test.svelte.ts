@@ -201,9 +201,9 @@ let asksHistory = false;
 let done: string[];
 // Every command it was given, in order.
 let calls: string[];
-// What the clipboard of the system holds, and what was put on it, in order.
 // What the program was started with, as the core opened it.
 let startedWith: StartOutcome | null = null;
+// What the clipboard of the system holds, and what was put on it, in order.
 let clipboard: string | null;
 let copied: string[];
 

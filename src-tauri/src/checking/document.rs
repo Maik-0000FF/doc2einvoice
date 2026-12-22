@@ -77,13 +77,9 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
     if read.bytes.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err(TOO_LARGE);
     }
-    let mut text = String::from_utf8(read.bytes).map_err(|_| Refusal::NotUtf8)?;
-    if text.starts_with(BYTE_ORDER_MARK) {
-        text.drain(..BYTE_ORDER_MARK.len_utf8());
-    }
     Ok(Document {
+        text: text_of(read.bytes)?,
         file_name: read.file_name,
-        text,
         embedded: false,
     })
 }
@@ -91,6 +87,19 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
 const TOO_LARGE: Refusal = Refusal::TooLarge {
     limit_bytes: MAX_DOCUMENT_BYTES,
 };
+
+/// The text of an invoice in UTF-8, without the mark in front.
+///
+/// # Errors
+///
+/// Refused where it is not in UTF-8.
+pub fn text_of(bytes: Vec<u8>) -> Result<String, Refusal> {
+    let mut text = String::from_utf8(bytes).map_err(|_| Refusal::NotUtf8)?;
+    if text.starts_with(BYTE_ORDER_MARK) {
+        text.drain(..BYTE_ORDER_MARK.len_utf8());
+    }
+    Ok(text)
+}
 
 /// The invoice embedded in a PDF.
 fn of_pdf(bytes: &[u8]) -> Result<String, Refusal> {

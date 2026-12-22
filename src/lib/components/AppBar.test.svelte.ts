@@ -8,7 +8,7 @@
 // | ------------------------------------------ | ----------------------------------- |
 // | it is drawn                                | file menu, ribbon on "Invoice" with |
 // |                                            | open and check                      |
-// | click on "Check XML" in the ribbon         | `check` reported                    |
+// | click on "Check e-invoice" in the ribbon   | `check` reported                    |
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
 // | the tab "View"                             | the PDF and its side, the           |

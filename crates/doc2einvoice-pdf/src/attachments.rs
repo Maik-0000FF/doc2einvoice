@@ -114,6 +114,8 @@ pub enum AttachmentFault {
 /// | exactly as large as the limit                     | its content             |
 /// | larger, also only in a stage on the way           | too large               |
 /// | larger only together with the files before it     | too large               |
+/// | beside one that is too large, within what that    | its content             |
+/// | left of all together                              |                         |
 /// | more files than the limit                         | those beyond left out   |
 /// | a tree of names that leads back into itself       | each node once          |
 /// | larger than the limit for a PDF, no PDF, or       | a [`PdfError`], as      |
@@ -240,10 +242,11 @@ fn inflated(packed: &[u8], each: usize, left: &mut usize) -> Result<Vec<u8>, Att
     let read = ZlibDecoder::new(packed)
         .take(allowed as u64 + 1)
         .read_to_end(&mut data);
-    // What was unpacked was work, whether it is of use or not.
+    // What was unpacked was work, whether it is of use or not; what was not
+    // is left for the files after it.
     let kept = within(data.len(), each, left);
     if kept.is_err() {
-        *left = 0;
+        *left = left.saturating_sub(data.len());
     }
     kept?;
     read.map_err(|_| AttachmentFault::Unreadable)?;
