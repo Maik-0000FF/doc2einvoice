@@ -144,13 +144,23 @@ why and applies it by its button; a marker before it moves just past it. No
 other change is unsuppressed for it: where it rests on a suppressed one, a
 notification says that it could not be applied.
 
-The history is saved in the draft file, with the values that stood before each
-change: whoever is given the file can read them. **Clear history**, by a right
-click on the buttons of the bar, removes the changes and the values typed
-before, and leaves the draft as it is; the next save leaves none of them in the
-file. What was read from the PDF stays in the file, also where another value
-took its place, so that it can be restored, and so does the PDF itself.
-Neither the changes nor the earlier values are ever part of the invoice.
+The history can be saved in the draft file, with the values that stood before
+each change: whoever is given the file can read them. Saving asks whether it goes
+into the file; **Don't ask again** keeps the answer, which the settings change.
+**Save all** asks once for all drafts. Where the history is never saved, the
+automatic backup leaves it out as well.
+
+A history that is damaged, comes from a later version of the program or does not
+match the saved values is not loaded: the draft opens with its values, and a note
+says so. Saving over such a file asks first, as it removes that history; **Save
+as** keeps the file as it is. A history too large for the file is left out, which
+a note says.
+
+**Clear history**, by a right click on the buttons of the bar, removes the changes
+and the values typed before, and leaves the draft as it is; the next save leaves
+none of them in the file. What was read from the PDF stays in the file, also where
+another value took its place, so that it can be restored, and so does the PDF
+itself. Neither the changes nor the earlier values are ever part of the invoice.
 
 **Restoring.** The button with the arrow brings back what was read at a field
 and drops what was entered. It shows only where a value was read.
@@ -235,11 +245,11 @@ the key and what the button does, or why it cannot be used just then.
 
 ## Settings
 
-| Page       | Sets                                                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
-| Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                        |
-| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                |
+| Page       | Sets                                                                                                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General    | the language, English, German or that of the system, how numbers and dates are written, whether the history of a draft is saved in its file, the backups, and whether, where and how long notifications are shown |
+| Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                                                                             |
+| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                                                                     |
 
 ## What is checked
 

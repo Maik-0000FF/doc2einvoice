@@ -35,7 +35,7 @@ use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
 use crate::documents::{DocumentId, normalized};
 use crate::drafting;
-use crate::drafting::backup::{BackupEntry, Backups};
+use crate::drafting::backup::{self, BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, NamedPlace};
 use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
@@ -465,9 +465,17 @@ fn end_backups<R: Runtime>(app: &AppHandle<R>) {
 /// due ([`Backups::tick`]). Called every
 /// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
 pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
-    let switched_on = app.state::<SettingsStore>().settings().auto_backup;
     app.state::<Backups>()
-        .tick(&app.state::<DraftSession>(), switched_on);
+        .tick(&app.state::<DraftSession>(), backups_chosen(app));
+}
+
+/// What the settings choose for the backups.
+fn backups_chosen<R: Runtime>(app: &AppHandle<R>) -> backup::Chosen {
+    let settings = app.state::<SettingsStore>().settings();
+    backup::Chosen {
+        switched_on: settings.auto_backup,
+        with_history: settings.history_in_file.in_backups(),
+    }
 }
 
 /// The backups left by programs that ended without removing them, the
@@ -487,23 +495,20 @@ pub fn backups_left(app: AppHandle) -> Vec<BackupEntry> {
 pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
     off_the_event_loop(
         move || {
-            let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+            let chosen = backups_chosen(&app);
             let now = lock::now_secs();
             let locks = app.state::<Locks>();
             let taken = RefCell::new(Vec::new());
             // The lock of the draft file it was saved to is taken in one step,
             // as where a draft file is opened, and held until it is taken up.
-            let outcome = app.state::<Backups>().recover(
-                &app.state::<DraftSession>(),
-                &id,
-                switched_on,
-                |path| {
-                    let path = normalized(path);
-                    let held = matches!(locks.take(&path, now), Took::Held(_));
-                    taken.borrow_mut().push(path);
-                    held
-                },
-            );
+            let outcome =
+                app.state::<Backups>()
+                    .recover(&app.state::<DraftSession>(), &id, chosen, |path| {
+                        let path = normalized(path);
+                        let held = matches!(locks.take(&path, now), Took::Held(_));
+                        taken.borrow_mut().push(path);
+                        held
+                    });
             for path in taken.into_inner() {
                 locks.settle(&path);
             }
@@ -708,8 +713,14 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
 /// | none, or `choose`                        | any         | saved to the file chosen; the dialog asks before it replaces one |
 /// | `choose`, its own draft file chosen, changed elsewhere since | no | changed elsewhere; nothing written: the dialog only asks whether to replace it |
 /// | `choose`, its own draft file chosen, changed elsewhere since | yes | saved there, over it |
+/// | its own, its history not taken up on opening | no      | loses that history; nothing written |
+/// | the same                                 | yes         | saved there, over it         |
 /// | one the draft was opened read-only from  | any         | saved to the file chosen, offered as `copy_name` |
 /// | chosen: one another window holds, not the draft's own (opened all the same) | any | failed: held elsewhere; nothing written |
+///
+/// Whether the history of the draft goes into the file is answered by
+/// `with_history`, else by the settings; where neither says, it is asked
+/// before a file is chosen (`HistoryInFile::saves`).
 #[tauri::command]
 pub async fn save_draft(
     app: AppHandle,
@@ -717,22 +728,24 @@ pub async fn save_draft(
     draft: u64,
     choose: bool,
     overwrite: bool,
+    with_history: Option<bool>,
     copy_name: Option<String>,
 ) -> SaveOutcome {
     off_the_event_loop(
         move || {
             let session = app.state::<DraftSession>();
             let id = DocumentId::from_number(draft);
-            let Some((known, stamp, file_name, read_only)) = session.change(id, |held| {
-                (
-                    held.saved_as.clone(),
-                    held.saved_stamp,
-                    held.file_name.clone(),
-                    held.read_only,
-                )
-            }) else {
+            let Some(held) = session.held(id) else {
                 return SaveOutcome::Closed;
             };
+            let set = app.state::<SettingsStore>().settings().history_in_file;
+            let has_history = !held.history.steps().is_empty();
+            let Some(with_history) = set.saves(with_history, has_history) else {
+                return SaveOutcome::AsksHistory;
+            };
+            let (known, stamp) = (held.saved_as, held.saved_stamp);
+            let (file_name, read_only) = (held.file_name, held.read_only);
+            let unread = held.history_unread.is_some();
             let path = match known.clone() {
                 Some(path) if !choose && !read_only => path,
                 _ => {
@@ -762,15 +775,15 @@ pub async fn save_draft(
             // Another window's work is never saved over by choice: only a
             // draft opened all the same keeps saving to its own draft file.
             let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
-            if changed_unasked(&path, own, stamp.as_ref(), overwrite) {
-                return SaveOutcome::ChangedElsewhere;
+            if let Some(asks) = asks_before_writing(&path, own, stamp.as_ref(), unread, overwrite) {
+                return asks;
             }
             if held_for_saving(&app.state::<Locks>(), &path, own, lock::now_secs()) {
                 return SaveOutcome::Failed {
                     reason: SaveFailure::HeldElsewhere,
                 };
             }
-            let outcome = drafting::save_draft(&session, id, &path);
+            let outcome = drafting::save_draft(&session, id, &path, with_history);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
                 app.state::<Backups>().draft_saved(id);
@@ -799,27 +812,38 @@ fn held_for_saving(locks: &Locks, path: &Path, own: bool, now: u64) -> bool {
     !own && matches!(locks.take(&normalized(path), now), Took::Held(_))
 }
 
-/// Whether saving to `path` would write over the draft's own draft file
-/// changed elsewhere since `stamp` without asking first, by Save and by
-/// Save as alike: the dialog of Save as asks only whether to replace a file,
-/// not that another program or window changed it. Only the draft's own file
-/// is compared, as only its state is known; `overwrite` is the answer to the
-/// question.
+/// What is asked before saving to `path` writes over the draft's own draft
+/// file, by Save and by Save as alike: the dialog of Save as asks only
+/// whether to replace a file, not that another program or window changed it
+/// since `stamp`, nor that it keeps a history that was not taken up
+/// (`unread`). Only the draft's own file is looked at, as only its state is
+/// known; `overwrite` is the answer to either question.
 ///
-/// | The file saved to                          | `overwrite` | Asked first |
-/// | ------------------------------------------- | ----------- | ----------- |
-/// | its own, as it was opened or saved last     | any         | no          |
-/// | its own, changed elsewhere since            | no          | yes         |
-/// | its own, changed elsewhere since            | yes         | no          |
-/// | its own, gone since                         | any         | no          |
-/// | another file, or a draft opened read-only   | any         | no          |
-fn changed_unasked(
+/// | The file saved to                          | `overwrite` | Asked first    |
+/// | ------------------------------------------- | ----------- | -------------- |
+/// | its own, as it was opened or saved last     | any         | nothing        |
+/// | the same, its history not taken up          | no          | loses history  |
+/// | its own, changed elsewhere since            | no          | changed        |
+/// | the same, its history not taken up          | no          | changed: one   |
+/// |                                             |             | question is    |
+/// |                                             |             | enough         |
+/// | any of these                                | yes         | nothing        |
+/// | its own, gone since                         | any         | nothing        |
+/// | another file, or a draft opened read-only   | any         | nothing        |
+fn asks_before_writing(
     path: &Path,
     own: bool,
     stamp: Option<&file::FileStamp>,
+    unread: bool,
     overwrite: bool,
-) -> bool {
-    own && !overwrite && file::changed_since(path, stamp)
+) -> Option<SaveOutcome> {
+    if !own || overwrite {
+        None
+    } else if file::changed_since(path, stamp) {
+        Some(SaveOutcome::ChangedElsewhere)
+    } else {
+        (unread && path.exists()).then_some(SaveOutcome::LosesHistory)
+    }
 }
 
 /// Sets the value of the user at a place of the draft named: the business
@@ -1711,12 +1735,13 @@ mod tests {
     use tauri::http::StatusCode;
 
     use super::{
-        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
-        at_once, at_once_by, changed_unasked, held_for_saving, preview, status,
+        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_before_writing,
+        asks_first, at_end, at_once, at_once_by, held_for_saving, preview, status,
         with_draft_extension,
     };
     use crate::drafting::lock::testing::elsewhere;
     use crate::drafting::lock::{self, Lock, Locks};
+    use crate::drafting::view::SaveOutcome;
     use crate::file;
 
     // The table of held_for_saving, row by row.
@@ -1742,32 +1767,33 @@ mod tests {
         Ok(())
     }
 
-    // The table of changed_unasked, row by row.
+    // The table of asks_before_writing, row by row.
     #[test]
     fn the_own_draft_file_changed_elsewhere_is_asked_about_by_save_and_save_as() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("invoice.d2e");
         std::fs::write(&path, b"as saved")?;
         let stamp = file::stamp(&path);
-        assert!(
-            !changed_unasked(&path, true, stamp.as_ref(), false),
-            "as saved"
-        );
+        let asks = |own: bool, unread: bool, overwrite: bool| {
+            asks_before_writing(&path, own, stamp.as_ref(), unread, overwrite)
+        };
+        assert_eq!(asks(true, false, false), None, "as saved");
+        assert_eq!(asks(true, true, false), Some(SaveOutcome::LosesHistory));
+        assert_eq!(asks(true, true, true), None, "loses history, overwrite");
+        assert_eq!(asks(false, true, false), None, "not its own");
         std::fs::write(&path, b"changed by another program")?;
-        assert!(
-            changed_unasked(&path, true, stamp.as_ref(), false),
-            "changed"
-        );
-        assert!(
-            !changed_unasked(&path, true, stamp.as_ref(), true),
-            "overwrite"
-        );
-        assert!(
-            !changed_unasked(&path, false, stamp.as_ref(), false),
-            "not its own"
-        );
+        for unread in [false, true] {
+            assert_eq!(
+                asks(true, unread, false),
+                Some(SaveOutcome::ChangedElsewhere)
+            );
+            assert_eq!(asks(true, unread, true), None, "overwrite");
+            assert_eq!(asks(false, unread, false), None, "not its own");
+        }
         std::fs::remove_file(&path)?;
-        assert!(!changed_unasked(&path, true, stamp.as_ref(), false), "gone");
+        for unread in [false, true] {
+            assert_eq!(asks(true, unread, false), None, "gone");
+        }
         Ok(())
     }
 

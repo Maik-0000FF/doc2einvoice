@@ -82,6 +82,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
+import type { SaveAsked } from '#lib/ipc/draft-invoice.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
@@ -116,13 +117,18 @@ const answers: DraftOutcome[] = [];
 
 // What the core answers to saving, once a test sets it, and whether each
 // save asked for a file to be chosen, in order.
-let saveAnswer: (overwrite: boolean) => Promise<SaveOutcome> = () =>
+let saveAnswer: (overwrite: boolean, withHistory: boolean | null) => Promise<SaveOutcome> = () =>
   Promise.resolve({ kind: 'cancelled' });
 const savesChoosing: boolean[] = [];
 // Whether each save said to write over a draft file changed elsewhere.
 const savesOverwriting: boolean[] = [];
 // The name each save offered a copy under; none for a draft not read-only.
 const savesCopyNames: (string | null)[] = [];
+// Whether each was to keep the history; null where that was not asked yet.
+const savesWithHistory: (boolean | null)[] = [];
+// What the user answers where it is asked; undefined where they cancel.
+let historyAnswer: boolean | undefined;
+const onaskhistory = (): Promise<boolean | undefined> => Promise.resolve(historyAnswer);
 
 // The language of the tests, which one that looks at another sets back to.
 const INTERFACE_LOCALE = i18n.locale;
@@ -141,14 +147,14 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   saveDraft: (
     _draft: number,
-    choose: boolean,
-    overwrite = false,
+    { choose, overwrite, withHistory }: SaveAsked,
     copyName: string | null = null,
   ): Promise<SaveOutcome> => {
     savesChoosing.push(choose);
     savesOverwriting.push(overwrite);
+    savesWithHistory.push(withHistory);
     savesCopyNames.push(copyName);
-    return saveAnswer(overwrite);
+    return saveAnswer(overwrite, withHistory);
   },
 }));
 
@@ -314,6 +320,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
+    historyNote: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -443,7 +450,7 @@ async function readNext(unfolded = true): Promise<void> {
       void unmount(component);
     }
     const props = Object.defineProperties(
-      { initial: outcome.draft },
+      { initial: outcome.draft, onaskhistory },
       Object.getOwnPropertyDescriptors(prepared.props ?? {}),
     );
     component = mount(InvoiceDraft, { target: prepared.target, props });
@@ -1379,6 +1386,8 @@ describe('InvoiceDraft and saving it', () => {
     savesOverwriting.length = 0;
     savesChoosing.length = 0;
     savesCopyNames.length = 0;
+    savesWithHistory.length = 0;
+    historyAnswer = undefined;
   });
 
   /** The draft shown, with changes not saved; it is the one the core holds. */
@@ -1486,6 +1495,87 @@ describe('InvoiceDraft and saving it', () => {
     });
   });
 
+  describe('with a history', () => {
+    const SAVED: SaveOutcome = {
+      kind: 'saved',
+      draft: { ...changedDraft(), unsaved: false, savedName: 'invoice.d2e' },
+    };
+    // The core asks until it is told whether the history is saved, then of a
+    // file whose own history was not taken up.
+    const asking: typeof saveAnswer = (overwrite, withHistory) =>
+      Promise.resolve(
+        withHistory === null
+          ? { kind: 'asksHistory' }
+          : overwrite || savesChoosing.at(-1) === true
+            ? SAVED
+            : { kind: 'losesHistory' },
+      );
+
+    it.each([true, false])('is saved as answered: %s', async (withHistory) => {
+      const draft = await shown();
+      historyAnswer = withHistory;
+      saveAnswer = (_, answered) =>
+        Promise.resolve(answered === null ? { kind: 'asksHistory' } : SAVED);
+      await draft.save(false);
+      flushSync();
+      expect(savesWithHistory).toEqual([null, withHistory]);
+      expect(unsaved).toBe(false);
+    });
+
+    it('is not saved where the user cancels', async () => {
+      const draft = await shown();
+      historyAnswer = undefined;
+      saveAnswer = asking;
+      await draft.save(false);
+      flushSync();
+      expect(savesWithHistory).toEqual([null]);
+      expect(unsaved).toBe(true);
+    });
+
+    it.each([
+      ['app.save', [false, false, false], [false, false, true]],
+      ['app.saveAs', [false, false, true], [false, false, false]],
+    ] as const)(
+      'asks before the history of its file is lost, and keeps the first answer: %s',
+      async (label, choosing, overwriting) => {
+        const draft = await shown();
+        historyAnswer = true;
+        saveAnswer = asking;
+        const saving = draft.save(false);
+        await vi.waitFor(() => {
+          if (document.querySelector('dialog[open]') === null) {
+            throw new Error('no question yet');
+          }
+        });
+        expect(document.querySelector('dialog[open]')?.textContent).toContain(
+          i18n.t('draft.losesHistory.title'),
+        );
+        [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')]
+          .find((each) => each.textContent.trim() === i18n.t(label))
+          ?.click();
+        flushSync();
+        await saving;
+        expect(savesWithHistory).toEqual([null, true, true]);
+        expect(savesChoosing).toEqual(choosing);
+        expect(savesOverwriting).toEqual(overwriting);
+      },
+    );
+
+    it.each([
+      ['damaged', 'draft.historyNote.damaged'],
+      ['newer', 'draft.historyNote.newer'],
+      ['differs', 'draft.historyNote.differs'],
+      ['leftOut', 'draft.historyNote.leftOut'],
+    ] as const)('says what became of it until it is saved: %s', async (historyNote, text) => {
+      const draft = await shown({ ...changedDraft(), historyNote });
+      expect(target.textContent).toContain(i18n.t(text));
+      saveAnswer = () => Promise.resolve(SAVED);
+      await draft.save(false);
+      flushSync();
+      expect(target.textContent).not.toContain(i18n.t(text));
+    });
+  });
+
   // The table of InvoiceDraft.saveQuietly, row by row.
   describe('saved with all the others', () => {
     const SAVED_FILE: Draft = { ...changedDraft(), savedName: 'invoice.d2e' };
@@ -1533,6 +1623,30 @@ describe('InvoiceDraft and saving it', () => {
         reason: 'changedElsewhere',
       });
       expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it('leaves a draft file whose history was not taken up, without asking', async () => {
+      saveAnswer = () => Promise.resolve({ kind: 'losesHistory' });
+      expect(await quietly(SAVED_FILE)).toEqual({
+        kind: 'skipped',
+        name: 'invoice.d2e',
+        reason: 'losesHistory',
+      });
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it('asks whether the history is saved, and ends where the user cancels', async () => {
+      saveAnswer = (_, withHistory) =>
+        Promise.resolve(
+          withHistory === null
+            ? { kind: 'asksHistory' }
+            : { kind: 'saved', draft: { ...SAVED_FILE, unsaved: false } },
+        );
+      historyAnswer = undefined;
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'cancelled' });
+      historyAnswer = false;
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'saved', name: 'invoice.d2e' });
+      expect(savesWithHistory).toEqual([null, null, false]);
     });
 
     it('says a draft could not be saved', async () => {

@@ -3,23 +3,42 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" module>
-  /** What the user answers. */
-  export type ChangedFileAnswer = 'overwrite' | 'saveAs' | 'cancel';
+  import type { MessageKey } from '#lib/i18n/translate.ts';
+
+  import type { OverwriteLoss } from '#lib/draft/save-questions.ts';
+
+  // What the question says, and how it names writing over the file.
+  const TEXTS: Readonly<
+    Record<OverwriteLoss, { title: MessageKey; text: MessageKey; overwrite: MessageKey }>
+  > = {
+    changes: {
+      title: 'draft.changed.title',
+      text: 'draft.changed.text',
+      overwrite: 'draft.changed.overwrite',
+    },
+    history: {
+      title: 'draft.losesHistory.title',
+      text: 'draft.losesHistory.text',
+      overwrite: 'app.save',
+    },
+  };
 </script>
 
 <script lang="ts">
-  // The question before a draft is saved over its draft file, where another
-  // program, window or computer changed that file since the draft was opened
-  // from it or saved to it last. Closing it any other way than by an answer
-  // cancels the saving: the draft stays unsaved.
+  // The question before a draft is saved over its draft file, where that
+  // loses something: what another program, window or computer changed in it
+  // since the draft was opened from it or saved to it last, or a history it
+  // keeps that could not be taken up. Closing it any other way than by an
+  // answer cancels the saving: the draft stays unsaved.
   //
   // | Done                                   | The question, and its owner        |
   // | -------------------------------------- | ---------------------------------- |
   // | a file is asked about                  | shown, naming it                   |
-  // | Overwrite                              | gone; told to write over the file  |
+  // | Overwrite, or Save                     | gone; told to write over the file  |
   // | Save as, the answer offered first      | gone; told to save to another file |
   // | Cancel, Escape, the ×                  | gone; told it is cancelled         |
   // | the owner takes the question away      | gone; nothing told                 |
+  import type { OverwriteAnswer, OverwriteAsked } from '#lib/draft/save-questions.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
   import Button from './base/Button.svelte';
@@ -30,12 +49,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = $bindable(),
     onanswer,
   }: {
-    /** The name of the draft file asked about; none while nothing is asked. */
-    asked?: string | undefined;
-    onanswer: (answer: ChangedFileAnswer) => void;
+    /** The draft file asked about; none while nothing is asked. */
+    asked?: OverwriteAsked | undefined;
+    onanswer: (answer: OverwriteAnswer) => void;
   } = $props();
 
-  function answer(given: ChangedFileAnswer): void {
+  const texts = $derived(TEXTS[asked?.loses ?? 'changes']);
+  const name = $derived(asked?.name ?? '');
+
+  function answer(given: OverwriteAnswer): void {
     if (asked === undefined) {
       return;
     }
@@ -53,10 +75,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }
   }
-  title={i18n.t('draft.changed.title', { name: asked ?? '' })}
+  title={i18n.t(texts.title, { name })}
   closeLabel={i18n.t('draft.discard.cancel')}
 >
-  <Note tone="warning">{i18n.t('draft.changed.text', { name: asked ?? '' })}</Note>
+  <Note tone="warning">{i18n.t(texts.text, { name })}</Note>
   {#snippet actions()}
     <Button
       onclick={() => {
@@ -70,7 +92,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         answer('overwrite');
       }}
     >
-      {i18n.t('draft.changed.overwrite')}
+      {i18n.t(texts.overwrite)}
     </Button>
     <Button
       emphasis="primary"

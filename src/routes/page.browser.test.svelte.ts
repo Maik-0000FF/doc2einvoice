@@ -150,6 +150,7 @@ function draftOf(
     history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName,
     readOnly: false,
+    historyNote: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -184,6 +185,8 @@ function checkOf(fileName: string, findings: number): InvoiceCheck {
 const toOpen: (DraftOutcome | CheckOutcome)[] = [];
 // The drafts it holds, by their identifiers.
 let drafts: Record<number, InvoiceDraft> = {};
+// Whether it asks whether the history is saved, where it is not told.
+let asksHistory = false;
 // What it was asked to do, in order.
 let done: string[];
 // Every command it was given, in order.
@@ -222,6 +225,12 @@ function core(command: string, payload?: InvokeArgs): unknown {
       const id = Number(args?.['draft']);
       done.push(`save ${String(id)}`);
       const draft = drafts[id];
+      if (asksHistory && args?.['withHistory'] === null) {
+        return { kind: 'asksHistory' } satisfies SaveOutcome;
+      }
+      if (asksHistory) {
+        done.push(`history ${String(args?.['withHistory'])}`);
+      }
       const outcome: SaveOutcome =
         draft === undefined
           ? { kind: 'closed' }
@@ -606,6 +615,84 @@ describe('saving all drafts', () => {
     await userEvent.keyboard('{Control>}{Tab}{/Control}');
     await settled();
     expect(bar()).not.toContain(savedAllText());
+  });
+
+  describe('with their histories', () => {
+    /** Presses the button named of the question that is open. */
+    async function answer(name: string): Promise<void> {
+      const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+        (each) => each.textContent.trim() === name,
+      );
+      if (button === undefined) {
+        throw new Error(`no button "${name}"`);
+      }
+      await userEvent.click(button);
+      await settled();
+    }
+
+    /** Ticks the box named, or takes its tick off. */
+    async function tickBox(name: string): Promise<void> {
+      const label = [...document.querySelectorAll<HTMLElement>('dialog[open] label')].find(
+        (each) => each.textContent.trim() === name,
+      );
+      if (label === undefined) {
+        throw new Error(`no box "${name}"`);
+      }
+      await userEvent.click(label);
+      await settled();
+    }
+
+    beforeEach(async () => {
+      asksHistory = true;
+      toOpen.push(
+        { kind: 'drafted', draft: draftOf(1, 'first.pdf', true, 'first.d2e') },
+        { kind: 'drafted', draft: draftOf(2, 'second.pdf', true, 'second.d2e') },
+      );
+      await openDraft();
+      await openDraft();
+    });
+    afterEach(() => {
+      asksHistory = false;
+      settings.start(DEFAULT_SETTINGS);
+    });
+
+    it('asks once for all of them', async () => {
+      await saveAll();
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.title'));
+      expect(done).toEqual(['save 1']);
+      await tickBox(i18n.t('draft.saveHistory.include'));
+      await answer(i18n.t('app.save'));
+      expect(dialog()).toBeNull();
+      expect(done).toEqual([
+        'save 1',
+        'save 1',
+        'history false',
+        'save 2',
+        'save 2',
+        'history false',
+      ]);
+      expect(settings.kept.historyInFile).toBe('ask');
+    });
+
+    it('keeps the answer where it is not to be asked again', async () => {
+      await saveAll();
+      await tickBox(i18n.t('draft.saveHistory.always'));
+      await answer(i18n.t('app.save'));
+      expect(done).toContain('history true');
+      expect(settings.kept.historyInFile).toBe('always');
+    });
+
+    it('saves none where it is cancelled, and says nothing', async () => {
+      await saveAll();
+      await answer(i18n.t('draft.discard.cancel'));
+      expect(done).toEqual(['save 1']);
+      expect(bar()).not.toContain(i18n.t('app.saveAllNothing'));
+      // Asked again the next time, ticked as at first.
+      await saveAll();
+      const boxes = [...document.querySelectorAll('dialog[open] [role="checkbox"]')];
+      expect(boxes.map((box) => box.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+      await answer(i18n.t('draft.discard.cancel'));
+    });
   });
 
   it('says it for a while, and a second time for the while anew', async () => {

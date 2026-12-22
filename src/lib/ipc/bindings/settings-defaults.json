@@ -21,6 +21,7 @@
   "notificationPlace": "bottomRight",
   "notificationSeconds": 6,
   "autoBackup": true,
+  "historyInFile": "ask",
   "settingsWidth": 880,
   "settingsHeight": 576
 }

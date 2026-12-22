@@ -45,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { PdfPlace } from '#lib/ipc/bindings/PdfPlace.ts';
   import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
+  import type { HistoryInFile } from '#lib/ipc/bindings/HistoryInFile.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
   import Button from './base/Button.svelte';
@@ -82,6 +83,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       settings: [
         'language',
         'notation',
+        'historyInFile',
         'autoBackup',
         'notificationsShown',
         'notificationPlace',
@@ -139,6 +141,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const ENTER_KEYS: readonly { value: EnterKey; label: MessageKey }[] = [
     { value: 'take', label: 'settings.enterTake' },
     { value: 'moveOn', label: 'settings.enterMoveOn' },
+  ];
+
+  /** Whether the history of a draft goes into its draft file. */
+  const HISTORY_IN_FILE: readonly { value: HistoryInFile; label: MessageKey }[] = [
+    { value: 'ask', label: 'settings.historyInFileAsk' },
+    { value: 'always', label: 'settings.historyInFileAlways' },
+    { value: 'never', label: 'settings.historyInFileNever' },
   ];
 
   /** Where a notification stands: line by line from the top, each from the left. */
@@ -295,6 +304,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
               options={notationOptions}
               onchange={(notation: Notation) => {
                 settings.show({ notation });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="saving" title={i18n.t('settings.savingSection')}>
+        <SettingsRow
+          label={i18n.t('settings.historyInFile')}
+          hint={i18n.t('settings.historyInFileHint')}
+        >
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.historyInFile}
+              options={HISTORY_IN_FILE.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              onchange={(historyInFile: HistoryInFile) => {
+                settings.show({ historyInFile });
               }}
             />
           {/snippet}

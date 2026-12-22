@@ -1336,7 +1336,7 @@ mod tests {
         assert!(held.history.is_revising());
         assert!(!held.unsaved());
         assert_ne!(held.history.marker(), marker);
-        let saved = crate::drafting::saved_of(&held);
+        let saved = crate::drafting::saved_of(&held, true);
         assert_eq!(saved.history.kept().map(|kept| kept.marker), Some(marker));
         assert_eq!(saved.draft, edited().draft);
         assert!(held.history.stands_as(&edited().history.steps_now()));

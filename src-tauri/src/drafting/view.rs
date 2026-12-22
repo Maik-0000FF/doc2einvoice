@@ -34,6 +34,7 @@ use super::legal::{
     law_check, listed_countries, offered_places, seller_country,
 };
 use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
+use super::saved_history::HistoryDropped;
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -254,6 +255,9 @@ pub struct InvoiceDraft {
     pub saved_name: Option<String>,
     /// Whether the draft was opened read-only: saving asks for a new file.
     pub read_only: bool,
+    /// What became of its history in its draft file, where that is not kept
+    /// there or was not taken up.
+    pub history_note: Option<HistoryNote>,
     /// The tax law of the draft: the one chosen, the country found, which law
     /// is checked, and if none is, why: the interface says so, as a draft
     /// checked against no tax law may lack what one demands.
@@ -550,6 +554,7 @@ impl InvoiceDraft {
                 .and_then(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned()),
             read_only: held.read_only,
+            history_note: HistoryNote::of(held),
             tax_law: asked.law.clone(),
         };
         draft.identified(&numbering)
@@ -646,6 +651,46 @@ impl HistoryView {
             marker: history.marker(),
             can_back,
             can_on,
+        }
+    }
+}
+
+/// What became of the history of a draft in its draft file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryNote {
+    /// The file keeps one that is damaged, or larger than one is read: it was
+    /// not taken up.
+    Damaged,
+    /// The file keeps one a later version of the program wrote: it was not
+    /// taken up.
+    Newer,
+    /// The file keeps one that does not lead to the values saved: it was not
+    /// taken up.
+    Differs,
+    /// Its own was too large for the file and left out when it was saved or
+    /// backed up last.
+    LeftOut,
+}
+
+impl HistoryNote {
+    /// What is to be said of the history of a draft held.
+    ///
+    /// | Not taken up on opening | Left out as too large | Said           |
+    /// |-------------------------|-----------------------|----------------|
+    /// | no                      | no                    | nothing        |
+    /// | no                      | yes                   | left out       |
+    /// | damaged, too large      | any                   | damaged        |
+    /// | newer                   | any                   | newer          |
+    /// | differs                 | any                   | differs        |
+    #[must_use]
+    pub fn of(held: &Held) -> Option<Self> {
+        match held.history_unread {
+            Some(HistoryDropped::Damaged | HistoryDropped::TooLarge) => Some(Self::Damaged),
+            Some(HistoryDropped::Newer { .. }) => Some(Self::Newer),
+            Some(HistoryDropped::Differs) => Some(Self::Differs),
+            None => held.history_left_out.then_some(Self::LeftOut),
         }
     }
 }
@@ -1414,6 +1459,13 @@ pub enum SaveOutcome {
     /// since the draft was opened from it or saved to it last; nothing was
     /// written. Saving over it is asked for anew.
     ChangedElsewhere,
+    /// The draft file keeps a history that was not taken up when the draft was
+    /// opened: saving over the file loses it. Nothing was written; saving over
+    /// it is asked for anew.
+    LosesHistory,
+    /// Whether the history goes into the file is to be asked first; nothing
+    /// was written, and no file was asked for.
+    AsksHistory,
     /// The user closed the file dialog without choosing a file.
     Cancelled,
     /// The draft named is not held any more: its tab was closed. Closed

@@ -42,6 +42,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
+  import HistoryQuestion from '#lib/components/HistoryQuestion.svelte';
+  import type { HistoryAnswer } from '#lib/draft/save-questions.ts';
   import RecoveryQuestion from '#lib/components/RecoveryQuestion.svelte';
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
   import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
@@ -88,6 +90,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { checkInvoice, checkStartFile } from '#lib/ipc/check-invoice.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
+  import { AskOnce } from '#lib/app/ask-once.ts';
   import { LeaveGuard } from '#lib/app/leave.ts';
   import {
     answerOpenElsewhere,
@@ -745,10 +748,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     activeDraft !== undefined && !startShown ? activeDraft.status : undefined,
   );
 
+  // The question whether the history is saved with a draft, asked once for
+  // all drafts saved together, and what is told the answer.
+  let historyQuestionOpen = $state(false);
+  let answerHistory: ((answer: HistoryAnswer | undefined) => void) | undefined;
+  const historyAsking = new AskOnce(async (): Promise<boolean | undefined> => {
+    const answer = await new Promise<HistoryAnswer | undefined>((resolve) => {
+      answerHistory = resolve;
+      historyQuestionOpen = true;
+    });
+    if (answer?.always === true) {
+      keepSetting({ historyInFile: answer.withHistory ? 'always' : 'never' });
+    }
+    return answer?.withHistory;
+  });
+
   /**
    * Saves every draft open with changes to its draft file, one after the
-   * other, in the order of the tabs, without asking; the status bar says
-   * what came of it (`savedAllMessage`).
+   * other, in the order of the tabs. It asks once at most, whether their
+   * histories are saved with them; cancelled there, no further one is saved.
+   * The status bar says what came of it (`savedAllMessage`).
    */
   async function saveAll(): Promise<void> {
     if (savingAll) {
@@ -763,7 +782,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           continue;
         }
         try {
-          results.push(await part.saveQuietly());
+          const result = await part.saveQuietly();
+          results.push(result);
+          if (result.kind === 'cancelled') {
+            break;
+          }
         } catch {
           // The name the tab shows is that of its draft file where it has
           // one, as every other name of the notice.
@@ -773,13 +796,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     } finally {
       savingAll = false;
     }
-    notify(
-      savedAllMessage(
-        results,
-        (names) => together(i18n.locale, names),
-        (key, values) => i18n.t(key, values),
-      ),
+    const told = savedAllMessage(
+      results,
+      (names) => together(i18n.locale, names),
+      (key, values) => i18n.t(key, values),
     );
+    if (told !== undefined) {
+      notify(told);
+    }
   }
 
   /**
@@ -929,7 +953,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void shownDraft()?.save(true);
         return;
       case 'saveAll':
-        void saveAll();
+        void historyAsking.together(saveAll);
         return;
       case 'togglePdf':
         shownDraft()?.togglePdf();
@@ -1075,6 +1099,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}
+                  onaskhistory={() => historyAsking.answer()}
                   initial={tab.initial}
                   bind:pdfShown={tab.pdfShown}
                   bind:pdfRoom={tab.pdfRoom}
@@ -1196,10 +1221,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
   />
   <SettingsDialog bind:open={settingsOpen} />
+  <HistoryQuestion
+    bind:open={historyQuestionOpen}
+    onanswer={(answer: HistoryAnswer | undefined) => {
+      const told = answerHistory;
+      answerHistory = undefined;
+      told?.(answer);
+    }}
+  />
   <CloseQuestion
     bind:asked={closeAsked}
     onsave={(keys: readonly number[]) => {
-      void leaving.save(keys);
+      void historyAsking.together(() => leaving.save(keys));
     }}
     onsaverow={(key: number) => {
       void leaving.saveOne(key);

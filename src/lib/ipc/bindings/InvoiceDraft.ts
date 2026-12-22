@@ -4,6 +4,7 @@ import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
 import type { GroupPlace } from "./GroupPlace";
 import type { GroupProblem } from "./GroupProblem";
+import type { HistoryNote } from "./HistoryNote";
 import type { HistoryView } from "./HistoryView";
 import type { PlaceAt } from "./PlaceAt";
 import type { ProfileKind } from "./ProfileKind";
@@ -88,6 +89,11 @@ savedName: string | null,
  * Whether the draft was opened read-only: saving asks for a new file.
  */
 readOnly: boolean, 
+/**
+ * What became of its history in its draft file, where that is not kept
+ * there or was not taken up.
+ */
+historyNote: HistoryNote | null, 
 /**
  * The tax law of the draft: the one chosen, the country found, which law
  * is checked, and if none is, why: the interface says so, as a draft
