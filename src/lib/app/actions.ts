@@ -8,6 +8,7 @@
 
 import Calculator from '@lucide/svelte/icons/calculator';
 import FileCheck from '@lucide/svelte/icons/file-check';
+import FileOutput from '@lucide/svelte/icons/file-output';
 import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 import FileText from '@lucide/svelte/icons/file-text';
 import Highlighter from '@lucide/svelte/icons/highlighter';
@@ -66,6 +67,7 @@ export type AppAction =
   | 'save'
   | 'saveAs'
   | 'saveAll'
+  | 'export'
   | 'close'
   | 'nextTab'
   | 'previousTab'
@@ -257,6 +259,11 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   saveAll: {
     button: { icon: SaveAll, label: 'app.saveAll', hint: 'app.saveAllHint' },
     keys: [],
+  },
+  // Ctrl and E, as image editors export.
+  export: {
+    button: { icon: FileOutput, label: 'app.export', hint: 'app.exportHint' },
+    keys: commandLetter('e'),
   },
   // Ctrl and W, as a document is closed in editors and browsers.
   close: {
@@ -529,6 +536,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       // mandatory, so both stand before what adds them.
       { label: TAX_LAW_NAME, icon: Scale, items: ['taxLaw'] },
       { label: 'app.groupDraft', icon: Plus, items: ['add'] },
+      // At the end, as it is the last thing done with a draft: once its
+      // standard, its tax law and its fields are settled.
+      { label: 'app.groupOutput', icon: FileOutput, items: ['export'] },
     ],
   },
   {
@@ -566,6 +576,7 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'save',
   'saveAs',
   'saveAll',
+  'export',
   'check',
   'close',
   'separator',

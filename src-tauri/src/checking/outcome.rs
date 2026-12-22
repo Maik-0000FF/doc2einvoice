@@ -156,11 +156,12 @@ pub struct SchemaNote {
 }
 
 /// The XML syntax of an invoice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum SyntaxKind {
     /// OASIS Universal Business Language 2.1.
+    #[default]
     Ubl,
     /// UN/CEFACT Cross Industry Invoice D16B.
     Cii,

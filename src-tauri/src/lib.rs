@@ -59,6 +59,7 @@ fn start_backups(app: &tauri::App) {
         .ok()
         .map(|folder| folder.join(drafting::backup::BACKUP_FOLDER));
     app.manage(drafting::backup::Backups::open(folder));
+    app.manage(commands::LastExport::default());
     // Backups and the locks beside the draft files are kept each on a thread
     // of its own: a data folder that hangs keeps no lock from being written
     // again, and a share that hangs no backup.
@@ -106,6 +107,8 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::discard_draft_group,
         commands::draft_invoice,
         commands::save_draft,
+        commands::export_invoice,
+        commands::reveal_export,
         commands::draft_recent,
         commands::forget_all_recent,
         commands::forget_recent,

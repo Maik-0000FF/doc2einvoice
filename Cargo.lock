@@ -1036,6 +1036,7 @@ dependencies = [
  "doc2einvoice-extract",
  "doc2einvoice-model",
  "doc2einvoice-pdf",
+ "doc2einvoice-syntax",
  "doc2einvoice-validation",
  "gethostname",
  "hayro",

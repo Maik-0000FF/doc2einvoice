@@ -207,6 +207,7 @@ export const PROBLEM_KEYS: Readonly<Record<ProblemKindView, MessageKey>> = {
   missingByLaw: 'draft.problem.missingByLaw',
   conflict: 'draft.problem.conflict',
   blank: 'draft.problem.blank',
+  forbiddenCharacter: 'draft.problem.forbiddenCharacter',
   notADate: 'draft.problem.notADate',
   notANumber: 'draft.problem.notANumber',
   tooManyDecimals: 'draft.problem.tooManyDecimals',

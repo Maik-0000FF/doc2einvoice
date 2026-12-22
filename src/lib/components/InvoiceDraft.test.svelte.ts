@@ -79,6 +79,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ExportAsked } from '#lib/draft/export.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
@@ -3685,6 +3686,32 @@ describe('InvoiceDraft and undoing', () => {
     await component?.undo();
     await vi.runAllTimersAsync();
     expect(movedSteps).toEqual(['seek 1 moving', 'seek 1', 'undo']);
+  });
+
+  it('stops the history playing before the draft is exported, at the revision then shown', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(116, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      const steps = [step({ id: 1, kind: 'taxLaw' }), step({ id: 2, kind: 'taxLaw' })];
+      const at = (marker: number) => ({ steps, marker, folders: [], canBack: true, canOn: false });
+      const draft = { ...before.draft, conversion: 'complete' } as const;
+      answers.push({ kind: 'drafted', draft: { ...draft, history: at(0) } });
+      changed = { kind: 'changed', draft: { ...draft, revision: 4, history: at(1) } };
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Play history"]')?.click();
+    await vi.advanceTimersToNextTimerAsync();
+    flushSync();
+    const exporting = component as unknown as {
+      exportAsked: () => Promise<ExportAsked | undefined>;
+    };
+    const asking = exporting.exportAsked();
+    await vi.runAllTimersAsync();
+    expect(await asking).toMatchObject({ draft: 116, revision: 4 });
+    // It stopped where it was: no step is played behind the dialog.
+    expect(movedSteps).toEqual(['seek 1 moving', 'seek 1']);
   });
 
   // A draft of two steps, the second resting on the first, both made.

@@ -42,7 +42,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
+  import ExportInvoice from '#lib/components/ExportInvoice.svelte';
   import HistoryQuestion from '#lib/components/HistoryQuestion.svelte';
+  import type { ExportAsked } from '#lib/draft/export.ts';
+  import { revealExport } from '#lib/ipc/export-invoice.ts';
   import type { HistoryAnswer } from '#lib/draft/save-questions.ts';
   import RecoveryQuestion from '#lib/components/RecoveryQuestion.svelte';
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
@@ -143,6 +146,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     saveQuietly: () => Promise<SaveAllResult>;
     changed: () => boolean;
     savable: () => boolean;
+    exportAsked: () => Promise<ExportAsked | undefined>;
     close: () => Promise<void>;
     add: (places: Addition) => Promise<void>;
   }
@@ -524,6 +528,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       reason: 'app.unavailable.noneOpen',
       running: savingAll,
     },
+    // Exported once it becomes an invoice: until then the form says why not.
+    export: {
+      available: draftShowing && !startShown && activeDraft?.status?.conversion === 'complete',
+      reason: draftShowing && !startShown ? 'app.unavailable.noInvoice' : NO_DRAFT,
+      running: false,
+    },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
@@ -817,6 +827,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // The dialogs of the export.
+  let exporting = $state<{ start: (asked: ExportAsked) => void }>();
+
+  /** Asks how the draft shown is to be exported, or says why it cannot be. */
+  async function startExport(): Promise<void> {
+    const asked = await shownDraft()?.exportAsked();
+    if (asked === undefined) {
+      notify({ parts: [{ name: 'app.unavailable.noInvoice' }], tone: 'warning' });
+      return;
+    }
+    exporting?.start(asked);
+  }
+
+  /** Says that a file was exported, with the way to its folder where a card is shown. */
+  function tellExported(name: string): void {
+    const done = { name: 'export.done', values: { name } } as const;
+    if (!settings.shown.notificationsShown) {
+      notify({ parts: [done], tone: 'neutral' });
+      return;
+    }
+    toast.tell({
+      text: i18n.t(done.name, done.values),
+      action: {
+        label: i18n.t('app.reveal'),
+        run: () => {
+          revealExport().catch(() => {
+            notify({ parts: [{ name: 'app.revealFailed' }], tone: 'danger' });
+          });
+        },
+      },
+    });
+  }
+
   /**
    * Shows a notice in the status bar for `SAVED_ALL_NOTICE_MS`, as the
    * status bars of desktop programs do, in place of one shown before, and
@@ -965,6 +1008,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'saveAll':
         void saveAll();
+        return;
+      case 'export':
+        void startExport();
         return;
       case 'togglePdf':
         shownDraft()?.togglePdf();
@@ -1232,6 +1278,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
   />
   <SettingsDialog bind:open={settingsOpen} />
+  <ExportInvoice bind:this={exporting} onexported={tellExported} />
   <HistoryQuestion
     bind:open={historyQuestionOpen}
     several={historyOfSeveral}

@@ -30,7 +30,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::app_info::AppInfo;
 use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
-use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
+use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal, SyntaxKind};
 use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
 use crate::documents::{DocumentId, normalized};
@@ -38,6 +38,7 @@ use crate::drafting;
 use crate::drafting::backup::{self, BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, NamedPlace};
+use crate::drafting::export::{self, ExportOutcome};
 use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
@@ -116,20 +117,12 @@ fn choose_draft_file<R: Runtime>(
 ) -> Chosen {
     let mut suggested = suggested.to_owned();
     loop {
-        let Some(chosen) = app
-            .dialog()
-            .file()
-            .set_parent(window)
-            .add_filter(DRAFT_FILE_KIND, &[saved::EXTENSION])
-            .set_file_name(&suggested)
-            .blocking_save_file()
-        else {
-            return Chosen::Nothing;
+        let kind = (DRAFT_FILE_KIND, saved::EXTENSION);
+        let path = match choose_place(app, window, kind, &suggested) {
+            Chosen::File(path) => path,
+            nothing => return nothing,
         };
-        let Ok(path) = chosen.into_path() else {
-            return Chosen::NoPath;
-        };
-        let completed = with_draft_extension(path.clone());
+        let completed = with_extension(path.clone(), saved::EXTENSION);
         if completed == path || !completed.exists() {
             return Chosen::File(completed);
         }
@@ -139,18 +132,39 @@ fn choose_draft_file<R: Runtime>(
     }
 }
 
-/// The path with the extension of a draft file: as it is where it has it,
-/// in any case, else with it added after whatever the name ends in.
-fn with_draft_extension(path: PathBuf) -> PathBuf {
+/// Lets the user choose a place for a file of a kind, named for the dialog and
+/// by its extension, suggesting a name. The dialog asks before a file there is
+/// written over.
+fn choose_place<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    (kind, extension): (&str, &str),
+    suggested: &str,
+) -> Chosen {
+    let chosen = app
+        .dialog()
+        .file()
+        .set_parent(window)
+        .add_filter(kind, &[extension])
+        .set_file_name(suggested)
+        .blocking_save_file();
+    chosen.map_or(Chosen::Nothing, |chosen| {
+        chosen.into_path().map_or(Chosen::NoPath, Chosen::File)
+    })
+}
+
+/// The path with an extension: as it is where it has it, in any case, else
+/// with it added after whatever the name ends in.
+fn with_extension(path: PathBuf, wanted: &str) -> PathBuf {
     if path
         .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(saved::EXTENSION))
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
     {
         return path;
     }
     let mut name = path.clone().into_os_string();
     name.push(".");
-    name.push(saved::EXTENSION);
+    name.push(wanted);
     PathBuf::from(name)
 }
 
@@ -793,6 +807,88 @@ pub async fn save_draft(
             outcome
         },
         SAVE_LOST,
+    )
+    .await
+}
+
+/// The file an e-invoice was exported to last, to be shown in its folder. The
+/// path stays in the core.
+#[derive(Debug, Default)]
+pub struct LastExport(Mutex<Option<PathBuf>>);
+
+impl LastExport {
+    fn note(&self, path: PathBuf) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
+    }
+
+    fn path(&self) -> Option<PathBuf> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// Exports the e-invoice the draft named becomes, in the syntax given, to a
+/// new file the user chooses (`drafting::export`), if the draft is still at
+/// the revision given, the one the user compared. It is written and checked
+/// first: a file is asked for only once there is something to put there.
+#[tauri::command]
+pub async fn export_invoice(
+    app: AppHandle,
+    window: WebviewWindow,
+    draft: u64,
+    revision: u64,
+    syntax: SyntaxKind,
+) -> ExportOutcome {
+    off_the_event_loop(
+        move || {
+            let session = app.state::<DraftSession>();
+            let Some(held) = session.held(DocumentId::from_number(draft)) else {
+                return ExportOutcome::Closed;
+            };
+            let suggested = Path::new(&held.file_name)
+                .with_extension(INVOICE_EXTENSION)
+                .to_string_lossy()
+                .into_owned();
+            let service = app.state::<ValidationService>();
+            let bytes = match export::checked(&service, &held, revision, syntax, &suggested) {
+                Ok(bytes) => bytes,
+                Err(outcome) => return outcome,
+            };
+            let kind = (INVOICE_FILE_KIND, INVOICE_EXTENSION);
+            let path = match choose_place(&app, &window, kind, &suggested) {
+                Chosen::Nothing => return ExportOutcome::Cancelled,
+                Chosen::NoPath => return ExportOutcome::Unwritable,
+                Chosen::File(path) => with_extension(path, INVOICE_EXTENSION),
+            };
+            let outcome = export::put(&path, &bytes);
+            if matches!(outcome, ExportOutcome::Exported { .. }) {
+                app.state::<LastExport>().note(path);
+            }
+            outcome
+        },
+        ExportOutcome::Internal,
+    )
+    .await
+}
+
+/// Shows the file exported last in the file manager of the system.
+///
+/// # Errors
+///
+/// Why it could not be shown, as for an entry of the files opened last
+/// ([`reveal_recent`]).
+#[tauri::command]
+pub async fn reveal_export(app: AppHandle) -> Result<(), String> {
+    off_the_event_loop(
+        move || match app.state::<LastExport>().path() {
+            Some(path) if path.is_file() => {
+                reveal::reveal(&path).map_err(|error| error.to_string())
+            }
+            _ => Err(GONE.to_owned()),
+        },
+        Err(GONE.to_owned()),
     )
     .await
 }
@@ -1815,11 +1911,11 @@ mod tests {
 
     use super::{
         AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_before_writing,
-        asks_first, at_end, at_once, at_once_by, held_for_saving, preview, status,
-        with_draft_extension,
+        asks_first, at_end, at_once, at_once_by, held_for_saving, preview, status, with_extension,
     };
     use crate::drafting::lock::testing::elsewhere;
     use crate::drafting::lock::{self, Lock, Locks};
+    use crate::drafting::saved;
     use crate::drafting::view::SaveOutcome;
     use crate::file;
 
@@ -2034,7 +2130,7 @@ mod tests {
 
     #[test]
     fn a_draft_file_keeps_the_name_chosen_and_ends_in_its_extension() {
-        let named = |name: &str| with_draft_extension(PathBuf::from(name));
+        let named = |name: &str| with_extension(PathBuf::from(name), saved::EXTENSION);
         assert_eq!(named("a.d2e"), PathBuf::from("a.d2e"));
         assert_eq!(named("a.D2E"), PathBuf::from("a.D2E"));
         assert_eq!(named("a"), PathBuf::from("a.d2e"));

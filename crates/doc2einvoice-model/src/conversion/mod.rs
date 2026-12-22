@@ -113,6 +113,9 @@ pub enum ProblemKind {
     Conflict,
     /// The value is empty or only spaces.
     Blank,
+    /// The value or its scheme holds a character no e-invoice can hold, such
+    /// as a control character.
+    ForbiddenCharacter,
     /// The text is not a day in the form a draft writes.
     NotADate,
     /// The text is not a number in the form a draft writes.

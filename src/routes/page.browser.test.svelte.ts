@@ -67,6 +67,8 @@ import {
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
+import { EXPORT_INVOICE_COMMAND, REVEAL_EXPORT_COMMAND } from '#lib/ipc/export-invoice.ts';
+import type { ExportOutcome } from '#lib/ipc/bindings/ExportOutcome.ts';
 import { ADD_DRAFT_PLACES_COMMAND, SET_DRAFT_VALUE_COMMAND } from '#lib/ipc/edit-draft.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
@@ -240,6 +242,14 @@ function core(command: string, payload?: InvokeArgs): unknown {
           : { kind: 'saved', draft: { ...draft, unsaved: false } };
       return outcome;
     }
+    case EXPORT_INVOICE_COMMAND:
+      done.push(
+        `export ${String(args?.['draft'])} at ${String(args?.['revision'])} ${String(args?.['syntax'])}`,
+      );
+      return { kind: 'exported', name: 'first.xml' } satisfies ExportOutcome;
+    case REVEAL_EXPORT_COMMAND:
+      done.push('folder shown');
+      return null;
     case ADD_DRAFT_PLACES_COMMAND: {
       done.push(`add ${JSON.stringify(args?.['places'])}`);
       const draft = drafts[Number(args?.['draft'])];
@@ -796,6 +806,71 @@ describe('saving all drafts', () => {
     vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS);
     await settled();
     expect(bar()).not.toContain(left);
+  });
+});
+
+describe('exporting the e-invoice', () => {
+  function there<Kind extends Element>(found: Kind | null | undefined): Kind {
+    if (found === null || found === undefined) {
+      throw new Error('not in the dialog');
+    }
+    return found;
+  }
+  const inDialog = (label: string): HTMLButtonElement =>
+    there(
+      [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+        (each) => each.textContent.trim() === label,
+      ),
+    );
+  const tickBox = (): Element => there(document.querySelector('dialog[open] [role="checkbox"]'));
+  const exportButton = (): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.export'),
+    );
+
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  it('rests until the draft becomes an invoice', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    expect(exportButton()?.getAttribute('aria-disabled') ?? exportButton()?.disabled).toBeTruthy();
+    await userEvent.keyboard('{Control>}e{/Control}');
+    await settled();
+    expect(dialog()).toBeNull();
+  });
+
+  it('goes from the key over the notice to the file, and shows its folder', async () => {
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', true), conversion: 'complete' },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Control>}e{/Control}');
+    await settled();
+    expect(dialog()?.textContent).toContain(i18n.t('export.notice.title'));
+    await userEvent.click(tickBox());
+    await userEvent.click(inDialog(i18n.t('export.notice.continue')));
+    await settled();
+    // Nothing of the dialog reaches out of it.
+    const box = dialog()?.getBoundingClientRect();
+    expect(dialog()?.textContent).toContain(i18n.t('export.title'));
+    for (const part of dialog()?.querySelectorAll('button, [role="radio"], label') ?? []) {
+      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box?.right ?? 0);
+    }
+    await userEvent.click(tickBox());
+    await userEvent.click(inDialog(i18n.t('app.export')));
+    await settled();
+    expect(done).toEqual(['export 1 at 0 ubl']);
+    expect(dialog()).toBeNull();
+    const reveal = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.reveal'),
+    );
+    expect(document.body.textContent).toContain(i18n.t('export.done', { name: 'first.xml' }));
+    reveal?.click();
+    await settled();
+    expect(done).toEqual(['export 1 at 0 ubl', 'folder shown']);
   });
 });
 

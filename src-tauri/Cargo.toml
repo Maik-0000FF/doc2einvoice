@@ -27,6 +27,7 @@ clap.workspace = true
 doc2einvoice-extract.workspace = true
 doc2einvoice-model.workspace = true
 doc2einvoice-pdf.workspace = true
+doc2einvoice-syntax.workspace = true
 doc2einvoice-validation.workspace = true
 gethostname.workspace = true
 hmac.workspace = true

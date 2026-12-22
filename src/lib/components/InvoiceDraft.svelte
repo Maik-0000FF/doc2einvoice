@@ -61,6 +61,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type DeleteQuestion as Question,
     removalNotes,
   } from '#lib/draft/questions.ts';
+  import { type ExportAsked, worthALook } from '#lib/draft/export.ts';
   import type {
     OverwriteAnswer,
     OverwriteAsked,
@@ -2685,6 +2686,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'closed':
         return { kind: 'unchanged' };
     }
+  }
+
+  /**
+   * What the export of the draft shown is asked for with; none where it
+   * becomes no invoice, or was closed meanwhile. The draft shown is then the
+   * one exported: what is typed was sent, the history plays no more, and no
+   * step of it is being edited.
+   */
+  export async function exportAsked(): Promise<ExportAsked | undefined> {
+    historyBar?.stop();
+    await settle();
+    await endRevising();
+    await settle();
+    const now = shownNow()?.draft;
+    return now?.conversion === 'complete'
+      ? { draft: now.id, revision: now.revision, lookAt: worthALook(now) }
+      : undefined;
   }
 
   // Sends the draft named to be saved and shows what came of it, the one way
