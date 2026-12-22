@@ -36,6 +36,7 @@ use super::legal::{
 use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
 use super::saved_history::HistoryDropped;
 use super::session::Held;
+use crate::checking::embedded::EmbeddedNote;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
 use crate::file::FileRefusal;
@@ -56,6 +57,19 @@ pub enum DraftOutcome {
     Refused {
         /// Why not.
         refusal: DraftRefusal,
+    },
+    /// An e-invoice is embedded in the PDF. Nothing is drafted yet: the user is
+    /// asked whether to check it, or to make a draft of the printed text.
+    #[serde(rename_all = "camelCase")]
+    HoldsInvoice {
+        /// What names the request in the answer; the path stays in the core.
+        #[ts(type = "number")]
+        asked: u64,
+        /// The name of the PDF, without its directory.
+        name: String,
+        /// Whether its pages show text a draft can be made of; a scan does
+        /// not.
+        can_draft: bool,
     },
     /// A draft held was opened from the file, or saved to it. It is not read
     /// again: the window shows that draft.
@@ -258,6 +272,9 @@ pub struct InvoiceDraft {
     /// What became of its history in its draft file, where that is not kept
     /// there or was not taken up.
     pub history_note: Option<HistoryNote>,
+    /// What the PDF embeds in the way of an invoice that is not checked: the
+    /// draft was made of the printed text.
+    pub embedded_note: Option<EmbeddedNote>,
     /// The tax law of the draft: the one chosen, the country found, which law
     /// is checked, and if none is, why: the interface says so, as a draft
     /// checked against no tax law may lack what one demands.
@@ -555,6 +572,7 @@ impl InvoiceDraft {
                 .map(|name| name.to_string_lossy().into_owned()),
             read_only: held.read_only,
             history_note: HistoryNote::of(held),
+            embedded_note: held.embedded.clone(),
             tax_law: asked.law.clone(),
         };
         draft.identified(&numbering)

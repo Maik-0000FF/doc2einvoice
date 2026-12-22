@@ -27,6 +27,7 @@ const NAMES: GapNames = {
 
 const CHECK: InvoiceCheck = {
   fileName: 'invoice.xml',
+  embedded: false,
   syntax: 'cii',
   profile: 'en16931',
   specificationIdentifier: null,

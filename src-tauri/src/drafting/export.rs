@@ -234,6 +234,7 @@ fn passed(
     let document = Arc::new(Document {
         file_name: name.to_owned(),
         text,
+        embedded: false,
     });
     let check = service
         .check(Arc::clone(&document), Some(held.profile))

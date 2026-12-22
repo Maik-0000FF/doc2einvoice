@@ -115,6 +115,7 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     savedName: null,
     readOnly: false,
     historyNote: null,
+    embeddedNote: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },

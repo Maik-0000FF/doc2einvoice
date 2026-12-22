@@ -5,14 +5,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Using doc2einvoice
 
-The application does two things today: it reads an invoice from a PDF into a
-draft that is reviewed and corrected in a form, and it checks an existing
-e-invoice. Writing the draft as an invoice is not possible yet.
+The application does two things: it reads an invoice from a PDF into a draft that
+is reviewed and corrected in a form and exported as an e-invoice, and it checks
+an existing e-invoice.
 
 - [The window](#the-window)
 - [Reading an invoice from a PDF](#reading-an-invoice-from-a-pdf)
 - [The draft and its form](#the-draft-and-its-form)
 - [Changing, adding and deleting](#changing-adding-and-deleting)
+- [Exporting the e-invoice](#exporting-the-e-invoice)
 - [The PDF beside the form](#the-pdf-beside-the-form)
 - [Keys](#keys)
 - [Settings](#settings)
@@ -28,7 +29,7 @@ e-invoice. Writing the draft as an invoice is not possible yet.
 ## The window
 
 The window starts with the start page: **Open PDF** reads an invoice from a
-PDF, **Check XML** checks an e-invoice, and the files opened recently are
+PDF, **Check e-invoice** checks an e-invoice, and the files opened recently are
 listed below, up to ten. A file of the list is opened again by a click; its
 menu shows it in its folder or removes it from the list.
 
@@ -37,10 +38,9 @@ ribbon with two tabs:
 
 | Tab     | Group      | What it holds                                                       |
 | ------- | ---------- | ------------------------------------------------------------------- |
-| Invoice | File       | the start page, **Open PDF**, **Check XML**                         |
+| Invoice | File       | the start page, open, save, **Export**, **Check e-invoice**         |
 | Invoice | Changes    | undo and redo the changes of the draft                              |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| Invoice | Output     | **Export**: the e-invoice as an XML file                            |
 | View    | PDF        | show or hide the PDF, and show it on the right instead              |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
@@ -72,6 +72,19 @@ and nothing leaves the machine.
   same place, as bold print drawn twice does.
 
 What was read is a suggestion. Every value has to be reviewed.
+
+**A PDF that contains an e-invoice**, as ZUGFeRD and Factur-X do, is asked about
+first: check the e-invoice, or create a draft from the printed text. The same is
+asked for a file of the list and for one the program is started with. A scan can
+only be checked, as it holds no text to read.
+
+Some embedded data cannot be checked. The draft is then created at once, and a
+note above it says why:
+
+- The profiles MINIMUM and BASIC WL hold less than EN 16931 requires of an
+  invoice.
+- ZUGFeRD 1.0 is older than EN 16931.
+- Several e-invoices are embedded, or one that is damaged or larger than 32 MiB.
 
 ## The draft and its form
 
@@ -264,7 +277,7 @@ Ctrl stands for Command on macOS.
 | Key                | Does                                                        |
 | ------------------ | ----------------------------------------------------------- |
 | Ctrl+O             | read an invoice from a PDF                                  |
-| Ctrl+Shift+O       | check an e-invoice in XML                                   |
+| Ctrl+Shift+O       | check an e-invoice, in XML or embedded in a PDF             |
 | Ctrl+E             | export the e-invoice                                        |
 | Ctrl+B             | show or hide the PDF                                        |
 | Insert             | open **Add**                                                |
@@ -316,7 +329,8 @@ are used.
 
 ## Checking an invoice in the window
 
-1. Choose **Check XML** and select the file.
+1. Choose **Check e-invoice** and select the file: an XML file, or a PDF an
+   e-invoice is embedded in.
 2. The result is shown in the window.
 
 The result shows:
@@ -336,7 +350,11 @@ error makes the invoice invalid; a warning or a note does not.
 To check the same invoice as another profile, choose it in the list next to
 **Checked as**.
 
-A file that is not an invoice is not checked, and the reason is stated.
+Of a PDF only the embedded e-invoice is checked, not whether the printed pages
+show the same. The result says so.
+
+A file that is not an invoice is not checked, and the reason is stated. Nor is
+one of the profile MINIMUM or BASIC WL, or in ZUGFeRD 1.0.
 
 ## Checking invoices on the command line
 
@@ -347,7 +365,8 @@ doc2einvoice check invoice.xml
 doc2einvoice check first.xml second.xml invoices/
 ```
 
-A directory stands for every file in it and below it whose name ends in `.xml`.
+A directory stands for every file in it and below it whose name ends in `.xml`. A
+PDF is checked where it is named itself, by the e-invoice embedded in it.
 
 One line is printed per file, followed by the totals:
 
@@ -398,8 +417,9 @@ Started without any argument, the program opens its window.
 doc2einvoice invoice.xml
 ```
 
-Started with the name of a file, the program opens its window and checks that
-file at once, as if it had been chosen in the dialog. That is how a file manager
+Started with the name of a file, the program opens its window and that file at
+once, as if it had been chosen in the dialog: a PDF or a draft file is opened,
+anything else is checked as an e-invoice. That is how a file manager
 hands a file over ("Open with"). A file that does not exist or is no invoice is
 not checked, and the window states the reason.
 
@@ -440,8 +460,8 @@ in content or fail the legal requirements of a country. See the
   read.
 - Not every value of an invoice is found on its pages, and a value found can be
   wrong: the draft is a suggestion to review, field by field.
-- Only XML files are checked. An invoice embedded in a PDF (ZUGFeRD, Factur-X)
-  cannot be checked yet, and it is not compared with the page that shows it.
+- An invoice embedded in a PDF (ZUGFeRD, Factur-X) is checked by itself: it is not
+  compared with the pages that show it.
 - Only files in UTF-8 are read, up to 32 MiB, with elements nested up to 256
   levels deep.
 - Only the rules of EN 16931 and of XRechnung are included. An invoice that

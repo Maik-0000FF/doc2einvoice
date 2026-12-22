@@ -515,11 +515,12 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
     groups: [
-      // A file is opened, then saved; checking an XML is a work of its own.
+      // A file is opened, saved, and exported at the end; checking an
+      // e-invoice is a work of its own.
       {
         label: 'app.groupFile',
         icon: FileText,
-        items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'],
+        items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'export', 'check'],
         stays: 1,
       },
       // Undoing far to the left, where common office programs have it: it is
@@ -536,9 +537,6 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       // mandatory, so both stand before what adds them.
       { label: TAX_LAW_NAME, icon: Scale, items: ['taxLaw'] },
       { label: 'app.groupDraft', icon: Plus, items: ['add'] },
-      // At the end, as it is the last thing done with a draft: once its
-      // standard, its tax law and its fields are settled.
-      { label: 'app.groupOutput', icon: FileOutput, items: ['export'] },
     ],
   },
   {

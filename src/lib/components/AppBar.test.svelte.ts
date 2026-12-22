@@ -8,7 +8,7 @@
 // | ------------------------------------------ | ----------------------------------- |
 // | it is drawn                                | file menu, ribbon on "Invoice" with |
 // |                                            | open and check                      |
-// | click on "Check XML" in the ribbon         | `check` reported                    |
+// | click on "Check e-invoice" in the ribbon   | `check` reported                    |
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
 // | the tab "View"                             | the PDF and its side, the           |
@@ -215,14 +215,14 @@ describe('AppBar', () => {
       'Save',
       'Save as',
       'Save all',
-      'Check XML',
+      'Export',
+      'Check e-invoice',
       'Undo',
       'Redo',
       'EN 16931',
       'XRechnung',
       'Tax law',
       'Add',
-      'Export',
     ]);
   });
 
@@ -377,7 +377,7 @@ describe('AppBar', () => {
 
   it('reports the action of a button of the ribbon', () => {
     draw(STATES);
-    ribbonButton('Check XML')?.click();
+    ribbonButton('Check e-invoice')?.click();
     expect(reported).toEqual(['check']);
   });
 

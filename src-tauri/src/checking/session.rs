@@ -116,6 +116,7 @@ mod tests {
         Arc::new(Document {
             file_name: name.to_owned(),
             text: String::new(),
+            embedded: false,
         })
     }
 

@@ -192,6 +192,7 @@ describe('the dialog', () => {
         kind: 'rejected',
         check: {
           fileName: 'invoice.xml',
+          embedded: false,
           syntax: 'ubl',
           profile: 'en16931',
           specificationIdentifier: null,

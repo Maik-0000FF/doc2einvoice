@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { revealExport } from '#lib/ipc/export-invoice.ts';
   import type { HistoryAnswer } from '#lib/draft/save-questions.ts';
   import RecoveryQuestion from '#lib/components/RecoveryQuestion.svelte';
+  import HoldsInvoiceQuestion from '#lib/components/HoldsInvoiceQuestion.svelte';
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
   import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
@@ -91,12 +92,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import { checkInvoice, checkStartFile } from '#lib/ipc/check-invoice.ts';
+  import { checkAsked, checkInvoice } from '#lib/ipc/check-invoice.ts';
+  import { openStartFile } from '#lib/ipc/start-file.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
   import { AskOnce } from '#lib/app/ask-once.ts';
   import { LeaveGuard } from '#lib/app/leave.ts';
   import {
     answerOpenElsewhere,
+    draftAsked,
+    type HoldsInvoice,
+    type HoldsInvoiceAnswer,
     backupsLeft,
     discardBackup,
     draftInvoice,
@@ -332,6 +337,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | failed      | the text of the core, the same way                     |
   // | open        | the question whether to open it read-only, anyway or   |
   // | elsewhere   | not; the answer is read like any file asked for        |
+  // | holds an    | the question whether to check it or to make a draft of |
+  // | invoice     | the printed text                                       |
   async function read(request: () => Promise<DraftOutcome>): Promise<void> {
     reads += 1;
     try {
@@ -373,6 +380,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'gone':
         openError = i18n.t('draft.gone');
         return;
+      case 'holdsInvoice':
+        openError = undefined;
+        // One question is asked at a time, as below.
+        answerHolding?.('cancel');
+        holdingAsked = outcome;
+        answerHolding = (answer: HoldsInvoiceAnswer) => {
+          if (answer === 'check') {
+            void check(() => checkAsked(outcome.asked));
+          } else {
+            void read(() => draftAsked(outcome.asked, answer === 'cancel'));
+          }
+        };
+        return;
       case 'openElsewhere':
         openError = undefined;
         // A question still open for another file is cancelled: one is
@@ -385,21 +405,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // The PDF that holds an e-invoice, while its question is open, and what is
+  // told the answer, in the same way.
+  let holdingAsked = $state<HoldsInvoice>();
+  let answerHolding: ((answer: HoldsInvoiceAnswer) => void) | undefined;
+
   // The draft file another window holds, while its question is open, and
   // what is told the answer. Every answer, Cancel too, goes to the core,
   // which lets go of the file it kept to be asked about.
   let elsewhereAsked = $state<OpenElsewhere>();
   let answerElsewhere: ((answer: OpenElsewhereAnswer) => void) | undefined;
 
-  // A request that resolves to nothing had nothing to check, as the start
-  // of the program without a file.
-  async function check(request: () => Promise<CheckOutcome | null>): Promise<void> {
+  async function check(request: () => Promise<CheckOutcome>): Promise<void> {
     checks += 1;
     try {
-      const outcome = await readInTurn(request);
-      if (outcome !== null) {
-        takeCheck(outcome);
-      }
+      takeCheck(await readInTurn(request));
     } catch (error) {
       openError = i18n.t('check.failed', { detail: String(error) });
     } finally {
@@ -427,10 +447,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // holds from a window loaded before, first of all, so that no file counts
   // as open without a tab. A core that cannot be told keeps what it holds.
   void readInTurn(releaseDocuments).catch(() => undefined);
-  // Asked once, when the window comes up.
-  void check(checkStartFile).finally(() => {
-    starting = false;
-  });
+  // Asked once, when the window comes up. Without a file there is nothing to
+  // take.
+  async function openAtStart(): Promise<void> {
+    checks += 1;
+    try {
+      const opened = await readInTurn(openStartFile);
+      if (opened?.kind === 'draft') {
+        takeDraft(opened.outcome);
+      } else if (opened !== null) {
+        takeCheck(opened.outcome);
+      }
+    } catch (error) {
+      // What the file is was not told: the text fits every kind.
+      openError = i18n.t('app.openFailed', { detail: String(error) });
+    } finally {
+      checks -= 1;
+      starting = false;
+    }
+  }
+  void openAtStart();
 
   function openRecent(entry: RecentEntry): void {
     if (entry.kind === 'pdf' || entry.kind === 'draft') {
@@ -1268,6 +1304,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     now={backupsAskedAt}
     onrecover={recover}
     ondiscard={discardLeft}
+  />
+  <HoldsInvoiceQuestion
+    bind:asked={holdingAsked}
+    onanswer={(answer: HoldsInvoiceAnswer) => {
+      const told = answerHolding;
+      answerHolding = undefined;
+      told?.(answer);
+    }}
   />
   <OpenElsewhereQuestion
     bind:asked={elsewhereAsked}

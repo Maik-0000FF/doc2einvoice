@@ -23,6 +23,7 @@ use super::pages::Original;
 use super::saved_history::HistoryDropped;
 use super::text::PageText;
 use super::view::DraftPage;
+use crate::checking::embedded::EmbeddedNote;
 use crate::documents::{DocumentId, normalized};
 use crate::file::FileStamp;
 
@@ -104,6 +105,9 @@ pub struct Held {
     /// saved to it last; none where that is not known, as for a draft taken
     /// up from its backup.
     pub saved_stamp: Option<FileStamp>,
+    /// What the PDF embeds in the way of an invoice that is not checked, noted
+    /// when it was read; none for a draft opened from its draft file.
+    pub embedded: Option<EmbeddedNote>,
     /// Whether the draft was opened read-only: another window held its
     /// draft file. It is never saved over that file and holds no lock on
     /// it; saving asks for a new file, and the draft is its own from then.
@@ -144,6 +148,7 @@ impl Held {
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,
+            embedded: None,
             read_only: false,
         };
         let mut read = read;

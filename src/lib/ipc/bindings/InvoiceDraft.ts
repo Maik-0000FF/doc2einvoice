@@ -2,6 +2,7 @@
 import type { ConversionKind } from "./ConversionKind";
 import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
+import type { EmbeddedNote } from "./EmbeddedNote";
 import type { GroupPlace } from "./GroupPlace";
 import type { GroupProblem } from "./GroupProblem";
 import type { HistoryNote } from "./HistoryNote";
@@ -94,6 +95,11 @@ readOnly: boolean,
  * there or was not taken up.
  */
 historyNote: HistoryNote | null, 
+/**
+ * What the PDF embeds in the way of an invoice that is not checked: the
+ * draft was made of the printed text.
+ */
+embeddedNote: EmbeddedNote | null, 
 /**
  * The tax law of the draft: the one chosen, the country found, which law
  * is checked, and if none is, why: the interface says so, as a draft

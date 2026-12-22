@@ -56,13 +56,16 @@ import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
-import { CHECK_INVOICE_COMMAND, CHECK_START_FILE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { CHECK_ASKED_COMMAND, CHECK_INVOICE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { OPEN_START_FILE_COMMAND } from '#lib/ipc/start-file.ts';
+import type { StartOutcome } from '#lib/ipc/bindings/StartOutcome.ts';
 import { CLIPBOARD_TEXT_COMMAND, COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 import { KEEP_SETTINGS_COMMAND } from '#lib/ipc/settings.ts';
 import { CLOSE_ASKED_EVENT, CLOSE_WINDOW_ANYWAY_COMMAND } from '#lib/ipc/close-window.ts';
 import {
   BACKUPS_LEFT_COMMAND,
   CLOSE_DRAFT_COMMAND,
+  DRAFT_ASKED_COMMAND,
   DRAFT_INVOICE_COMMAND,
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
@@ -156,6 +159,7 @@ function draftOf(
     savedName,
     readOnly: false,
     historyNote: null,
+    embeddedNote: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -172,6 +176,7 @@ function draftOf(
 function checkOf(fileName: string, findings: number): InvoiceCheck {
   return {
     fileName,
+    embedded: false,
     syntax: 'ubl',
     profile: 'en16931',
     specificationIdentifier: null,
@@ -196,6 +201,8 @@ let asksHistory = false;
 let done: string[];
 // Every command it was given, in order.
 let calls: string[];
+// What the program was started with, as the core opened it.
+let startedWith: StartOutcome | null = null;
 // What the clipboard of the system holds, and what was put on it, in order.
 let clipboard: string | null;
 let copied: string[];
@@ -214,8 +221,14 @@ function core(command: string, payload?: InvokeArgs): unknown {
     case RECENT_FILES_COMMAND:
     case BACKUPS_LEFT_COMMAND:
       return [];
-    case CHECK_START_FILE_COMMAND:
-      return null;
+    case OPEN_START_FILE_COMMAND:
+      return startedWith;
+    case CHECK_ASKED_COMMAND:
+    case DRAFT_ASKED_COMMAND: {
+      const cancelled = args?.['cancel'] === true;
+      done.push(`${command} ${String(args?.['asked'])}${cancelled ? ' cancelled' : ''}`);
+      return cancelled ? { kind: 'cancelled' } : (toOpen.shift() ?? { kind: 'cancelled' });
+    }
     case KEEP_SETTINGS_COMMAND:
       return args?.['settings'];
     case DRAFT_INVOICE_COMMAND:
@@ -809,6 +822,62 @@ describe('saving all drafts', () => {
   });
 });
 
+describe('a PDF that holds an e-invoice', () => {
+  const holding = (canDraft: boolean): DraftOutcome => ({
+    kind: 'holdsInvoice',
+    asked: 7,
+    name: 'march.pdf',
+    canDraft,
+  });
+  const press = async (label: string): Promise<void> => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+      (each) => each.textContent.trim() === label,
+    );
+    expect(button, label).toBeDefined();
+    button?.click();
+    await settled();
+  };
+
+  it('is checked where the user wants that', async () => {
+    toOpen.push(holding(true), {
+      kind: 'checked',
+      id: 2,
+      check: { ...checkOf('march.pdf', 0), embedded: true },
+    });
+    await openDraft();
+    expect(dialog()?.textContent).toContain('march.pdf');
+    await press(i18n.t('app.check'));
+    expect(done).toEqual(['check_asked 7']);
+    expect(dialog()).toBeNull();
+    expect(document.body.textContent).toContain(i18n.t('check.verdict.embedded'));
+  });
+
+  it('becomes a draft where the user wants that, and nothing where it is cancelled', async () => {
+    toOpen.push(holding(true), { kind: 'drafted', draft: draftOf(3, 'march.pdf', false) });
+    await openDraft();
+    await press(i18n.t('embedded.draft'));
+    expect(done).toEqual(['draft_asked 7']);
+    toOpen.push(holding(true));
+    await openDraft();
+    await press(i18n.t('embedded.cancel'));
+    expect(done).toEqual(['draft_asked 7', 'draft_asked 7 cancelled']);
+  });
+
+  it('is asked about as well where the program is started with it', async () => {
+    startedWith = { kind: 'draft', outcome: holding(false) };
+    try {
+      if (component !== undefined) {
+        await unmount(component);
+      }
+      component = mount(Page, { target });
+      await settled();
+      expect(dialog()?.textContent).toContain(i18n.t('embedded.scan', { name: 'march.pdf' }));
+    } finally {
+      startedWith = null;
+    }
+  });
+});
+
 describe('exporting the e-invoice', () => {
   function there<Kind extends Element>(found: Kind | null | undefined): Kind {
     if (found === null || found === undefined) {
@@ -878,7 +947,7 @@ describe('the window as it starts', () => {
   it('lets go of what the core holds before it opens anything', () => {
     const release = calls.indexOf(RELEASE_DOCUMENTS_COMMAND);
     expect(release).toBeGreaterThanOrEqual(0);
-    expect(release).toBeLessThan(calls.indexOf(CHECK_START_FILE_COMMAND));
+    expect(release).toBeLessThan(calls.indexOf(OPEN_START_FILE_COMMAND));
   });
 });
 

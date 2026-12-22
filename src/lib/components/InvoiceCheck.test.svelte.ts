@@ -38,6 +38,7 @@ vi.mock('#lib/ipc/check-invoice.ts', () => ({
 function result(fileName: string, profile: ProfileKind = 'en16931'): Check {
   return {
     fileName,
+    embedded: false,
     syntax: 'ubl',
     profile,
     specificationIdentifier: null,

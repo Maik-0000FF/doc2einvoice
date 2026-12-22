@@ -10,6 +10,7 @@ import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { EmbeddedNote } from '#lib/ipc/bindings/EmbeddedNote.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
@@ -24,6 +25,7 @@ import {
   hintText,
   type HintWords,
   editRefusalMessage,
+  embeddedNoteMessages,
   stepFailureMessage,
   occurrenceNumber,
   ORIGIN_KEYS,
@@ -269,6 +271,7 @@ describe('the texts of the conversion', () => {
       savedName: null,
       readOnly: false,
       historyNote: null,
+      embeddedNote: null,
       taxLaw: {
         choice: { kind: 'automatic' },
         detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -902,4 +905,26 @@ describe('hintFormula', () => {
     expect(hintCountMessage(1)).toEqual({ name: 'draft.recalculated.countOne' });
     expect(hintCountMessage(3)).toEqual({ name: 'draft.recalculated.count', values: { count: 3 } });
   });
+});
+
+// Every note on an embedded invoice says what it is, and that the draft was
+// made of the printed text, with every value its texts ask for.
+it.each<EmbeddedNote>([
+  { kind: 'lessThanInvoice', profile: 'minimum' },
+  { kind: 'lessThanInvoice', profile: 'basicWl' },
+  { kind: 'zugferd1' },
+  { kind: 'several' },
+  { kind: 'damaged' },
+  { kind: 'tooLarge', limitBytes: 32 * 1024 * 1024 },
+])('says of an embedded invoice of $kind why it is not checked', (note) => {
+  const messages = embeddedNoteMessages(note);
+  expect(messages.at(-1)).toEqual({ name: 'embedded.note.madeOfText' });
+  expect(messages).toHaveLength(2);
+  for (const { name, values } of messages) {
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale][name]), `${locale} ${name}`).toEqual(
+        new Set(Object.keys(values ?? {})),
+      );
+    }
+  }
 });

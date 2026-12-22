@@ -73,10 +73,13 @@ enum Entry {
 /// |----------------------------------------|------------------------------------|
 /// | a file                                 | its verdict                        |
 /// | a file that is no invoice              | not checked, with the reason       |
+/// | a PDF                                  | the verdict of the invoice embedded |
+/// |                                        | in it, or not checked              |
 /// | nothing, or a file that is unreadable  | not checked, with the reason       |
 /// | a directory                            | the verdict of every file in it or |
 /// |                                        | below it whose extension is `xml`, |
 /// |                                        | in any case of letters, sorted     |
+/// | a PDF in a directory                   | left out, as any other file        |
 /// | a directory without such a file        | not checked: nothing found         |
 /// | a directory that cannot be listed      | not checked, the others go on      |
 /// | a directory with an entry the system   | not checked, once per such entry;  |
@@ -284,6 +287,20 @@ fn reason(refusal: &Refusal) -> String {
         Refusal::UnsupportedDocument { element } => {
             format!("the document element `{element}` is no invoice in UBL or CII")
         }
+        Refusal::LessThanInvoice { profile } => format!(
+            "the profile {} holds less than an invoice of EN 16931",
+            profile.name()
+        ),
+        Refusal::Zugferd1 => "ZUGFeRD 1.0 is not supported".to_owned(),
+        Refusal::NoEmbeddedInvoice => "no e-invoice is embedded in the PDF".to_owned(),
+        Refusal::SeveralInvoices => "several e-invoices are embedded in the PDF".to_owned(),
+        Refusal::EmbeddedDamaged => "the e-invoice embedded in the PDF cannot be read".to_owned(),
+        Refusal::EmbeddedTooLarge { limit_bytes } => format!(
+            "the e-invoice embedded in the PDF is larger than {} MiB",
+            limit_bytes / BYTES_PER_MEBIBYTE
+        ),
+        Refusal::EncryptedPdf => "the PDF needs a password".to_owned(),
+        Refusal::DamagedPdf => "the PDF is damaged".to_owned(),
         Refusal::NothingToCheck => "there is nothing to check".to_owned(),
         Refusal::Internal => "the check failed inside the program".to_owned(),
     }
@@ -300,6 +317,7 @@ mod tests {
 
     use super::{BatchRequest, Tally, run, single_line, write_check};
     use crate::app_info::Publication;
+    use crate::checking::embedded::testing::{MINIMUM, cii, pdf_with};
     use crate::checking::outcome::{
         InvoiceCheck, ProfileKind, RuleCoverageKind, RuleNote, RuleSetCheck, SchemaNote,
         SeverityKind, SyntaxKind,
@@ -323,6 +341,39 @@ mod tests {
         }
         fs::write(&path, content)?;
         Ok(path)
+    }
+
+    /// A PDF named is checked by the invoice embedded in it; one in a directory
+    /// is left out, so that a run over a directory covers what it always did.
+    #[test]
+    fn a_pdf_is_checked_where_it_is_named() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let place = |name: &str, bytes: Vec<u8>| -> io::Result<PathBuf> {
+            let path = directory.path().join(name);
+            fs::write(&path, bytes)?;
+            Ok(path)
+        };
+        let ubl = place("a.pdf", pdf_with(&[("a.xml", EMPTY_INVOICE.as_bytes())]))?;
+        let minimum = place("b.pdf", pdf_with(&[("b.xml", cii(MINIMUM).as_bytes())]))?;
+        let plain = place("c.pdf", pdf_with(&[]))?;
+        let (lines, tally) = lines(&request(&[&ubl, &minimum, &plain]))?;
+        assert!(lines[0].contains("does not conform"), "{lines:?}");
+        assert!(
+            lines[1].ends_with("the profile MINIMUM holds less than an invoice of EN 16931"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[2].ends_with("no e-invoice is embedded in the PDF"),
+            "{lines:?}"
+        );
+        assert_eq!((tally.failing, tally.not_checked), (1, 2));
+
+        let (lines, _) = self::lines(&request(&[directory.path()]))?;
+        assert!(
+            lines[0].ends_with("the directory contains no XML file"),
+            "{lines:?}"
+        );
+        Ok(())
     }
 
     fn lines(request: &BatchRequest) -> io::Result<(Vec<String>, Tally)> {
@@ -512,6 +563,7 @@ mod tests {
     fn every_finding_is_one_line_and_an_unevaluated_rule_says_so() -> io::Result<()> {
         let check = InvoiceCheck {
             file_name: "a.xml".to_owned(),
+            embedded: false,
             syntax: SyntaxKind::Ubl,
             profile: ProfileKind::En16931,
             specification_identifier: None,

@@ -107,6 +107,9 @@ function shownButtons(): HTMLElement[][] {
   );
 }
 
+/** How many buttons the first group of the first tab holds. */
+const FILE_BUTTONS = RIBBON[0]?.groups[0]?.items.length ?? 0;
+
 /** The button "Add", which opens a list, where its group stands in the row. */
 function addButton(): HTMLElement | undefined {
   const at = RIBBON[0]?.groups.findIndex((group) => group.items.includes('add')) ?? -1;
@@ -339,11 +342,11 @@ describe('the ribbon in a narrow window', () => {
 
   it('takes the last button of the fullest group first', async () => {
     let width = WIDE ?? HEIGHT;
-    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+    while (shownButtons()[0]?.length === FILE_BUTTONS && width > NARROW) {
       width -= 20;
       await widen(width);
     }
-    expect(shownButtons().map((group) => group.length)).toEqual([5, 2, 2, 1, 1, 1]);
+    expect(shownButtons().map((group) => group.length)).toEqual([FILE_BUTTONS - 1, 2, 2, 1, 1]);
 
     const name = all('.ribbon-row__name button')[0];
     name?.click();
@@ -385,7 +388,7 @@ describe('the ribbon in a narrow window', () => {
   it('hands the focus of a button that gives way to the name of its group', async () => {
     shownButtons()[0]?.at(-1)?.focus();
     let width = WIDE ?? HEIGHT;
-    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+    while (shownButtons()[0]?.length === FILE_BUTTONS && width > NARROW) {
       width -= 20;
       await widen(width);
     }
@@ -465,7 +468,7 @@ describe('the ribbon in a narrow window', () => {
     press('Insert');
     await tick();
     flushSync();
-    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+    while (shownButtons()[0]?.length === FILE_BUTTONS && width > NARROW) {
       width -= 10;
       await widen(width);
       // Until the row gives way, its end may leave the window and close the

@@ -14,7 +14,20 @@ draft: InvoiceDraft, } | { "kind": "refused",
 /**
  * Why not.
  */
-refusal: DraftRefusal, } | { "kind": "open", 
+refusal: DraftRefusal, } | { "kind": "holdsInvoice", 
+/**
+ * What names the request in the answer; the path stays in the core.
+ */
+asked: number, 
+/**
+ * The name of the PDF, without its directory.
+ */
+name: string, 
+/**
+ * Whether its pages show text a draft can be made of; a scan does
+ * not.
+ */
+canDraft: boolean, } | { "kind": "open", 
 /**
  * The identifier of that draft.
  */

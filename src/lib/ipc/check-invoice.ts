@@ -9,24 +9,21 @@ import type { ProfileKind } from './bindings/ProfileKind.ts';
 // Names of the commands as registered by the application core.
 export const CHECK_INVOICE_COMMAND = 'check_invoice';
 export const CHECK_INVOICE_AGAIN_COMMAND = 'check_invoice_again';
-export const CHECK_START_FILE_COMMAND = 'check_start_file';
+export const CHECK_ASKED_COMMAND = 'check_asked';
 export const CLOSE_CHECK_COMMAND = 'close_check';
 
 /**
- * Lets the user choose an invoice file and checks it. The application core
- * opens the file dialog; no path passes through the interface.
+ * Lets the user choose an invoice, an XML file or a PDF it is embedded in, and
+ * checks it. The application core opens the file dialog; no path passes
+ * through the interface.
  */
 export function checkInvoice(): Promise<CheckOutcome> {
   return invoke<CheckOutcome>(CHECK_INVOICE_COMMAND);
 }
 
-/**
- * Checks the file the program was started with. Resolves to `null` if it was
- * started without a file, or if the file was asked for before. The path stays
- * in the application core here as well.
- */
-export function checkStartFile(): Promise<CheckOutcome | null> {
-  return invoke<CheckOutcome | null>(CHECK_START_FILE_COMMAND);
+/** Checks the e-invoice embedded in the PDF asked about as `asked`. */
+export function checkAsked(asked: number): Promise<CheckOutcome> {
+  return invoke<CheckOutcome>(CHECK_ASKED_COMMAND, { asked });
 }
 
 /** Checks the invoice of the check named again, as the given profile. */
