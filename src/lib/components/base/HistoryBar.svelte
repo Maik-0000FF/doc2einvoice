@@ -39,24 +39,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a step dragged                                 | a line where it would go; let go, it  |
   // |                                                | goes there, unless that is its place  |
   // | a right click on the transport                 | its menu                              |
+  // | a folder clicked, or Enter on it               | its steps are shown, or hidden again; |
+  // |                                                | folded at first, and no action        |
+  // | a right click, the key of the menu, Shift+F10  | its menu                              |
+  // | on a folder                                    |                                       |
+  // | F2 on a step or a folder, or `rename`          | a field over it for its name: Enter   |
+  // |                                                | or leaving takes it, Escape does not  |
+  // | the marker in a folder folded                  | stands right after the folder         |
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import SkipBack from '@lucide/svelte/icons/skip-back';
   import SkipForward from '@lucide/svelte/icons/skip-forward';
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
-  import { MAC_OS } from './actions.ts';
+  import { MAC_OS, type Say } from './actions.ts';
   import { announce } from './announce.ts';
   import Button from './Button.svelte';
   import { dragStarted } from './dock.ts';
   import HistoryChip from './HistoryChip.svelte';
+  import HistoryFolder from './HistoryFolder.svelte';
   import {
     chosenAfter,
-    contentWidth,
+    dropAt,
     dropChangesNothing,
     dropLine,
     EDGE_TOKENS,
@@ -64,13 +73,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     edgeRoll,
     grabWidth,
     HISTORY_TOKENS,
+    type HistoryDrop,
+    type HistoryFolderShown,
     type HistoryGeometry,
+    historyItems,
+    type HistoryNamed,
     type HistoryStepShown,
     type HistoryTexts,
+    markerMiddle,
+    NAME_WIDTH_TOKEN,
+    placeHistory,
     DROP_GAP_TOKEN,
     PLAY_TOKEN,
     slotAt,
-    slotMiddle,
     transportSlot,
   } from './history-bar.ts';
   import type { IconDrawing } from './icon.ts';
@@ -79,13 +94,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MenuEntry } from './menu.ts';
   import { MAIN_BUTTON } from './pointer.ts';
   import { scrollArea } from './scroll-area.ts';
+  import TextField from './TextField.svelte';
   import { toolbarMove } from './toolbar.ts';
   import Tooltip from './Tooltip.svelte';
 
   const {
     steps,
+    folders,
     marker,
     texts,
+    say,
     playShown = true,
     onseek,
     onshow,
@@ -95,13 +113,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ondelete,
     onedit,
     onreorder,
+    onrename,
+    onungroup,
     controls,
     oncontrol,
   }: {
     steps: readonly HistoryStepShown[];
+    /** The folders the steps lie in; the steps of each follow one another. */
+    folders: readonly HistoryFolderShown[];
     /** The slot of the marker: how many steps stand before it. */
     marker: number;
     texts: HistoryTexts;
+    /** How the field of a name gets the texts of its menu. */
+    say: Say;
     /** Whether the transport shows its button that plays. */
     playShown?: boolean;
     /** Sets the marker to a slot; `moving` while the movement goes on. */
@@ -117,8 +141,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ondelete: (chosen: readonly number[]) => void;
     /** A step is to be edited. */
     onedit: (id: number) => void;
-    /** A step is to go to a slot, on a side of the marker where it is the marker's. */
-    onreorder: (id: number, slot: number, before: boolean) => void;
+    /**
+     * A step is to go to a slot, on a side of the marker where it is the
+     * marker's, and into a folder or outside all.
+     */
+    onreorder: (id: number, slot: number, before: boolean, into: number | null) => void;
+    /** A step or a folder is to be named; answers whether that was taken. */
+    onrename: (named: HistoryNamed, name: string) => Promise<boolean>;
+    /** A folder is to be taken away, its steps left. */
+    onungroup: (id: number) => void;
     /** The entries of the menu of the transport. */
     controls: () => readonly MenuEntry<string>[];
     oncontrol: (entry: string) => void;
@@ -151,8 +182,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The playing: the timer of the next step, and the slot the marker was
   // sent to last, so that a change made otherwise stops it.
   let playing = $state<{ timer: ReturnType<typeof setTimeout>; sent: number }>();
-  // The step the keys reach in the steps.
+  // The tile the keys reach, a step or a folder, by its place among the items.
   let focusAt = $state(0);
+  // The folders open; every other one is folded.
+  const opened = new SvelteSet<number>();
+  // How wide each folder is drawn, once that is known.
+  const widths = new SvelteMap<number, number>();
+  const items = $derived(historyItems(steps, folders, opened));
+  // What is being named, in a field over its tile.
+  let naming = $state<HistoryNamed>();
   // The steps chosen, in the order of the steps, and the one a range is
   // counted from. Steps that went are no longer chosen.
   let chosen = $state<readonly number[]>([]);
@@ -168,19 +206,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A step pressed, and once it is dragged where it would go; the click that
   // ends a drag is no click.
   let pressed: { id: number; at: number; x: number; y: number } | undefined;
-  let moved = $state<{ id: number; at: number; slot: number; before: boolean }>();
+  let moved = $state<{ id: number; at: number; drop: HistoryDrop | undefined }>();
   let swallowClick = false;
   // The menu open: of the steps or of the transport, where it was asked.
   let menuAt = $state<{
-    kind: 'steps' | 'controls';
+    kind: 'steps' | 'folder' | 'controls';
     x: number;
     y: number;
     chosen: readonly number[];
+    folder?: number | undefined;
   }>();
   let menuPoint = $state<HTMLElement>();
   let menuShown = $state<{ openMenu: () => boolean }>();
   let bar = $state<HTMLElement>();
-  // The steps as their blocks, to give the focus to.
+  // The tiles as their blocks, to give the focus to.
   const chips: ({ focus: () => void } | undefined)[] = [];
 
   const count = $derived(steps.length);
@@ -197,6 +236,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       step: length(HISTORY_TOKENS.step),
       pitch: length(HISTORY_TOKENS.pitch),
       gutter: length(HISTORY_TOKENS.gutter),
+      tray: length(HISTORY_TOKENS.tray),
       marker: length(HISTORY_TOKENS.marker),
       grab: length(HISTORY_TOKENS.grab),
       grabEnd: length(HISTORY_TOKENS.grabEnd),
@@ -329,15 +369,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The marker goes where the pointer is, and the draft with it; a step
   // dragged shows where it would go.
   function follow(): void {
-    const shape = geometry();
-    if (shape === undefined || pointerX === undefined) {
+    if (places === undefined || pointerX === undefined) {
       return;
     }
-    const { slot, before } = slotAt(along(pointerX), count, marker, shape);
+    const x = along(pointerX);
     if (moved !== undefined) {
-      moved = { ...moved, slot, before };
+      moved = { ...moved, drop: dropAt(x, marker, places) };
       return;
     }
+    const slot = slotAt(x, draggedFrom, places);
     if (dragged !== undefined && slot !== dragged) {
       dragged = slot;
       void onseek(slot, true);
@@ -370,7 +410,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (!dragStarted(event.clientX - pressed.x, event.clientY - pressed.y)) {
         return;
       }
-      moved = { id: pressed.id, at: pressed.at, slot: pressed.at, before: true };
+      moved = { id: pressed.id, at: pressed.at, drop: undefined };
     }
     pointerX = event.clientX;
     follow();
@@ -390,7 +430,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       pointerX = event.clientX;
       follow();
     }
-    const drop = moved;
+    const ended = moved;
     pressed = undefined;
     moved = undefined;
     pointerX = undefined;
@@ -398,12 +438,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       cancelAnimationFrame(rolling.frame);
       rolling = undefined;
     }
-    if (drop === undefined || cancelled) {
+    if (ended === undefined || cancelled) {
       return;
     }
     swallowClick = true;
-    if (!dropChangesNothing(drop.at, drop.slot, drop.before, marker)) {
-      onreorder(drop.id, drop.slot, drop.before);
+    const { id, at, drop } = ended;
+    if (drop !== undefined && !dropChangesNothing(at, folderOf(at), drop, marker)) {
+      onreorder(id, drop.slot, drop.before, drop.into);
     }
   }
 
@@ -412,8 +453,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | alone                          | it alone; its field shown              |
   // | with Ctrl, with Shift          | as history-bar.ts says                 |
   // | right after a drag             | nothing: that was no click             |
-  function clickStep(event: MouseEvent, id: number, at: number): void {
-    focusAt = at;
+  function clickStep(event: MouseEvent, id: number, item: number): void {
+    focusAt = item;
     if (swallowClick) {
       swallowClick = false;
       return;
@@ -432,9 +473,154 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** The folder a step lies in, by the place of the step. */
+  function folderOf(at: number): number | null {
+    return steps[at]?.folder ?? null;
+  }
+
+  // | A folder           | A click, or Enter on it |
+  // | ------------------ | ----------------------- |
+  // | folded             | shows what it holds     |
+  // | open               | hides it again          |
+  function toggleFolder(id: number): void {
+    if (!opened.delete(id)) {
+      opened.add(id);
+    }
+  }
+
+  // The item of a folder, and what its menu does with it.
+  function folderItem(id: number): Extract<(typeof items)[number], { kind: 'folder' }> | undefined {
+    return items.find((item) => item.kind === 'folder' && item.id === id) as
+      Extract<(typeof items)[number], { kind: 'folder' }> | undefined;
+  }
+
+  // What the menu of a folder offers, in the order of the model.
+  type FolderEntry = 'fold' | 'rename' | 'ungroup' | 'select' | 'markerHere';
+  function folderMenu(id: number): MenuEntry<FolderEntry>[] {
+    const entry = (name: FolderEntry, label: string, keys?: string): MenuEntry<FolderEntry> => ({
+      kind: 'item',
+      id: name,
+      label,
+      keys,
+      disabled: false,
+    });
+    return [
+      entry('fold', opened.has(id) ? texts.fold : texts.unfold),
+      entry('rename', texts.rename, KEY.F2),
+      entry('ungroup', texts.ungroup),
+      { kind: 'separator' },
+      entry('select', texts.selectSteps),
+      entry('markerHere', texts.markerHere),
+    ];
+  }
+
+  function chooseFolderEntry(entry: FolderEntry, id: number): void {
+    const folder = folderItem(id);
+    if (folder === undefined) {
+      return;
+    }
+    switch (entry) {
+      case 'fold':
+        toggleFolder(id);
+        return;
+      case 'rename':
+        void rename({ kind: 'folder', id });
+        return;
+      case 'ungroup':
+        onungroup(id);
+        return;
+      case 'select':
+        chosen = steps.slice(folder.first, folder.end).map((step) => step.id);
+        chosenFrom = chosen[0];
+        return;
+      case 'markerHere':
+        stop();
+        void settle(folder.end);
+        return;
+    }
+  }
+
+  /**
+   * Opens the field that names a step or a folder, over its tile, with the
+   * name it has; nothing where its tile is not shown.
+   */
+  export async function rename(named: HistoryNamed): Promise<void> {
+    // A folder just made is drawn first.
+    await tick();
+    if (startOf(named) === undefined) {
+      return;
+    }
+    naming = named;
+    await tick();
+    const field = bar?.querySelector<HTMLInputElement>('.history-bar__name input');
+    field?.focus();
+    field?.select();
+  }
+
+  // Where the tile of a step or a folder begins in the steps, where it is shown.
+  function startOf({ kind, id }: HistoryNamed): number | undefined {
+    return places?.items.find(({ item }) =>
+      item.kind === 'step'
+        ? kind === 'step' && steps[item.at]?.id === id
+        : kind === 'folder' && item.id === id,
+    )?.start;
+  }
+
+  // The name of what is being named, as it is shown.
+  const nameNow = $derived(
+    naming?.kind === 'step'
+      ? steps.find((step) => step.id === naming?.id)?.hint.name
+      : folders.find((folder) => folder.id === naming?.id)?.name,
+  );
+
+  // Where its field stands in the bar: over its tile, held within the bar.
+  const nameAt = $derived.by(() => {
+    if (naming === undefined || strip === undefined || bar === undefined) {
+      return undefined;
+    }
+    const start = startOf(naming);
+    if (start === undefined) {
+      return undefined;
+    }
+    const area = strip.getBoundingClientRect();
+    const left = area.left - bar.getBoundingClientRect().left;
+    const width =
+      Number.parseFloat(getComputedStyle(strip).getPropertyValue(NAME_WIDTH_TOKEN)) || 0;
+    // Within the steps, also where the tile is scrolled half out of them.
+    const most = left + Math.max(0, area.width - width);
+    return Math.min(most, Math.max(left, left + start - strip.scrollLeft));
+  });
+
+  // The field is left: by Enter, Escape or the focus, with what it reported
+  // before. The keys go back to the tile.
+  function endNaming(back: boolean): void {
+    const named = naming;
+    if (named === undefined) {
+      return;
+    }
+    naming = undefined;
+    if (back) {
+      const at = items.findIndex((item) =>
+        item.kind === 'step'
+          ? named.kind === 'step' && steps[item.at]?.id === named.id
+          : named.kind === 'folder' && item.id === named.id,
+      );
+      if (at >= 0) {
+        focusAt = at;
+        chips[at]?.focus();
+      }
+    }
+  }
+
   // The menu of the steps, at a point of the bar: a step not chosen is
   // chosen alone first, as the model does.
-  function askMenu(kind: 'steps' | 'controls', x: number, y: number, id?: number): void {
+  function askMenu(
+    kind: 'steps' | 'folder' | 'controls',
+    x: number,
+    y: number,
+    asked?: number,
+  ): void {
+    const id = kind === 'steps' ? asked : undefined;
     if (bar === undefined) {
       return;
     }
@@ -444,7 +630,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const box = bar.getBoundingClientRect();
     flushSync(() => {
-      menuAt = { kind, x: x - box.left, y: y - box.top, chosen };
+      menuAt = {
+        kind,
+        x: x - box.left,
+        y: y - box.top,
+        chosen,
+        folder: kind === 'folder' ? asked : undefined,
+      };
     });
     flushSync();
     if (menuShown?.openMenu() !== true) {
@@ -488,6 +680,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | The drag of the marker ends      | The marker                          |
   // | -------------------------------- | ----------------------------------- |
   // | let go                           | stays where it is let go: one action |
+  // | let go where it was taken, also  | stays in its slot: no action         |
+  // | as one hidden in a folder folded |                                      |
   // | taken by the system (cancelled)  | goes back where it stood: no action |
   function dropped(event: PointerEvent): void {
     if (dragged === undefined) {
@@ -497,13 +691,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       cancelAnimationFrame(rolling.frame);
       rolling = undefined;
     }
-    const shape = geometry();
     const slot =
       event.type === 'pointercancel'
         ? draggedFrom
-        : shape === undefined
+        : places === undefined
           ? dragged
-          : slotAt(along(event.clientX), count, marker, shape).slot;
+          : slotAt(along(event.clientX), draggedFrom, places);
     dragged = undefined;
     pointerX = undefined;
     void settle(slot);
@@ -513,14 +706,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   $effect(() => {
     const slot = marker;
     const shape = untrack(geometry);
-    if (strip === undefined || shape === undefined) {
+    const now = untrack(() => places);
+    if (strip === undefined || shape === undefined || now === undefined) {
       return;
     }
-    const middle = slotMiddle(
-      slot,
-      untrack(() => count),
-      shape,
-    );
+    const middle = markerMiddle(slot, now);
     const reach = shape.gutter;
     if (middle - reach < strip.scrollLeft) {
       strip.scrollLeft = middle - reach;
@@ -529,30 +719,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
-  // The step the keys reach stays among the steps.
+  // The tile the keys reach stays among the tiles.
   $effect(() => {
-    if (focusAt >= count) {
-      focusAt = Math.max(0, count - 1);
+    if (focusAt >= items.length) {
+      focusAt = Math.max(0, items.length - 1);
     }
   });
 
-  // The steps take the keys of a toolbar, as buttons there do (toolbar.ts).
+  // The tiles take the keys of a toolbar, as buttons there do (toolbar.ts).
   //
-  // | Key on a step                   | Does                                  |
+  // | Key on a tile                   | Does                                  |
   // | ------------------------------- | ------------------------------------- |
-  // | Delete                          | the steps chosen, else it, to delete  |
-  // | the key of the menu, Shift+F10  | the menu, at the step                 |
+  // | Delete on a step                | the steps chosen, else it, to delete  |
+  // | the key of the menu, Shift+F10  | the menu, at the tile                 |
+  // | F2                              | the field that names it               |
   // | Escape, steps chosen            | none chosen; the key goes no further  |
-  function stepKey(event: KeyboardEvent, at: number, id: number): void {
-    if (event.key === KEY.Delete) {
+  function tileKey(event: KeyboardEvent, at: number, named: HistoryNamed): void {
+    const { kind, id } = named;
+    if (event.key === KEY.Delete && kind === 'step') {
       event.preventDefault();
       ondelete(chosen.includes(id) ? chosen : [id]);
+      return;
+    }
+    if (event.key === KEY.F2) {
+      event.preventDefault();
+      void rename(named);
       return;
     }
     if (event.key === KEY.ContextMenu || (event.shiftKey && event.key === KEY.F10)) {
       event.preventDefault();
       const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      askMenu('steps', box.left, box.bottom, id);
+      askMenu(kind === 'step' ? 'steps' : 'folder', box.left, box.bottom, id);
       return;
     }
     if (event.key === KEY.Escape && chosen.length > 0) {
@@ -561,7 +758,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       chosen = [];
       return;
     }
-    const to = toolbarMove(event, { at, count, control: 'button' });
+    const to = toolbarMove(event, { at, count: items.length, control: 'button' });
     if (to === undefined) {
       return;
     }
@@ -577,24 +774,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Where everything stands; unknown until the bar is drawn.
+  const places = $derived.by(() => {
+    const shape = strip === undefined ? undefined : geometry();
+    return shape === undefined ? undefined : placeHistory(items, widths, shape);
+  });
+
   // The marker as it is drawn and grabbed: its middle in its slot.
   const placed = $derived.by(() => {
     const shape = strip === undefined ? undefined : geometry();
-    if (shape === undefined) {
+    if (shape === undefined || places === undefined) {
       return undefined;
     }
+    const middle = markerMiddle(marker, places);
+    const drop = moved?.drop;
     return {
-      width: contentWidth(count, shape),
-      middle: slotMiddle(marker, count, shape),
+      width: places.width,
+      middle,
       grab: grabWidth(marker, count, shape),
-      drop:
-        dragged === undefined || dragged === marker ? undefined : slotMiddle(dragged, count, shape),
+      drop: dragged === undefined || dragged === marker ? undefined : markerMiddle(dragged, places),
       stepDrop:
-        moved === undefined || dropChangesNothing(moved.at, moved.slot, moved.before, marker)
+        moved === undefined ||
+        drop === undefined ||
+        dropChangesNothing(moved.at, folderOf(moved.at), drop, marker)
           ? undefined
-          : dropLine(moved.slot, moved.before, marker, count, shape, dropGap()),
+          : dropLine(drop, middle, shape, dropGap()),
     };
   });
+
+  function itemKey(item: (typeof items)[number]): string {
+    return item.kind === 'step'
+      ? `step ${String(steps[item.at]?.id)}`
+      : `folder ${String(item.id)}`;
+  }
 
   // How far the line of a step dragged keeps off the marker beside it.
   function dropGap(): number {
@@ -680,44 +892,104 @@ SPDX-License-Identifier: GPL-3.0-or-later
         class="history-bar__content"
         style:width={placed === undefined ? undefined : `${String(placed.width)}px`}
       >
-        {#each steps as step, at (step.id)}
-          <HistoryChip
-            bind:this={chips[at]}
-            {at}
-            icon={step.icon}
-            hint={step.hint}
-            faint={at >= marker || step.struck}
-            struck={step.struck}
-            failed={step.failed}
-            lit={step.lit}
-            last={at === marker - 1}
-            chosen={chosen.includes(step.id)}
-            dragged={moved?.id === step.id}
-            focusable={at === focusAt}
-            onclick={(event: MouseEvent) => {
-              clickStep(event, step.id, at);
-            }}
-            ondblclick={() => {
-              onedit(step.id);
-            }}
-            oncontextmenu={(event: MouseEvent) => {
-              event.preventDefault();
-              askMenu('steps', event.clientX, event.clientY, step.id);
-            }}
-            onpointerdown={(event: PointerEvent) => {
-              pressStep(event, step.id, at);
-            }}
-            onpoint={(on: boolean) => {
-              onpoint(on ? step.id : undefined);
-            }}
-            onfocus={() => {
-              focusAt = at;
-              onpoint(step.id);
-            }}
-            onkeydown={(event: KeyboardEvent) => {
-              stepKey(event, at, step.id);
-            }}
-          />
+        {#each places?.trays ?? [] as tray (tray.id)}
+          <span
+            class="history-bar__tray"
+            class:history-bar__tray--within={tray.depth % 2 === 1}
+            style:left="{tray.start}px"
+            style:width="{tray.end - tray.start}px"
+            style:--history-tray-reach="{tray.reach}px"
+            aria-hidden="true"
+          ></span>
+        {/each}
+        {#each items as item, index (itemKey(item))}
+          {@const start = places?.items[index]?.start ?? 0}
+          {#if item.kind === 'folder'}
+            {@const held = steps.slice(item.first, item.end)}
+            {@const name = folders.find((folder) => folder.id === item.id)?.name ?? ''}
+            <HistoryFolder
+              bind:this={chips[index]}
+              {start}
+              {name}
+              count={held.length}
+              hint={{
+                name,
+                text: [
+                  texts.folderHint(held.length, item.open),
+                  ...(!item.open && item.first < marker && marker < item.end
+                    ? [texts.markerAt(marker - item.first, held.length)]
+                    : []),
+                ].join('\n'),
+              }}
+              open={item.open}
+              faint={item.first >= marker}
+              failed={held.some((step) => step.failed)}
+              lit={!item.open && held.some((step) => step.lit)}
+              last={!item.open && item.first < marker && marker <= item.end}
+              chosen={!item.open && held.some((step) => chosen.includes(step.id))}
+              focusable={index === focusAt}
+              onwidth={(width: number) => {
+                widths.set(item.id, width);
+              }}
+              onclick={() => {
+                focusAt = index;
+                toggleFolder(item.id);
+              }}
+              oncontextmenu={(event: MouseEvent) => {
+                event.preventDefault();
+                askMenu('folder', event.clientX, event.clientY, item.id);
+              }}
+              onfocus={() => {
+                focusAt = index;
+                onpoint(undefined);
+              }}
+              onkeydown={(event: KeyboardEvent) => {
+                tileKey(event, index, { kind: 'folder', id: item.id });
+              }}
+            />
+          {:else}
+            {@const at = item.at}
+            {@const step = steps[at]}
+            {#if step !== undefined}
+              <HistoryChip
+                bind:this={chips[index]}
+                {start}
+                icon={step.icon}
+                hint={step.hint}
+                faint={at >= marker || step.struck}
+                struck={step.struck}
+                failed={step.failed}
+                lit={step.lit}
+                last={at === marker - 1}
+                chosen={chosen.includes(step.id)}
+                dragged={moved?.id === step.id}
+                focusable={index === focusAt}
+                onclick={(event: MouseEvent) => {
+                  clickStep(event, step.id, index);
+                }}
+                ondblclick={() => {
+                  onedit(step.id);
+                }}
+                oncontextmenu={(event: MouseEvent) => {
+                  event.preventDefault();
+                  askMenu('steps', event.clientX, event.clientY, step.id);
+                }}
+                onpointerdown={(event: PointerEvent) => {
+                  pressStep(event, step.id, at);
+                }}
+                onpoint={(on: boolean) => {
+                  onpoint(on ? step.id : undefined);
+                }}
+                onfocus={() => {
+                  focusAt = index;
+                  onpoint(step.id);
+                }}
+                onkeydown={(event: KeyboardEvent) => {
+                  tileKey(event, index, { kind: 'step', id: step.id });
+                }}
+              />
+            {/if}
+          {/if}
         {/each}
         {#if placed !== undefined}
           <span
@@ -765,6 +1037,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     </div>
   </div>
+  {#if naming !== undefined && nameAt !== undefined}
+    {@const named = naming}
+    <!-- Its keys are those of the text field in it; Enter and Escape also end
+         the naming, once the field has taken them. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="history-bar__name"
+      style:--history-name-at="{nameAt}px"
+      onkeydown={(event: KeyboardEvent) => {
+        if (event.key === KEY.Enter || event.key === KEY.Escape) {
+          event.stopPropagation();
+          endNaming(true);
+        }
+      }}
+      onfocusout={() => {
+        endNaming(false);
+      }}
+    >
+      <TextField
+        value={nameNow ?? ''}
+        label={texts.nameField}
+        {say}
+        oncommit={(name: string) => onrename(named, name)}
+      />
+    </div>
+  {/if}
   {#if menuAt !== undefined}
     {@const asked = menuAt}
     <div
@@ -775,12 +1073,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ></div>
     <Menu
       bind:this={menuShown}
-      label={asked.kind === 'steps' ? texts.stepsMenu : texts.controlsMenu}
+      label={asked.kind === 'steps'
+        ? texts.stepsMenu
+        : asked.kind === 'folder'
+          ? texts.folderMenu
+          : texts.controlsMenu}
       opensAt={menuPoint}
-      entries={() => (asked.kind === 'steps' ? menu(asked.chosen) : controls())}
+      entries={() =>
+        asked.kind === 'steps'
+          ? menu(asked.chosen)
+          : asked.folder === undefined
+            ? controls()
+            : folderMenu(asked.folder)}
       onchoose={(entry: string) => {
         if (asked.kind === 'steps') {
           onchoose(entry, asked.chosen);
+        } else if (asked.folder !== undefined) {
+          chooseFolderEntry(entry as FolderEntry, asked.folder);
         } else {
           oncontrol(entry);
         }
@@ -840,6 +1149,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .history-bar__content {
     position: relative;
     height: 100%;
+  }
+
+  /* The ground of an open folder, from its tile to its last step; one within
+     another keeps a little closer to the steps. */
+  .history-bar__tray {
+    position: absolute;
+    top: calc(var(--history-step-top) - var(--history-tray-reach));
+    box-sizing: border-box;
+    height: calc(var(--history-step) + 2 * var(--history-tray-reach));
+    border: var(--history-tray-border);
+    border-radius: var(--history-tray-radius);
+    background: var(--history-tray-ground);
+  }
+
+  .history-bar__tray--within {
+    background: var(--history-tray-ground-within);
+  }
+
+  /* The field a step or a folder is named in, over its tile. */
+  .history-bar__name {
+    position: absolute;
+    top: 50%;
+    left: var(--history-name-at);
+    width: var(--history-name-width);
+    transform: translateY(-50%);
   }
 
   /* The marker: a line from the top down into a hollow circle at its foot. */

@@ -25,6 +25,7 @@ pub mod conversion;
 pub mod demands;
 pub mod document;
 pub mod edit;
+pub mod folders;
 pub mod history;
 pub mod legal;
 pub mod lock;
@@ -274,10 +275,62 @@ pub fn reorder_history(
     step: history::StepId,
     slot: usize,
     before: bool,
+    into: Option<folders::FolderId>,
 ) -> EditOutcome {
     edited_history(session, id, |held| {
-        history::reorder(held, step, slot, before);
+        history::reorder(held, step, slot, before, into);
     })
+}
+
+/// Names a step of the history of a draft, or takes its name away where it is
+/// empty: one action.
+#[must_use]
+pub fn rename_in_history(
+    session: &DraftSession,
+    id: DocumentId,
+    step: history::StepId,
+    name: &str,
+) -> EditOutcome {
+    edited_history(session, id, |held| history::rename(held, step, name))
+}
+
+/// Puts steps of the history of a draft into a new folder of the name given:
+/// one action. Steps that cannot be put into one stay as they are; the
+/// interface asks for none of these.
+#[must_use]
+pub fn group_history(
+    session: &DraftSession,
+    id: DocumentId,
+    steps: &[history::StepId],
+    name: &str,
+) -> EditOutcome {
+    edited_history(session, id, |held| {
+        let _refused = history::group(held, steps, name);
+    })
+}
+
+/// Names a folder of the history of a draft: one action.
+#[must_use]
+pub fn rename_folder(
+    session: &DraftSession,
+    id: DocumentId,
+    folder: folders::FolderId,
+    name: &str,
+) -> EditOutcome {
+    edited_history(session, id, |held| {
+        history::rename_folder(held, folder, name);
+    })
+}
+
+/// Takes a folder of the history of a draft away and leaves its steps: one
+/// action.
+#[must_use]
+pub fn ungroup_history(
+    session: &DraftSession,
+    id: DocumentId,
+    folder: folders::FolderId,
+) -> EditOutcome {
+    edited_history(session, id, |held| history::ungroup(held, folder))
 }
 
 /// Begins to revise a step of the history of a draft, or ends it where none

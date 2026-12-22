@@ -14,6 +14,14 @@ export type StepView = {
  */
 id: number, 
 /**
+ * The name the user gave it; none where it is named by what it did.
+ */
+name: string | null, 
+/**
+ * The innermost folder it lies in; none for one outside every folder.
+ */
+folder: number | null, 
+/**
  * What was done.
  */
 kind: StepKind, 

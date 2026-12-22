@@ -15,10 +15,10 @@
 import CircleDot from '@lucide/svelte/icons/circle-dot';
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { commands } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 
 import HistoryBar from './HistoryBar.svelte';
-import type { HistoryStepShown, HistoryTexts } from './history-bar.ts';
+import type { HistoryFolderShown, HistoryStepShown, HistoryTexts } from './history-bar.ts';
 
 const TEXTS: HistoryTexts = {
   title: 'History',
@@ -32,6 +32,15 @@ const TEXTS: HistoryTexts = {
   markerHint: 'History marker',
   stepsMenu: 'Changes',
   controlsMenu: 'History controls',
+  folderMenu: 'Folder',
+  fold: 'Fold changes',
+  unfold: 'Unfold changes',
+  rename: 'Rename',
+  ungroup: 'Ungroup',
+  selectSteps: 'Select changes',
+  markerHere: 'Marker here',
+  nameField: 'Name',
+  folderHint: (count, open) => `${String(count)} ${open ? 'open' : 'folded'}`,
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -42,6 +51,7 @@ const STEPS: readonly HistoryStepShown[] = [1, 2, 3].map((id) => ({
   struck: false,
   failed: false,
   lit: false,
+  folder: null,
 }));
 
 // The measures of the model: 16 before the first step, a step every 32, a
@@ -74,10 +84,19 @@ let component: ReturnType<typeof mount>;
 let sought: [number, boolean][];
 let reordered: [number, number, boolean][];
 let marker = $state(0);
+// The steps and the folders drawn, and the folder each step dragged went into.
+let shownSteps = $state.raw<readonly HistoryStepShown[]>(STEPS);
+let shownFolders = $state.raw<readonly HistoryFolderShown[]>([]);
+let into: (number | null)[];
+let named: string[];
 
 beforeEach(() => {
   sought = [];
   reordered = [];
+  into = [];
+  named = [];
+  shownSteps = STEPS;
+  shownFolders = [];
   marker = STEPS.length;
   target = document.createElement('div');
   // As wide as the page of the tests, the steps all in view.
@@ -86,11 +105,17 @@ beforeEach(() => {
   component = mount(HistoryBar, {
     target,
     props: {
-      steps: STEPS,
+      get steps() {
+        return shownSteps;
+      },
       get marker() {
         return marker;
       },
+      get folders() {
+        return shownFolders;
+      },
       texts: TEXTS,
+      say: (key: string) => key,
       onseek: (slot: number, moving: boolean) => {
         sought.push([slot, moving]);
         marker = slot;
@@ -103,9 +128,15 @@ beforeEach(() => {
       onchoose: () => undefined,
       ondelete: () => undefined,
       onedit: () => undefined,
-      onreorder: (id: number, slot: number, before: boolean) => {
+      onreorder: (id: number, slot: number, before: boolean, folder: number | null) => {
         reordered.push([id, slot, before]);
+        into.push(folder);
       },
+      onrename: (_: unknown, name: string) => {
+        named.push(name);
+        return Promise.resolve(true);
+      },
+      onungroup: () => undefined,
       controls: () => [],
       oncontrol: () => undefined,
     },
@@ -191,5 +222,139 @@ describe('HistoryBar in a browser', () => {
       ?.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
     await commands.pointerRelease();
     await expect.poll(() => sought.at(-1)).toEqual([3, false]);
+  });
+});
+
+// Folders at the measures of the style, as wide as their names.
+//
+// | What happens                                  | Expected                               |
+// | --------------------------------------------- | -------------------------------------- |
+// | a folder drawn                                | as wide as its name, the steps after   |
+// |                                               | it clear of it; a long name cut        |
+// | opened                                        | its ground under it and its steps      |
+// | a step dragged onto its open tile, past its   | into it; outside; before it            |
+// | ground, onto it folded                        |                                        |
+// | named by its menu                             | the field within the bar, the keys in  |
+// |                                               | it, over the tile                      |
+describe('folders in a browser', () => {
+  const box = (selector: string, at = 0): DOMRect => {
+    const found = document.querySelectorAll(selector)[at];
+    if (found === undefined) {
+      throw new Error(`nothing at ${selector}`);
+    }
+    return found.getBoundingClientRect();
+  };
+  const WIDTH = 800;
+  const HEIGHT = 300;
+  const FOLDER = '[data-control="folder"]';
+  const STEP = '[data-control="step"]';
+  const settled = async (): Promise<void> => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    flushSync();
+  };
+  /** The place of a point of the page within the steps. */
+  const within = (x: number): { x: number; y: number } => ({ x: x - box(STRIP).left, y: MIDDLE });
+  const middle = (rect: DOMRect): number => rect.left + rect.width / 2;
+
+  beforeEach(async () => {
+    // Room for the title, the transport and every tile, none scrolled.
+    await page.viewport(WIDTH, HEIGHT);
+    target.style.width = `${String(WIDTH)}px`;
+    shownSteps = STEPS.map((step) => ({ ...step, folder: step.id === 1 ? null : 9 }));
+    shownFolders = [{ id: 9, name: 'Lines', parent: null }];
+    await settled();
+  });
+
+  async function open(): Promise<void> {
+    document.querySelector<HTMLButtonElement>(FOLDER)?.click();
+    await settled();
+  }
+
+  it('is as wide as its name asks for, and cuts a long one', async () => {
+    const short = box(FOLDER).width;
+    expect(box(FOLDER).left).toBe(box(STEP).right + GAP);
+    expect(box(FOLDER).height).toBe(box(STEP).height);
+    shownFolders = [{ id: 9, name: 'All the lines of the invoice put right', parent: null }];
+    await settled();
+    const long = box(FOLDER).width;
+    expect(long).toBeGreaterThan(short);
+    shownFolders = [
+      { id: 9, name: 'All the lines of the invoice put right '.repeat(5), parent: null },
+    ];
+    await settled();
+    expect(box(FOLDER).width).toBeCloseTo(long);
+  });
+
+  it('lays its ground under its tile and its steps, and nothing over another', async () => {
+    await open();
+    const tray = box('.history-bar__tray');
+    expect(tray.left).toBeLessThan(box(FOLDER).left);
+    expect(box(STEP, 1).left).toBeCloseTo(box(FOLDER).right + GAP);
+    expect(tray.right).toBeCloseTo(box(STEP, 2).right + GAP);
+    expect(tray.top).toBeGreaterThanOrEqual(box('.history-bar').top);
+    expect(tray.bottom).toBeLessThanOrEqual(box('.history-bar').bottom);
+    expect(box('.history-bar__marker').left).toBeGreaterThanOrEqual(tray.right);
+  });
+
+  it('takes a step dragged onto it where it is open, and lets one out past its ground', async () => {
+    const onto = (from: DOMRect, to: number): Promise<void> =>
+      commands.pointerDrag(STRIP, within(middle(from)), [within(to)]);
+    await onto(box(STEP), middle(box(FOLDER)) + 20);
+    // Folded, it goes before it, where it is.
+    expect(reordered).toEqual([]);
+    await open();
+    await onto(box(STEP), middle(box(FOLDER)));
+    expect(reordered.at(-1)).toEqual([1, 1, true]);
+    expect(into.at(-1)).toBe(9);
+    await onto(box(STEP, 2), box('.history-bar__tray').right + 4);
+    expect(reordered.at(-1)).toEqual([3, 3, true]);
+    expect(into.at(-1)).toBeNull();
+  });
+
+  // The marker between the two steps of the folder, folded.
+  it('keeps the marker hidden in it by a press, and by a drag there and back', async () => {
+    marker = 2;
+    await settled();
+    const at = within(middle(box('.history-bar__marker')));
+    await commands.pointerDrag(STRIP, at, []);
+    expect(marker).toBe(2);
+    await commands.pointerDrag(STRIP, at, [{ ...at, x: at.x + 1 }]);
+    expect(marker).toBe(2);
+    await commands.pointerDrag(STRIP, at, [within(box(STEP).left - 5), at]);
+    expect(marker).toBe(2);
+    expect(sought.at(-1)).toEqual([2, false]);
+    await commands.pointerDrag(STRIP, at, [within(box(STEP).left - 5)]);
+    expect(marker).toBe(0);
+  });
+
+  it('is named in a field over it within the bar, asked for by its menu', async () => {
+    document.querySelector(FOLDER)?.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: middle(box(FOLDER)),
+        clientY: box(FOLDER).top + 5,
+      }),
+    );
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((entry) => entry.textContent.includes('Rename'))
+      ?.click();
+    await settled();
+    await settled();
+    const field = document.querySelector<HTMLInputElement>('.history-bar__name input');
+    expect(document.activeElement).toBe(field);
+    expect(field?.value).toBe('Lines');
+    const bar = box('.history-bar');
+    const at = box('.history-bar__name');
+    expect(Math.abs(at.left - box(FOLDER).left)).toBeLessThanOrEqual(1);
+    expect(at.right).toBeLessThanOrEqual(bar.right);
+    expect(at.top).toBeGreaterThanOrEqual(bar.top);
+    expect(at.bottom).toBeLessThanOrEqual(bar.bottom);
+    await userEvent.keyboard('Items{Enter}');
+    await settled();
+    expect(named).toEqual(['Items']);
+    expect(document.querySelector('.history-bar__name')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector(FOLDER));
   });
 });

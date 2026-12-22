@@ -6,18 +6,25 @@
 
 import { describe, expect, it } from 'vitest';
 
+import CircleDot from '@lucide/svelte/icons/circle-dot';
+
 import {
+  canGroup,
   chosenAfter,
-  contentWidth,
+  dropAt,
   dropChangesNothing,
   dropLine,
   edgePull,
   edgeRoll,
   grabWidth,
+  type HistoryFolderShown,
   type HistoryGeometry,
+  historyItems,
+  type HistoryPlaces,
+  type HistoryStepShown,
+  markerMiddle,
+  placeHistory,
   slotAt,
-  slotMiddle,
-  stepStart,
   transportSlot,
 } from './history-bar.ts';
 
@@ -26,38 +33,167 @@ const GEOMETRY: HistoryGeometry = {
   step: STEP,
   pitch: 32,
   gutter: 16,
+  tray: 4,
   marker: 12,
   grab: 4,
   grabEnd: 18,
 };
 
-describe('slotMiddle', () => {
-  it.each([
-    ['the first slot', 0, 3, 6],
-    ['the first slot without steps', 0, 0, 6],
-    ['between the first and the second step', 1, 3, 46],
-    ['between the second and the third step', 2, 3, 78],
-    ['the end', 3, 3, 118],
-  ])('%s', (_case, slot, steps, middle) => {
-    expect(slotMiddle(slot, steps, GEOMETRY)).toBe(middle);
+// Steps in the folders given, null for none.
+const stepsIn = (...folders: (number | null)[]): HistoryStepShown[] =>
+  folders.map((folder, at) => ({
+    id: at + 1,
+    icon: CircleDot,
+    hint: { text: '' },
+    struck: false,
+    failed: false,
+    lit: false,
+    folder,
+  }));
+const FOLDER: HistoryFolderShown = { id: 9, name: 'Lines', parent: null };
+const WITHIN: HistoryFolderShown = { id: 8, name: 'First', parent: 9 };
+// How wide the tile of a folder is drawn.
+const WIDE = 100;
+const WIDTHS = new Map([
+  [9, WIDE],
+  [8, WIDE],
+]);
+
+const placed = (
+  steps: HistoryStepShown[],
+  folders: HistoryFolderShown[] = [],
+  open: number[] = [],
+): HistoryPlaces => placeHistory(historyItems(steps, folders, new Set(open)), WIDTHS, GEOMETRY);
+
+const PLAIN = placed(stepsIn(null, null, null));
+// A step, then two in a folder.
+const FOLDED = placed(stepsIn(null, 9, 9), [FOLDER]);
+const OPEN = placed(stepsIn(null, 9, 9), [FOLDER], [9]);
+
+describe('historyItems', () => {
+  const drawn = (steps: HistoryStepShown[], open: number[]): string[] =>
+    historyItems(steps, [FOLDER, WITHIN], new Set(open)).map((item) =>
+      item.kind === 'step'
+        ? String(item.at)
+        : `${String(item.id)}[${String(item.first)},${String(item.end)})`,
+    );
+
+  // The table of the function, row by row, a folder within another among them.
+  it('shows a folder folded alone, and one open with what it holds', () => {
+    const steps = stepsIn(null, 9, 8, 8, null);
+    expect(drawn(steps, [])).toEqual(['0', '9[1,4)', '4']);
+    expect(drawn(steps, [8])).toEqual(['0', '9[1,4)', '4']);
+    expect(drawn(steps, [9])).toEqual(['0', '9[1,4)', '1', '8[2,4)', '4']);
+    expect(drawn(steps, [9, 8])).toEqual(['0', '9[1,4)', '1', '8[2,4)', '2', '3', '4']);
+    expect(drawn(stepsIn(null, 7), [])).toEqual(['0', '1']);
+  });
+});
+
+describe('placeHistory', () => {
+  it('places steps alone every pitch, the marker in the gaps and clear of the ends', () => {
+    expect(PLAIN.items.map(({ start }) => start)).toEqual([16, 48, 80]);
+    expect([...PLAIN.slots]).toEqual([
+      [0, 6],
+      [1, 46],
+      [2, 78],
+      [3, 118],
+    ]);
+    expect(PLAIN.width).toBe(128);
+    const none = placed([]);
+    expect([none.width, markerMiddle(0, none)]).toEqual([16, 6]);
   });
 
-  it('lies in the gap between two steps', () => {
-    const end = stepStart(0, GEOMETRY) + STEP;
-    expect(slotMiddle(1, 3, GEOMETRY)).toBe(end + (32 - STEP) / 2);
+  it('places a folder folded as one wide tile, the slots in it hidden', () => {
+    expect(FOLDED.items.map(({ start, width }) => [start, width])).toEqual([
+      [16, STEP],
+      [48, WIDE],
+    ]);
+    expect([...FOLDED.slots.keys()]).toEqual([0, 1, 3]);
+    expect(FOLDED.trays).toEqual([]);
+    expect(markerMiddle(2, FOLDED)).toBe(markerMiddle(3, FOLDED));
+  });
+
+  it('places what an open folder holds on its ground, the marker outside it', () => {
+    expect(OPEN.items.map(({ start }) => start)).toEqual([16, 52, 156, 188]);
+    expect(OPEN.trays).toEqual([{ id: 9, start: 48, end: 220, depth: 0, reach: 4 }]);
+    expect(OPEN.targets).toEqual([
+      { slot: 0, into: null, x: 6 },
+      { slot: 1, into: null, x: 46 },
+      { slot: 1, into: 9, x: 154 },
+      { slot: 2, into: 9, x: 186 },
+      { slot: 3, into: 9, x: 218 },
+      { slot: 3, into: null, x: 230 },
+    ]);
+    expect([...OPEN.slots]).toEqual([
+      [0, 6],
+      [1, 46],
+      [2, 186],
+      [3, 230],
+    ]);
+  });
+
+  it('ends the grounds of folders within one another one after the other', () => {
+    const both = placed(stepsIn(9, 8), [FOLDER, WITHIN], [9, 8]);
+    const [outer, inner] = both.trays;
+    expect(outer?.depth).toBe(0);
+    expect(inner?.depth).toBe(1);
+    expect([outer?.reach, inner?.reach]).toEqual([4, 3]);
+    expect((outer?.end ?? 0) - (inner?.end ?? 0)).toBe(4);
+    expect(both.targets.filter(({ slot }) => slot === 2).map(({ into }) => into)).toEqual([
+      8,
+      9,
+      null,
+    ]);
+    // The marker stands outside both.
+    expect(both.slots.get(2)).toBe(both.targets.at(-1)?.x);
+  });
+
+  it('keeps the marker hidden in a folder within an open one right after that folder', () => {
+    const within = placed(stepsIn(8, 8), [FOLDER, WITHIN], [9]);
+    const folder = within.items[1];
+    expect(markerMiddle(1, within)).toBe((folder?.start ?? 0) + (folder?.width ?? 0) + 2);
   });
 });
 
 describe('slotAt', () => {
   it.each([
-    ['before the first middle', -5, 1, 0, true],
+    ['before the first middle', -5, 0],
+    ['nearest a middle', 80, 2],
+    ['after the last middle', 500, 3],
+  ])('%s', (_case, x, slot) => {
+    expect(slotAt(x, 1, PLAIN)).toBe(slot);
+  });
+
+  it('never goes into a folder folded', () => {
+    expect([60, 90, 140].map((x) => slotAt(x, 1, FOLDED))).toEqual([1, 1, 3]);
+  });
+
+  it('leaves a marker hidden in a folder folded where it is, at its own gap', () => {
+    const own = markerMiddle(2, FOLDED);
+    expect([own - 5, own, own + 9].map((x) => slotAt(x, 2, FOLDED))).toEqual([2, 2, 2]);
+    expect(slotAt(46, 2, FOLDED)).toBe(1);
+  });
+});
+
+describe('dropAt', () => {
+  it.each([
     ['nearest a middle after the marker', 80, 1, 2, false],
     ['nearest a middle before the marker', 45, 3, 1, true],
     ["at the marker's own, left of it", 44, 1, 1, true],
     ["at the marker's own, right of it", 48, 1, 1, false],
-    ['after the last middle', 500, 1, 3, false],
   ])('%s', (_case, x, marker, slot, before) => {
-    expect(slotAt(x, 3, marker, GEOMETRY)).toEqual({ slot, before });
+    expect(dropAt(x, marker, PLAIN)).toMatchObject({ slot, before, into: null });
+  });
+
+  // The table of the function on folders, row by row.
+  it.each([
+    ['on a folder folded: before it', FOLDED, 140, { slot: 1, into: null }],
+    ['on a folder open: into it at its start', OPEN, 60, { slot: 1, into: 9 }],
+    ['before an open folder: outside', OPEN, 46, { slot: 1, into: null }],
+    ['after the last step on its ground: into it', OPEN, 219, { slot: 3, into: 9 }],
+    ['just past its ground: outside', OPEN, 221, { slot: 3, into: null }],
+  ])('%s', (_case, places, x, drop) => {
+    expect(dropAt(x, 3, places)).toMatchObject(drop);
   });
 });
 
@@ -66,13 +202,6 @@ describe('grabWidth', () => {
     expect(grabWidth(1, 3, GEOMETRY)).toBe(4);
     expect(grabWidth(0, 3, GEOMETRY)).toBe(18);
     expect(grabWidth(3, 3, GEOMETRY)).toBe(18);
-  });
-});
-
-describe('contentWidth', () => {
-  it('holds every step and the gutter after the last, or the gutter alone', () => {
-    expect(contentWidth(0, GEOMETRY)).toBe(16);
-    expect(contentWidth(3, GEOMETRY)).toBe(128);
   });
 });
 
@@ -132,10 +261,11 @@ describe('chosenAfter', () => {
 });
 
 describe('dropLine', () => {
-  it('stands in the slot, or beside the marker on the side the step goes to', () => {
-    expect(dropLine(1, false, 3, 3, GEOMETRY, 2)).toBe(46);
-    expect(dropLine(1, true, 1, 3, GEOMETRY, 2)).toBe(46 - 8);
-    expect(dropLine(1, false, 1, 3, GEOMETRY, 2)).toBe(46 + 8);
+  it('stands in the gap, or beside the marker on the side the step goes to', () => {
+    const drop = { slot: 1, into: null, x: 46, before: true };
+    expect(dropLine(drop, 118, GEOMETRY, 2)).toBe(46);
+    expect(dropLine(drop, 46, GEOMETRY, 2)).toBe(46 - 8);
+    expect(dropLine({ ...drop, before: false }, 46, GEOMETRY, 2)).toBe(46 + 8);
   });
 });
 
@@ -148,6 +278,25 @@ describe('dropChangesNothing', () => {
     ['its place, behind the marker, dropped before it', 2, 2, true, 2, false],
     ['its place, behind the marker, dropped behind it', 2, 2, false, 2, true],
   ] as const)('%s', (_case, at, slot, before, marker, nothing) => {
-    expect(dropChangesNothing(at, slot, before, marker)).toBe(nothing);
+    expect(dropChangesNothing(at, null, { slot, before, into: null }, marker)).toBe(nothing);
+  });
+
+  it('is a change where the step leaves its folder, or goes into one', () => {
+    const drop = { slot: 1, before: true, into: null };
+    expect(dropChangesNothing(0, 9, drop, 2)).toBe(false);
+    expect(dropChangesNothing(0, null, { ...drop, into: 9 }, 2)).toBe(false);
+    expect(dropChangesNothing(0, 9, { ...drop, into: 9 }, 2)).toBe(true);
+  });
+});
+
+describe('canGroup', () => {
+  it.each([
+    ['one', [2], true],
+    ['some that follow one another, in any order', [3, 2], true],
+    ['some apart', [1, 3], false],
+    ['none', [], false],
+    ['one that is not there', [7], false],
+  ])('%s', (_case, chosen, can) => {
+    expect(canGroup([1, 2, 3, 4], chosen)).toBe(can);
   });
 });

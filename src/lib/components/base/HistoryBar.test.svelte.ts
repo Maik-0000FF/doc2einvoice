@@ -25,7 +25,12 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HistoryBar from './HistoryBar.svelte';
-import type { HistoryStepShown, HistoryTexts } from './history-bar.ts';
+import type {
+  HistoryFolderShown,
+  HistoryNamed,
+  HistoryStepShown,
+  HistoryTexts,
+} from './history-bar.ts';
 
 const said: string[] = [];
 vi.mock('./announce.ts', () => ({
@@ -46,6 +51,15 @@ const TEXTS: HistoryTexts = {
   markerHint: 'History marker',
   stepsMenu: 'Changes',
   controlsMenu: 'History controls',
+  folderMenu: 'Folder',
+  fold: 'Fold changes',
+  unfold: 'Unfold changes',
+  rename: 'Rename',
+  ungroup: 'Ungroup',
+  selectSteps: 'Select changes',
+  markerHere: 'Marker here',
+  nameField: 'Name',
+  folderHint: (count, open) => `${String(count)} ${open ? 'open' : 'folded'}`,
   markerAt: (at, count) => `${String(at)} of ${String(count)}`,
 };
 
@@ -57,6 +71,7 @@ function step(id: number, part: Partial<HistoryStepShown> = {}): HistoryStepShow
     struck: false,
     failed: false,
     lit: false,
+    folder: null,
     ...part,
   };
 }
@@ -68,10 +83,15 @@ let shownSteps: number[];
 let pointed: (number | undefined)[];
 // What the bar told of the steps chosen, deleted, edited and moved.
 let told: string[];
-const bar = $state<{ steps: HistoryStepShown[]; marker: number }>({ steps: [], marker: 0 });
+const bar = $state<{
+  steps: HistoryStepShown[];
+  marker: number;
+  folders: HistoryFolderShown[];
+}>({ steps: [], marker: 0, folders: [] });
 
-function draw(steps: HistoryStepShown[], marker: number): void {
+function draw(steps: HistoryStepShown[], marker: number, folders: HistoryFolderShown[] = []): void {
   bar.steps = steps;
+  bar.folders = folders;
   bar.marker = marker;
   component = mount(HistoryBar, {
     target,
@@ -82,7 +102,11 @@ function draw(steps: HistoryStepShown[], marker: number): void {
       get marker() {
         return bar.marker;
       },
+      get folders() {
+        return bar.folders;
+      },
       texts: TEXTS,
+      say: (key: string) => key,
       // The draft follows at once, as the core answers.
       onseek: (slot: number, moving: boolean) => {
         sought.push([slot, moving]);
@@ -110,6 +134,13 @@ function draw(steps: HistoryStepShown[], marker: number): void {
       },
       onreorder: (id: number, slot: number, before: boolean) => {
         told.push(`reorder ${String(id)} ${String(slot)} ${String(before)}`);
+      },
+      onrename: ({ kind, id }: HistoryNamed, name: string) => {
+        told.push(`name ${kind} ${String(id)} "${name}"`);
+        return Promise.resolve(true);
+      },
+      onungroup: (id: number) => {
+        told.push(`ungroup ${String(id)}`);
       },
       controls: () => [{ kind: 'item', id: 'clear', label: 'Clear history', disabled: false }],
       oncontrol: (entry: string) => {
@@ -142,6 +173,15 @@ async function press(label: string): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // The window of the tests has no layout: a folder is never measured.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = (): void => undefined;
+      unobserve = (): void => undefined;
+      disconnect = (): void => undefined;
+    },
+  );
   target = document.createElement('div');
   document.body.append(target);
   sought = [];
@@ -157,6 +197,7 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -328,5 +369,132 @@ describe('HistoryBar', () => {
     document.querySelector<HTMLElement>('[role="menuitem"]')?.click();
     flushSync();
     expect(told).toEqual(['clear']);
+  });
+
+  describe('with a folder', () => {
+    const FOLDER: HistoryFolderShown = { id: 9, name: 'Lines', parent: null };
+    const folder = (): HTMLButtonElement => {
+      const found = target.querySelector<HTMLButtonElement>('[data-control="folder"]');
+      if (found === null) {
+        throw new Error('no folder');
+      }
+      return found;
+    };
+    const names = (): (string | null)[] =>
+      [...target.querySelectorAll('.history-bar__content button')].map((each) =>
+        each.getAttribute('aria-label'),
+      );
+    const pick = (label: string): void => {
+      [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((entry) => entry.textContent.includes(label))
+        ?.click();
+      flushSync();
+    };
+    const askMenu = (): void => {
+      folder().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      flushSync();
+    };
+
+    beforeEach(() => {
+      draw([step(1), step(2, { folder: 9 }), step(3, { folder: 9 }), step(4)], 2, [FOLDER]);
+    });
+
+    it('hides its steps at first, and shows them by a click', () => {
+      expect(names()).toEqual(['Step 1', 'Lines', 'Step 4']);
+      expect(folder().getAttribute('aria-expanded')).toBe('false');
+      expect(folder().textContent.replace(/\s+/gu, '')).toBe('Lines2');
+      folder().click();
+      flushSync();
+      expect(names()).toEqual(['Step 1', 'Lines', 'Step 2', 'Step 3', 'Step 4']);
+      expect(folder().getAttribute('aria-expanded')).toBe('true');
+      expect(target.querySelectorAll('.history-bar__tray')).toHaveLength(1);
+      folder().click();
+      flushSync();
+      expect(names()).toEqual(['Step 1', 'Lines', 'Step 4']);
+    });
+
+    it('is faint only behind the marker, and says how many of its steps are made', () => {
+      const said = (): string =>
+        document.getElementById(folder().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+      expect(folder().hasAttribute('data-faint')).toBe(false);
+      expect(said()).toContain('1 of 2');
+      bar.marker = 1;
+      flushSync();
+      expect(folder().hasAttribute('data-faint')).toBe(true);
+      expect(said()).not.toContain('of 2');
+    });
+
+    it('shows that a step hidden in it failed, is lit or chosen', () => {
+      askMenu();
+      pick('Select changes');
+      expect(folder().hasAttribute('data-chosen')).toBe(true);
+      bar.steps = [
+        step(1),
+        step(2, { folder: 9, failed: true, lit: true }),
+        step(3, { folder: 9 }),
+      ];
+      flushSync();
+      expect(folder().hasAttribute('data-failed')).toBe(true);
+      expect(folder().hasAttribute('data-lit')).toBe(true);
+    });
+
+    it('is reached by the arrows between the steps', () => {
+      chips()[0]?.focus();
+      chips()[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      flushSync();
+      expect(document.activeElement).toBe(folder());
+    });
+
+    it('does by its menu what that says', () => {
+      askMenu();
+      expect(
+        [...target.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent.trim()),
+      ).toEqual([
+        'Unfold changes',
+        expect.stringContaining('Rename'),
+        'Ungroup',
+        'Select changes',
+        'Marker here',
+      ]);
+      pick('Marker here');
+      expect(sought).toEqual([[3, false]]);
+      askMenu();
+      pick('Ungroup');
+      expect(told).toEqual(['ungroup 9']);
+    });
+
+    // The field of a name, by F2 on a step and on a folder.
+    async function name(tile: HTMLButtonElement, typed: string, key: string): Promise<void> {
+      tile.focus();
+      tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      const field = target.querySelector<HTMLInputElement>('.history-bar__name input');
+      if (field === null) {
+        throw new Error('no field');
+      }
+      expect(document.activeElement).toBe(field);
+      field.value = typed;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+    }
+
+    it('takes a name by Enter and not by Escape, and gives the keys back to the tile', async () => {
+      await name(folder(), 'Items', 'Enter');
+      expect(told).toEqual(['name folder 9 "Items"']);
+      expect(target.querySelector('.history-bar__name')).toBeNull();
+      expect(document.activeElement).toBe(folder());
+      const first = chips()[0];
+      if (first === undefined) {
+        throw new Error('no step');
+      }
+      await name(first, 'Corrected', 'Escape');
+      expect(told).toEqual(['name folder 9 "Items"']);
+      expect(target.querySelector('.history-bar__name')).toBeNull();
+      await name(first, '', 'Enter');
+      expect(told.at(-1)).toBe('name step 1 ""');
+    });
   });
 });

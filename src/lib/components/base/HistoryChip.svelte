@@ -31,7 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Tooltip from './Tooltip.svelte';
 
   const {
-    at,
+    start,
     icon,
     hint,
     faint,
@@ -50,8 +50,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onfocus,
     onkeydown,
   }: {
-    /** Its place among the steps, from 0. */
-    at: number;
+    /** Where it begins in the bar, in pixels. */
+    start: number;
     icon: IconDrawing;
     /** Its name and what is said of it. */
     hint: HintParts;
@@ -89,7 +89,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<div class="history-chip" style:--history-at={at}>
+<div class="history-chip" style:left="{start}px">
   <Tooltip text={hint}>
     {#snippet children(describedBy: string)}
       <button
@@ -142,7 +142,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .history-chip {
     position: absolute;
     top: var(--history-step-top);
-    left: calc(var(--history-gutter) + var(--history-at) * var(--history-pitch));
     width: var(--history-step);
     height: var(--history-step);
   }

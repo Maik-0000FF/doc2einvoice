@@ -150,7 +150,7 @@ function draftOf(
     pages: [],
     pagesDrawable: true,
     unsaved,
-    history: { steps: [], marker: 0, canBack: false, canOn: false },
+    history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName,
     readOnly: false,
     historyNote: null,

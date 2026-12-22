@@ -60,7 +60,7 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     pages: [],
     pagesDrawable: true,
     unsaved: false,
-    history: { steps: [], marker: 0, canBack: false, canOn: false },
+    history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
     historyNote: null,
