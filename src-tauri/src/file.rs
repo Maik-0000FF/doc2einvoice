@@ -90,6 +90,31 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
+/// Writes a file where none is yet; one that is there is never touched.
+///
+/// | What happens                    | Afterwards                               |
+/// |---------------------------------|------------------------------------------|
+/// | nothing is at the path          | the file holds the bytes, on the disk    |
+/// | anything is there, also a       | the error; it is as it was               |
+/// | folder or a link to nothing     |                                          |
+/// | the folder is missing           | the error; none is made                  |
+/// | writing fails                   | the error; what was begun is taken away  |
+/// | the power fails while it writes | the file may hold only a part            |
+///
+/// # Errors
+///
+/// The error of making or writing the file; [`io::ErrorKind::AlreadyExists`]
+/// where something is there.
+pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create_new(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    if written.is_err() {
+        drop(file);
+        let _removed = fs::remove_file(path);
+    }
+    written
+}
+
 /// Writes a file the interface reads beside the bindings, whole, and only
 /// where its text changed: a file written anew, even unchanged, makes the
 /// development server load the window again, and one caught half written

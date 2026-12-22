@@ -25,6 +25,7 @@ pub mod conversion;
 pub mod demands;
 pub mod document;
 pub mod edit;
+pub mod export;
 pub mod folders;
 pub mod history;
 pub mod legal;

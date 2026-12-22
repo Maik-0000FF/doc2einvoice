@@ -107,6 +107,12 @@ function shownButtons(): HTMLElement[][] {
   );
 }
 
+/** The button "Add", which opens a list, where its group stands in the row. */
+function addButton(): HTMLElement | undefined {
+  const at = RIBBON[0]?.groups.findIndex((group) => group.items.includes('add')) ?? -1;
+  return shownButtons()[at]?.[0];
+}
+
 /** Opens a list by its button, gives its rows, and closes it again. */
 function rowsOf(button: HTMLElement): number {
   button.click();
@@ -337,7 +343,7 @@ describe('the ribbon in a narrow window', () => {
       width -= 20;
       await widen(width);
     }
-    expect(shownButtons().map((group) => group.length)).toEqual([5, 2, 2, 1, 1]);
+    expect(shownButtons().map((group) => group.length)).toEqual([5, 2, 2, 1, 1, 1]);
 
     const name = all('.ribbon-row__name button')[0];
     name?.click();
@@ -474,11 +480,11 @@ describe('the ribbon in a narrow window', () => {
     expect(from === undefined ? undefined : seen(from)).toBe(false);
     expect(all('[role="menuitem"]')).toHaveLength(1);
     press('Escape');
-    expect(document.activeElement).toBe(shownButtons().at(-1)?.[0]);
+    expect(document.activeElement).toBe(addButton());
   });
 
   it('wraps the names in a list that stands in the row', () => {
-    shownButtons().at(-1)?.[0]?.click();
+    addButton()?.click();
     flushSync();
     const name = all('.menu__label')[0];
     expect(name === undefined ? undefined : getComputedStyle(name).whiteSpace).toBe('normal');

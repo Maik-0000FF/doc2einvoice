@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::checking::outcome::SyntaxKind;
 use crate::file;
 
 /// The name of the file the settings are kept in, in the configuration folder.
@@ -309,6 +310,10 @@ pub struct Settings {
     pub auto_backup: bool,
     /// Whether the history of a draft is saved in its draft file.
     pub history_in_file: HistoryInFile,
+    /// The syntax an e-invoice was exported in last, offered the next time.
+    pub export_syntax: SyntaxKind,
+    /// Whether the user agreed to what is said before the first export.
+    pub export_notice_agreed: bool,
     /// The width of the settings window, in CSS pixels, as the user dragged
     /// it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
     /// the width of the window.
@@ -353,6 +358,8 @@ impl Default for Settings {
             // On: a crash should cost no more than the last minutes of work.
             auto_backup: true,
             history_in_file: HistoryInFile::default(),
+            export_syntax: SyntaxKind::default(),
+            export_notice_agreed: false,
             settings_width: SETTINGS_LEAST_WIDTH,
             settings_height: SETTINGS_LEAST_HEIGHT,
         }
@@ -523,6 +530,8 @@ mod tests {
             notification_seconds: None,
             auto_backup: false,
             history_in_file: HistoryInFile::Never,
+            export_syntax: SyntaxKind::Cii,
+            export_notice_agreed: true,
             settings_width: 1200,
             settings_height: 800,
         };
@@ -603,7 +612,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","exportSyntax":"ubl","exportNoticeAgreed":false,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -715,6 +724,8 @@ mod tests {
             notification_seconds: None,
             auto_backup: false,
             history_in_file: HistoryInFile::Never,
+            export_syntax: SyntaxKind::Cii,
+            export_notice_agreed: true,
             settings_width: 1000,
             settings_height: 700,
         };

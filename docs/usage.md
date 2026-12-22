@@ -40,6 +40,7 @@ ribbon with two tabs:
 | Invoice | File       | the start page, **Open PDF**, **Check XML**                         |
 | Invoice | Changes    | undo and redo the changes of the draft                              |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
+| Invoice | Output     | **Export**: the e-invoice as an XML file                            |
 | View    | PDF        | show or hide the PDF, and show it on the right instead              |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
@@ -218,6 +219,33 @@ they hold, also where the last field of one is deleted by itself. Values read
 from the PDF are kept: **Add** lists them under **Deleted fields** and puts them
 back as the last occurrence, while undoing brings one back to its place.
 
+## Exporting the e-invoice
+
+**Export** in the **Invoice** tab or the **File** menu writes the invoice of the
+draft as XML. It is available once the draft becomes an invoice. Before the first
+export a notice says what the program does not answer for; it is agreed to once.
+
+1. Choose the format, UBL or CII. The choice is kept for the next export.
+2. Look at what the dialog names: values that were calculated or suggested,
+   amounts with a changed sign, and amounts that differ from what their parts
+   make.
+3. Confirm that all values were compared with the original. This is asked at
+   every export.
+4. Choose **Export**, then a name for the file.
+
+The e-invoice is checked before a name is asked for, against EN 16931 or
+XRechnung as the draft is set. One that does not pass is not written, and the
+rules it breaks are listed. Warnings do not stop the export.
+
+Some values can be expressed in one of the formats only. The dialog then names
+the value, and the other format where the invoice can be written in that one.
+
+An export never overwrites a file: where the name is taken, choose another. The
+draft stays as it is, and is not saved by an export.
+
+Export only invoices that you issue yourself: a PDF you received does not become
+a valid original invoice.
+
 ## The PDF beside the form
 
 The pages are shown beside the form, on the left or on the right; the line
@@ -237,6 +265,7 @@ Ctrl stands for Command on macOS.
 | ------------------ | ----------------------------------------------------------- |
 | Ctrl+O             | read an invoice from a PDF                                  |
 | Ctrl+Shift+O       | check an e-invoice in XML                                   |
+| Ctrl+E             | export the e-invoice                                        |
 | Ctrl+B             | show or hide the PDF                                        |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
@@ -404,7 +433,8 @@ in content or fail the legal requirements of a country. See the
 
 ## Limits
 
-- A draft cannot be written as an invoice yet.
+- An e-invoice is exported as an XML file only, not embedded in a PDF (ZUGFeRD,
+  Factur-X).
 - A PDF is read from its text only: a scan is not read. A PDF of more than 64
   MiB, of more than 1 000 pages or of more than 2 000 000 characters is not
   read.

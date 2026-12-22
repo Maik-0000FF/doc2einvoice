@@ -24,13 +24,14 @@ Its one purpose is a file that conforms technically. It does not check whether
 an invoice is correct in content or under tax law, and it does not aim to: that
 stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
 
-**Status: early development. The application cannot write invoices yet.** What
-it can do today:
+**Status: early development.** What the application can do today:
 
 - **Read an invoice from a PDF into a draft.** The values are read from the text
   of the PDF and shown in a form, beside the pages they were found on. Every
   value can be corrected, removed or added, and the form says what still keeps
   the draft from becoming an invoice.
+- **Export the e-invoice.** A draft that becomes an invoice is written as an XML
+  file in UBL or CII, for EN 16931 or XRechnung, after it passed the validation.
 - **Check an existing e-invoice.** An XML file in UBL or CII is validated
   against EN 16931 or XRechnung, and every finding is listed with its rule, in
   the window or on the command line. The validation is tested against the
@@ -52,9 +53,9 @@ it can do today:
 
 ## Usage
 
-The application reads an invoice from a PDF into a draft and checks e-invoices,
-both in its window; checking also runs on the command line, and the window can
-be started with a file. The [usage guide](docs/usage.md) describes the window,
+The application reads an invoice from a PDF into a draft, exports it as an
+e-invoice and checks e-invoices, all in its window; checking also runs on the
+command line, and the window can be started with a file. The [usage guide](docs/usage.md) describes the window,
 the draft and its form, the keys, what a result shows and where the limits are.
 
 ## Principles
@@ -63,8 +64,8 @@ the draft and its form, the keys, what a result shows and where the limits are.
   application opens no network connection, sends no telemetry and uses no cloud
   service.
 - **The user verifies everything.** Data read from a document is only a
-  suggestion. Every field must be reviewed and confirmed by the user before an
-  invoice can be exported.
+  suggestion. Before every export the user confirms having compared all values
+  with the original.
 - **Validated output.** An invoice is exported only after it passes the
   validation rules of EN 16931.
 

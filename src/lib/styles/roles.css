@@ -746,6 +746,16 @@
   --close-question-row-gap: var(--look-space-12);
   --close-question-row-actions-gap: var(--look-space-4);
 
+  /* ---- ExportInvoice.svelte ---- */
+
+  /* The points of the notice, one below the other, set in as a list. */
+  --export-points-gap: var(--look-space-6);
+  --export-points-margin: var(--look-space-12) 0;
+  --export-points-indent: var(--look-space-16);
+  /* The parts of the dialog, one below the other. */
+  --export-parts-gap: var(--look-space-12);
+  --export-format-gap: var(--look-space-12);
+
   /* ---- HistoryQuestion.svelte ---- */
 
   /* The two boxes one below the other, apart from the text above them. */

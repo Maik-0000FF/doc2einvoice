@@ -8,6 +8,7 @@ import type { Notation } from "./Notation";
 import type { NotificationPlace } from "./NotificationPlace";
 import type { PaneFolded } from "./PaneFolded";
 import type { PdfPlace } from "./PdfPlace";
+import type { SyntaxKind } from "./SyntaxKind";
 
 /**
  * The settings of the user.
@@ -120,6 +121,14 @@ autoBackup: boolean,
  * Whether the history of a draft is saved in its draft file.
  */
 historyInFile: HistoryInFile, 
+/**
+ * The syntax an e-invoice was exported in last, offered the next time.
+ */
+exportSyntax: SyntaxKind, 
+/**
+ * Whether the user agreed to what is said before the first export.
+ */
+exportNoticeAgreed: boolean, 
 /**
  * The width of the settings window, in CSS pixels, as the user dragged
  * it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within

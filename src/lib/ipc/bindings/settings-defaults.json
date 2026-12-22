@@ -22,6 +22,8 @@
   "notificationSeconds": 6,
   "autoBackup": true,
   "historyInFile": "ask",
+  "exportSyntax": "ubl",
+  "exportNoticeAgreed": false,
   "settingsWidth": 880,
   "settingsHeight": 576
 }
