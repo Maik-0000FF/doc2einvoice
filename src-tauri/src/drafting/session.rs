@@ -83,14 +83,18 @@ pub struct Held {
     /// moved, suppressed or deleted since is not saved either. Where the
     /// history was too large for the file and left out, they are noted all
     /// the same: saving again would keep no more of them, and
-    /// [`Held::history_dropped`] says that they are missing. None where the
-    /// content is none.
+    /// [`Held::history_left_out`] says that they are missing. So are they where
+    /// the user chose to leave it out. None where the content is none.
     pub saved_steps: Option<Arc<StepsNow>>,
-    /// Why its history was left out: that of its draft file when it was
-    /// opened, or its own when it was saved, being too large. None where it
-    /// was taken up or saved whole, or there was none. It is noted here
-    /// alone; the interface does not show it yet.
-    pub history_dropped: Option<HistoryDropped>,
+    /// Why the history its draft file keeps was not taken up when it was
+    /// opened: saving over that file loses it, which is asked first. None
+    /// where it was taken up, there was none, or the draft was saved since.
+    pub history_unread: Option<HistoryDropped>,
+    /// Whether its own history was left out when it was saved last, being too
+    /// large for the file.
+    pub history_left_out: bool,
+    /// The same of its backup, when that was written last.
+    pub backup_left_out: bool,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
@@ -134,7 +138,9 @@ impl Held {
             saved_revision: FIRST_REVISION,
             saved_content: None,
             saved_steps: None,
-            history_dropped: None,
+            history_unread: None,
+            history_left_out: false,
+            backup_left_out: false,
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,

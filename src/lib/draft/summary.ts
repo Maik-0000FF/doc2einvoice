@@ -29,6 +29,7 @@ import type { AdjustmentView } from '#lib/ipc/bindings/AdjustmentView.ts';
 import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
 import type { HintView } from '#lib/ipc/bindings/HintView.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { HistoryNote } from '#lib/ipc/bindings/HistoryNote.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
@@ -1054,12 +1055,23 @@ export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
   internal: 'app.saveInternal',
 };
 
+/** What the window says of the history of a draft in its draft file. */
+export const HISTORY_NOTE_TEXT: Readonly<Record<HistoryNote, MessageKey>> = {
+  damaged: 'draft.historyNote.damaged',
+  newer: 'draft.historyNote.newer',
+  differs: 'draft.historyNote.differs',
+  leftOut: 'draft.historyNote.leftOut',
+  backupLeftOut: 'draft.historyNote.backupLeftOut',
+};
+
 /** Why saving all left a draft with changes unsaved, without asking. */
-export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
+export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere' | 'losesHistory';
 
 /** What saving all came to for one draft. */
 export type SaveAllResult =
   | { readonly kind: 'unchanged' }
+  /** The user cancelled where it was asked how to save: no other is saved. */
+  | { readonly kind: 'cancelled' }
   | { readonly kind: 'saved'; readonly name: string }
   | { readonly kind: 'skipped'; readonly name: string; readonly reason: SaveAllSkip }
   | { readonly kind: 'failed'; readonly name: string };
@@ -1069,6 +1081,7 @@ export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
   noFile: 'app.saveAllNoFile',
   readOnly: 'app.saveAllReadOnly',
   changedElsewhere: 'app.saveAllChangedElsewhere',
+  losesHistory: 'app.saveAllLosesHistory',
 };
 
 /** What stands between the parts of what the status bar says once all drafts were saved. */
@@ -1098,6 +1111,7 @@ export interface SavedAll {
  * | Came of the drafts               | Parts said                       | Tone    |
  * | -------------------------------- | -------------------------------- | ------- |
  * | nothing to save                  | all are saved already            | neutral |
+ * | cancelled before any was saved   | nothing                          | none    |
  * | some saved                       | the files saved to               | neutral |
  * | some left unsaved                | each by its name, and why        | warning |
  * | some could not be saved          | the files not saved              | danger  |
@@ -1107,7 +1121,7 @@ export function savedAllMessage(
   results: readonly SaveAllResult[],
   list: (names: readonly string[]) => string,
   say: (key: MessageKey, values?: Readonly<Record<string, string>>) => string,
-): SavedAll {
+): SavedAll | undefined {
   const saved = results.flatMap((result) => (result.kind === 'saved' ? [result.name] : []));
   const skipped = results.flatMap((result) =>
     result.kind === 'skipped'
@@ -1131,6 +1145,9 @@ export function savedAllMessage(
     parts.push({ name: 'app.saveAllFailed', values: { names: list(failed) } });
   }
   if (parts.length === 0) {
+    if (results.some((result) => result.kind === 'cancelled')) {
+      return undefined;
+    }
     parts.push({ name: 'app.saveAllNothing' });
   }
   const tone = failed.length > 0 ? 'danger' : skipped.length > 0 ? 'warning' : 'neutral';

@@ -30,20 +30,38 @@ export function draftInvoice(): Promise<DraftOutcome> {
   return invoke<DraftOutcome>(DRAFT_INVOICE_COMMAND);
 }
 
+/** How a draft is to be saved, with what the user answered so far. */
+export interface SaveAsked {
+  /** To a file the user chooses. */
+  readonly choose: boolean;
+  /** Over its draft file, whatever that loses. */
+  readonly overwrite: boolean;
+  /** With its history or without; null while the user was not asked. */
+  readonly withHistory: boolean | null;
+}
+
 /**
  * Saves the draft named to its draft file, or, where it has none or `choose`
  * asks for another, to a file the user chooses in a dialog of the core.
  * Where its draft file was changed elsewhere since, nothing is written
- * unless `overwrite` says to write over it. A draft opened read-only is
- * always saved to a file the user chooses, offered as `copyName`.
+ * unless `overwrite` says to write over it; nor where that file keeps a
+ * history that was not taken up. `withHistory` says whether the history goes
+ * into the file; without it the settings do, or it is asked first. A draft
+ * opened read-only is always saved to a file the user chooses, offered as
+ * `copyName`.
  */
 export function saveDraft(
   draft: number,
-  choose: boolean,
-  overwrite = false,
+  { choose, overwrite, withHistory }: SaveAsked,
   copyName: string | null = null,
 ): Promise<SaveOutcome> {
-  return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, { draft, choose, overwrite, copyName });
+  return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, {
+    draft,
+    choose,
+    overwrite,
+    withHistory,
+    copyName,
+  });
 }
 
 /**

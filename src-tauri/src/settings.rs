@@ -168,6 +168,50 @@ pub enum EnterKey {
     MoveOn,
 }
 
+/// Whether the history of a draft is saved in its draft file. Whoever is given
+/// the file can read earlier values in it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryInFile {
+    /// Always, without asking.
+    Always,
+    /// Never: neither in the draft file nor in a backup.
+    Never,
+    /// It is asked each time a draft with a history is saved.
+    #[default]
+    Ask,
+}
+
+impl HistoryInFile {
+    /// Whether a history goes into the draft file; none where that is to be
+    /// asked first.
+    ///
+    /// | Set    | Answered | The draft has a history | Saved with it |
+    /// |--------|----------|-------------------------|---------------|
+    /// | any    | yes, no  | any                     | as answered   |
+    /// | always | nothing  | any                     | yes           |
+    /// | never  | nothing  | any                     | no            |
+    /// | ask    | nothing  | no                      | yes: nothing  |
+    /// |        |          |                         | goes in       |
+    /// | ask    | nothing  | yes                     | to be asked   |
+    #[must_use]
+    pub fn saves(self, answered: Option<bool>, has_history: bool) -> Option<bool> {
+        answered.or(match self {
+            Self::Always => Some(true),
+            Self::Never => Some(false),
+            Self::Ask => (!has_history).then_some(true),
+        })
+    }
+
+    /// Whether a history goes into a backup: that is never asked, and only
+    /// left out where it is never to be saved.
+    #[must_use]
+    pub const fn in_backups(self) -> bool {
+        !matches!(self, Self::Never)
+    }
+}
+
 /// Where a notification stands in the window: one of nine places, three on
 /// each of three lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -263,6 +307,8 @@ pub struct Settings {
     /// Whether a draft with changes that are not saved is backed up by
     /// itself, to be recovered after the program ended without asking.
     pub auto_backup: bool,
+    /// Whether the history of a draft is saved in its draft file.
+    pub history_in_file: HistoryInFile,
     /// The width of the settings window, in CSS pixels, as the user dragged
     /// it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
     /// the width of the window.
@@ -306,6 +352,7 @@ impl Default for Settings {
             notification_seconds: Some(6),
             // On: a crash should cost no more than the last minutes of work.
             auto_backup: true,
+            history_in_file: HistoryInFile::default(),
             settings_width: SETTINGS_LEAST_WIDTH,
             settings_height: SETTINGS_LEAST_HEIGHT,
         }
@@ -475,11 +522,34 @@ mod tests {
             notification_place: NotificationPlace::TopLeft,
             notification_seconds: None,
             auto_backup: false,
+            history_in_file: HistoryInFile::Never,
             settings_width: 1200,
             settings_height: 800,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
+    }
+
+    // The table of `HistoryInFile::saves`, row by row, and what a backup holds.
+    #[test]
+    fn a_history_is_saved_as_answered_else_as_set() {
+        use HistoryInFile::{Always, Ask, Never};
+        for set in [Always, Never, Ask] {
+            for has_history in [true, false] {
+                assert_eq!(set.saves(Some(true), has_history), Some(true));
+                assert_eq!(set.saves(Some(false), has_history), Some(false));
+            }
+        }
+        for has_history in [true, false] {
+            assert_eq!(Always.saves(None, has_history), Some(true));
+            assert_eq!(Never.saves(None, has_history), Some(false));
+        }
+        assert_eq!(Ask.saves(None, false), Some(true));
+        assert_eq!(Ask.saves(None, true), None);
+        assert_eq!(
+            [Always, Never, Ask].map(HistoryInFile::in_backups),
+            [true, false, true]
+        );
     }
 
     #[test]
@@ -533,7 +603,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -644,6 +714,7 @@ mod tests {
             notification_place: NotificationPlace::TopLeft,
             notification_seconds: None,
             auto_backup: false,
+            history_in_file: HistoryInFile::Never,
             settings_width: 1000,
             settings_height: 700,
         };

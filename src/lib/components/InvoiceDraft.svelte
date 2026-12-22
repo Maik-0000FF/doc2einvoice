@@ -61,6 +61,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type DeleteQuestion as Question,
     removalNotes,
   } from '#lib/draft/questions.ts';
+  import type {
+    OverwriteAnswer,
+    OverwriteAsked,
+    OverwriteLoss,
+  } from '#lib/draft/save-questions.ts';
   import {
     type HistoryChoice,
     type HistoryLists,
@@ -176,6 +181,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ALL_CODES,
     CLOSED_CODE_LISTS,
     codeListOf,
+    HISTORY_NOTE_TEXT,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
     stepFailureMessage,
@@ -209,7 +215,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { COUNTRY_LIST, isGroupIdentifier, isNamedCodeList } from '#lib/i18n/translate.ts';
-  import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
+  import { closeDraft, type SaveAsked, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { pageText } from '#lib/ipc/page-text.ts';
@@ -251,7 +257,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './base/Button.svelte';
   import { announce } from './base/announce.ts';
   import { toast, type ToastMessage } from './base/toast.svelte.ts';
-  import ChangedFileQuestion, { type ChangedFileAnswer } from './ChangedFileQuestion.svelte';
+  import OverwriteQuestion from './OverwriteQuestion.svelte';
   import DeleteQuestion from './DeleteQuestion.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
@@ -306,6 +312,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additions = $bindable(),
     taxLaw = $bindable(),
     covered = false,
+    onaskhistory,
   }: {
     /**
      * The draft as the core answered when its file was read: the window
@@ -360,6 +367,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * not seen, and the keys of its form rest.
      */
     covered?: boolean;
+    /**
+     * Asks whether the history is saved with the draft; answers undefined
+     * where the user cancels. The window asks, so that saving several drafts
+     * at once asks once.
+     */
+    onaskhistory: () => Promise<boolean | undefined>;
   } = $props();
   // The draft as shown; none once it is closed. It starts from what the
   // window read, and follows the answers of the core from then on.
@@ -2473,6 +2486,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
+   * Whether saving all would save the draft: it has changes and a draft file
+   * to save to (`saveQuietly`). What is typed counts once it was sent
+   * (`settle`).
+   */
+  export function savable(): boolean {
+    return draft?.unsaved === true && !draft.readOnly && draft.savedName !== null;
+  }
+
+  /**
    * Saves the draft shown, with what is typed and not sent yet: to its draft
    * file, or to one the user chooses where it has none or `choose` asks
    * for another. Saving waits for the changes sent before it.
@@ -2481,7 +2503,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | ----------------- | ----------------------------------------------- |
    * | saved             | the draft as saved, nothing unsaved, unless a   |
    * |                   | later change was answered meanwhile             |
-   * | changed elsewhere | the question (ChangedFileQuestion.svelte):      |
+   * | asks for the      | the question (`onaskhistory`), then saved as     |
+   * | history           | answered; cancelled, nothing changes            |
+   * | loses the history | the question (OverwriteQuestion.svelte), as for |
+   * | of its file       | the next                                        |
+   * | changed elsewhere | the question (OverwriteQuestion.svelte):        |
    * |                   | Overwrite saves over the file, Save as asks for |
    * |                   | another, Cancel leaves the draft unsaved        |
    * | cancelled         | nothing changes                                 |
@@ -2503,12 +2529,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (current === undefined) {
       return false;
     }
-    return saveTo(current.draft.id, choose, false);
+    return saveTo(current.draft.id, { choose, overwrite: false, withHistory: null });
   }
 
   /**
-   * Saves the draft shown to its draft file without asking anything, for
-   * saving all, with what is typed and not sent yet.
+   * Saves the draft shown to its draft file, for saving all, with what is
+   * typed and not sent yet. It asks nothing but whether the histories are
+   * saved, once for all drafts (`onaskhistory`).
    *
    * | The draft                                   | Comes to                  |
    * | ------------------------------------------- | ------------------------- |
@@ -2519,6 +2546,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * |                                             | under the name of its PDF |
    * | its draft file changed elsewhere since      | skipped: changed on disk, |
    * |                                             | under its name            |
+   * | its draft file keeps a history that was not | skipped: loses it, under  |
+   * | taken up                                    | its name                  |
+   * | cancelled where the history was asked about | cancelled                 |
    * | saved                                       | saved, under its name     |
    * | not saved, or the core not reached          | failed, under its name;   |
    * |                                             | the note says why         |
@@ -2539,15 +2569,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (current.savedName === null) {
       return { kind: 'skipped', name: current.fileName, reason: 'noFile' };
     }
-    const outcome = await sent(current.id, false, false);
+    const { outcome } = await sentAsking(current.id, {
+      choose: false,
+      overwrite: false,
+      withHistory: null,
+    });
     switch (outcome.kind) {
       case 'saved':
         return { kind: 'saved', name: outcome.draft.savedName ?? current.savedName };
       case 'changedElsewhere':
         return { kind: 'skipped', name: current.savedName, reason: 'changedElsewhere' };
+      case 'losesHistory':
+        return { kind: 'skipped', name: current.savedName, reason: 'losesHistory' };
       case 'failed':
         return { kind: 'failed', name: current.savedName };
       case 'cancelled':
+      case 'asksHistory':
+        return { kind: 'cancelled' };
       case 'closed':
         return { kind: 'unchanged' };
     }
@@ -2557,10 +2595,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // both saving and saving all take: the draft as saved, unless a later
   // change was answered meanwhile, or a note why it was not. A core that
   // cannot be reached is answered as a failure of the program.
-  async function sent(sentFor: number, choose: boolean, overwrite: boolean): Promise<SaveOutcome> {
+  async function sent(sentFor: number, how: SaveAsked): Promise<SaveOutcome> {
     let outcome: SaveOutcome;
     try {
-      outcome = await sendInTurn(() => saveDraft(sentFor, choose, overwrite, copyName()));
+      outcome = await sendInTurn(() => saveDraft(sentFor, how, copyName()));
     } catch {
       outcome = { kind: 'failed', reason: 'internal' };
     }
@@ -2576,26 +2614,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return outcome;
   }
 
+  // The same, asking first whether the history is saved where that is not
+  // settled; cancelled where the user cancels. Answers with it what was sent
+  // last, so that what is asked next keeps the answer.
+  async function sentAsking(
+    sentFor: number,
+    how: SaveAsked,
+  ): Promise<{ readonly outcome: SaveOutcome; readonly how: SaveAsked }> {
+    const outcome = await sent(sentFor, how);
+    if (outcome.kind !== 'asksHistory') {
+      return { outcome, how };
+    }
+    const withHistory = await onaskhistory();
+    if (withHistory === undefined) {
+      return { outcome: { kind: 'cancelled' }, how };
+    }
+    const answered = { ...how, withHistory };
+    return { outcome: await sent(sentFor, answered), how: answered };
+  }
+
   // Saves the draft named and shows what came of it; asks before it writes
-  // over a draft file changed elsewhere.
-  async function saveTo(sentFor: number, choose: boolean, overwrite: boolean): Promise<boolean> {
-    const outcome = await sent(sentFor, choose, overwrite);
-    switch (outcome.kind) {
-      case 'saved':
-        return true;
-      case 'changedElsewhere':
-        switch (await askAboutChangedFile(shownNow()?.draft.savedName ?? '')) {
-          case 'overwrite':
-            return saveTo(sentFor, false, true);
-          case 'saveAs':
-            return saveTo(sentFor, true, false);
-          case 'cancel':
-            return false;
-        }
-        return false;
-      case 'failed':
-      case 'cancelled':
-      case 'closed':
+  // over its draft file where that loses something.
+  async function saveTo(sentFor: number, asked: SaveAsked): Promise<boolean> {
+    const { outcome, how } = await sentAsking(sentFor, asked);
+    if (outcome.kind !== 'changedElsewhere' && outcome.kind !== 'losesHistory') {
+      return outcome.kind === 'saved';
+    }
+    switch (await askToOverwrite(outcome.kind === 'losesHistory' ? 'history' : 'changes')) {
+      case 'overwrite':
+        return saveTo(sentFor, { ...how, choose: false, overwrite: true });
+      case 'saveAs':
+        return saveTo(sentFor, { ...how, choose: true, overwrite: false });
+      case 'cancel':
         return false;
     }
   }
@@ -2613,15 +2663,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The draft file asked about while its question is open, and what is told
   // the answer.
-  let changedFile = $state<string>();
-  let answerChanged: ((answer: ChangedFileAnswer) => void) | undefined;
+  let overwriteAsked = $state<OverwriteAsked>();
+  let answerOverwrite: ((answer: OverwriteAnswer) => void) | undefined;
 
-  // Asks what to do about a draft file changed elsewhere, and waits for the
-  // answer.
-  function askAboutChangedFile(name: string): Promise<ChangedFileAnswer> {
+  // Asks whether to save over the draft file of the draft shown though that
+  // loses something, and waits for the answer.
+  function askToOverwrite(loses: OverwriteLoss): Promise<OverwriteAnswer> {
     return new Promise((resolve) => {
-      answerChanged = resolve;
-      changedFile = name;
+      answerOverwrite = resolve;
+      overwriteAsked = { name: shownNow()?.draft.savedName ?? '', loses };
     });
   }
 
@@ -3458,11 +3508,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-<ChangedFileQuestion
-  bind:asked={changedFile}
-  onanswer={(answer: ChangedFileAnswer) => {
-    const told = answerChanged;
-    answerChanged = undefined;
+<OverwriteQuestion
+  bind:asked={overwriteAsked}
+  onanswer={(answer: OverwriteAnswer) => {
+    const told = answerOverwrite;
+    answerOverwrite = undefined;
     told?.(answer);
   }}
 />
@@ -3485,6 +3535,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
        its own ends that. -->
   {#if draft?.readOnly === true}
     <Note tone="warning" size="body" long role="status">{i18n.t('draft.readOnly')}</Note>
+  {/if}
+  <!-- Stands until the draft is saved with its history whole. -->
+  {#if draft !== undefined && draft.historyNote !== null}
+    <Note tone="warning" size="body" long role="status">
+      {i18n.t(HISTORY_NOTE_TEXT[draft.historyNote])}
+    </Note>
   {/if}
 
   {#if draft !== undefined}

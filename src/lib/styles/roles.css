@@ -746,6 +746,12 @@
   --close-question-row-gap: var(--look-space-12);
   --close-question-row-actions-gap: var(--look-space-4);
 
+  /* ---- HistoryQuestion.svelte ---- */
+
+  /* The two boxes one below the other, apart from the text above them. */
+  --history-question-choices-gap: var(--look-space-8);
+  --history-question-choices-margin: var(--look-space-12);
+
   /* ---- InvoiceCheck.svelte ---- */
 
   --invoice-check-gap: var(--look-space-12);

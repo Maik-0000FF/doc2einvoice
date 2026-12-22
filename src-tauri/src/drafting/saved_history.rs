@@ -40,8 +40,10 @@ use crate::checking::outcome::ProfileKind;
 /// The version of the entry written now.
 pub const VERSION: u32 = 1;
 
-/// Why the history a draft file kept was left out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why the history a draft file kept was left out. The note of a backup keeps
+/// it, so that it is still told of a draft recovered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum HistoryDropped {
     /// It is not of the form this version writes, or a part of it cannot
     /// be.
@@ -1336,7 +1338,7 @@ mod tests {
         assert!(held.history.is_revising());
         assert!(!held.unsaved());
         assert_ne!(held.history.marker(), marker);
-        let saved = crate::drafting::saved_of(&held);
+        let saved = crate::drafting::saved_of(&held, true);
         assert_eq!(saved.history.kept().map(|kept| kept.marker), Some(marker));
         assert_eq!(saved.draft, edited().draft);
         assert!(held.history.stands_as(&edited().history.steps_now()));

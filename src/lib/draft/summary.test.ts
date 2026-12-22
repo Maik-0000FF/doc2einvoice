@@ -268,6 +268,7 @@ describe('the texts of the conversion', () => {
       history: { steps: [], marker: 0, canBack: false, canOn: false },
       savedName: null,
       readOnly: false,
+      historyNote: null,
       taxLaw: {
         choice: { kind: 'automatic' },
         detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -479,8 +480,15 @@ describe('savedAllMessage', () => {
   const READ_ONLY: SaveAllResult = { kind: 'skipped', name: 'd.d2e', reason: 'readOnly' };
   const FAILED_C: SaveAllResult = { kind: 'failed', name: 'c.d2e' };
   const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
+  const CANCELLED: SaveAllResult = { kind: 'cancelled' };
 
-  it.each<[string, readonly SaveAllResult[], SavedAll]>([
+  it.each<[string, readonly SaveAllResult[], SavedAll | undefined]>([
+    ['nothing, cancelled before any was saved', [UNCHANGED, CANCELLED], undefined],
+    [
+      'the files saved to before it was cancelled',
+      [SAVED_A, CANCELLED],
+      { parts: [{ name: 'app.saveAllSaved', values: { names: 'a.d2e' } }], tone: 'neutral' },
+    ],
     ['nothing to save', [UNCHANGED], { parts: [{ name: 'app.saveAllNothing' }], tone: 'neutral' }],
     [
       'the files saved to',

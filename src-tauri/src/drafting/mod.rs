@@ -535,7 +535,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         Some(_) => taken_up(&mut held, history).err(),
         None => history_dropped,
     };
-    held.history_dropped = history_dropped;
+    held.history_unread = history_dropped;
     held.saved_as = Some(path.to_path_buf());
     held.saved_stamp = file::stamp_holding(path, bytes);
     let held = held.with_nothing_unsaved();
@@ -585,6 +585,8 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// |                                        | is written                    |
 /// | its history too large for the file     | saved without it, which is    |
 /// |                                        | noted; nothing unsaved        |
+/// | its history not to be saved            | saved without it; the draft   |
+/// | (`with_history`)                       | held keeps it, nothing unsaved |
 /// | changed while it was written           | saved as it was when asked;   |
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | closed; nothing written       |
@@ -602,7 +604,12 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
 /// |                                        | before is as it was, and a    |
 /// |                                        | step being revised still is   |
 #[must_use]
-pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOutcome {
+pub fn save_draft(
+    session: &DraftSession,
+    id: DocumentId,
+    path: &Path,
+    with_history: bool,
+) -> SaveOutcome {
     if session.held(id).is_none() {
         return SaveOutcome::Closed;
     }
@@ -620,7 +627,7 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         return SaveOutcome::Closed;
     };
     let copy = as_left(&asked);
-    let written = saved::write_told(&saved_of(&copy))
+    let written = saved::write_told(&saved_of(&copy, with_history))
         .and_then(|written| file::write_whole(path, &written.bytes).map(|()| written));
     let Ok(written) = written else {
         session.release(id);
@@ -680,14 +687,16 @@ fn after_writing(
         if step.is_some() && held.history.step_revised() == step {
             history::revised(held);
         }
-        held.history_dropped = history_left_out.then_some(HistoryDropped::TooLarge);
+        held.history_unread = None;
+        held.history_left_out = history_left_out;
+        held.backup_left_out = false;
         held.clone()
     })
 }
 
-/// What a draft file of a draft held holds.
+/// What a draft file of a draft held holds, with its history or without.
 #[must_use]
-pub fn saved_of(held: &Held) -> Saved {
+pub fn saved_of(held: &Held, with_history: bool) -> Saved {
     let left;
     let held = if held.history.is_revising() {
         left = as_left(held);
@@ -705,8 +714,12 @@ pub fn saved_of(held: &Held) -> Saved {
         tax_law: held.tax_law,
         tax_law_unread: held.tax_law_unread.clone(),
         law_kept: held.law_kept.clone(),
-        history: held.history.clone(),
-        history_dropped: None,
+        history: if with_history {
+            held.history.clone()
+        } else {
+            History::default()
+        },
+        history_dropped: held.history_unread,
     }
 }
 
@@ -725,18 +738,25 @@ pub fn saved_of(held: &Held) -> Saved {
 /// |                                     | all the same; saving asks for a file   |
 /// | one it was opened read-only from    | read-only again: saving asks for a     |
 /// |                                     | file, never writes over that one       |
+///
+/// Why the history of that draft file was not taken up (`history_unread`) is
+/// told again while the draft stands for it.
 #[must_use]
 pub fn recover_file(
     session: &DraftSession,
     backup: &Path,
     saved_as: Option<PathBuf>,
     read_only: bool,
+    history_unread: Option<HistoryDropped>,
 ) -> DraftOutcome {
     let id = DocumentId::next();
     let mut held = match drafted(backup) {
         Ok(held) => held,
         Err(refusal) => return DraftOutcome::Refused { refusal },
     };
+    held.history_unread = history_unread
+        .filter(|_| saved_as.is_some())
+        .or(held.history_unread);
     held.saved_as = saved_as;
     held.read_only = read_only;
     // What the draft file holds is not known here: nothing the draft is
@@ -749,6 +769,7 @@ pub fn recover_file(
         Ok(()) => DraftOutcome::Drafted { draft },
         Err((_, mut taken)) => {
             taken.saved_as = None;
+            taken.history_unread = None;
             held_as(session, id, *taken, None)
         }
     }
@@ -810,15 +831,20 @@ mod tests {
     use super::session::{DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{
-        DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, PageNotes,
-        SaveFailure, SaveOutcome, StepKind,
+        DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, HistoryNote, InvoiceDraft,
+        PageNotes, SaveFailure, SaveOutcome, StepKind,
     };
     use super::{
         add_places, back_change, change_profile, change_tax_law, change_value, draft_file, guarded,
-        on_change, recover_file, save_draft,
+        on_change, recover_file,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
+
+    /// Saves a draft with its history.
+    fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOutcome {
+        super::save_draft(session, id, path, true)
+    }
 
     #[test]
     fn work_that_stops_its_thread_is_refused_as_a_failure_of_the_program() {
@@ -1168,6 +1194,8 @@ mod tests {
         match outcome {
             SaveOutcome::Saved { draft } => Some((draft.unsaved, draft.saved_name.clone())),
             SaveOutcome::ChangedElsewhere
+            | SaveOutcome::LosesHistory
+            | SaveOutcome::AsksHistory
             | SaveOutcome::Cancelled
             | SaveOutcome::Closed
             | SaveOutcome::Failed { .. } => None,
@@ -1251,7 +1279,7 @@ mod tests {
                 (
                     held.history.steps().len(),
                     held.history.marker(),
-                    held.history_dropped,
+                    held.history_unread,
                 )
             })
         };
@@ -1282,7 +1310,7 @@ mod tests {
         let _revising = super::revise_history(&session, id, first);
         // What was noted of the history before ends once it is saved whole.
         let _noted = session.change(id, |held| {
-            held.history_dropped = Some(super::HistoryDropped::Differs);
+            held.history_unread = Some(super::HistoryDropped::Differs);
         });
         let _saved = save_draft(&session, id, &saved);
         assert_eq!(unsaved(&session, id), Some(false));
@@ -1291,10 +1319,7 @@ mod tests {
             session.held(id).map(|held| held.history.is_revising()),
             Some(false)
         );
-        assert_eq!(
-            session.held(id).map(|held| held.history_dropped),
-            Some(None)
-        );
+        assert_eq!(session.held(id).map(|held| held.history_unread), Some(None));
         let _back = back_change(&session, id);
         assert_eq!(unsaved(&session, id), Some(true));
         Ok(())
@@ -1545,18 +1570,94 @@ mod tests {
                         (
                             held.history.step_revised(),
                             held.unsaved(),
-                            held.history_dropped,
+                            held.history_left_out,
                         )
                     }),
-                    Some((
-                        after.map(|at| steps[at]),
-                        is_unsaved,
-                        left_out.then_some(super::HistoryDropped::TooLarge),
-                    )),
+                    Some((after.map(|at| steps[at]), is_unsaved, left_out,)),
                     "row {row}, history left out: {left_out}"
                 );
             }
         }
+        Ok(())
+    }
+
+    // The table of HistoryNote::of, row by row; saving ends what was not taken
+    // up.
+    #[test]
+    fn what_became_of_the_history_is_told_until_the_draft_is_saved() -> io::Result<()> {
+        use super::HistoryDropped::{Damaged, Differs, Newer, TooLarge};
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let noted = |unread, left_out, of_backup| {
+            let noted = session.change(id, |held| {
+                held.history_unread = unread;
+                held.history_left_out = left_out;
+                held.backup_left_out = of_backup;
+                HistoryNote::of(held)
+            });
+            noted.flatten()
+        };
+        // Without a step there is no history to leave out.
+        assert_eq!(noted(None, true, true), None);
+        let _changed = change_value(&session, id, &number(), set("RE-2"));
+        assert_eq!(noted(None, false, false), None);
+        assert_eq!(noted(None, true, false), Some(HistoryNote::LeftOut));
+        assert_eq!(noted(None, true, true), Some(HistoryNote::LeftOut));
+        assert_eq!(noted(None, false, true), Some(HistoryNote::BackupLeftOut));
+        for left_out in [false, true] {
+            for (unread, note) in [
+                (TooLarge, HistoryNote::Damaged),
+                (Damaged, HistoryNote::Damaged),
+                (Differs, HistoryNote::Differs),
+                (Newer { version: 2 }, HistoryNote::Newer),
+            ] {
+                assert_eq!(noted(Some(unread), left_out, left_out), Some(note));
+            }
+        }
+        // Nothing unsaved, nothing is backed up; and a history cleared is gone.
+        let _noted = noted(None, false, true);
+        let _back = back_change(&session, id);
+        assert_eq!(noted(None, false, true), None);
+        let _again = on_change(&session, id);
+        let _cleared = super::clear_history(&session, id);
+        assert_eq!(noted(None, true, true), None);
+        let _left = noted(Some(Damaged), true, true);
+        let saved = save_draft(&session, id, &directory.path().join("invoice.d2e"));
+        assert!(matches!(saved, SaveOutcome::Saved { draft } if draft.history_note.is_none()));
+        Ok(())
+    }
+
+    // The table of save_draft: a history not to be saved is in the draft held
+    // alone, and one the file kept unread is lost by saving over it.
+    #[test]
+    fn a_draft_is_saved_without_its_history_where_that_is_chosen() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let path = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _changed = change_value(&session, id, &number(), set("RE-OLD"));
+        let _again = change_value(&session, id, &number(), set("RE-2"));
+        let SaveOutcome::Saved { draft } = super::save_draft(&session, id, &path, false) else {
+            unreachable!("the folder can be written to")
+        };
+        assert!(!draft.unsaved);
+        assert_eq!(draft.history.steps.len(), 2);
+        assert_eq!(draft.history_note, None);
+        // What stood before is nowhere in the file, whose entries are stored
+        // as they are.
+        let bytes = fs::read(&path)?;
+        let holds = |text: &[u8]| bytes.windows(text.len()).any(|part| part == text);
+        assert!(holds(b"RE-2"));
+        assert!(!holds(b"RE-OLD"));
+        session.let_go(id);
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&path)) else {
+            unreachable!("the draft file was just written")
+        };
+        assert!(draft.history.steps.is_empty());
+        assert_eq!(draft.history_note, None);
         Ok(())
     }
 
@@ -1596,7 +1697,7 @@ mod tests {
         let Some(held) = session.held(id) else {
             unreachable!("the draft is held");
         };
-        assert_eq!(held.history_dropped, Some(super::HistoryDropped::TooLarge));
+        assert!(held.history_left_out);
         assert_eq!(held.history.steps().len(), steps);
         assert!(!held.unsaved());
         session.let_go(id);
@@ -1845,7 +1946,7 @@ mod tests {
 
         // Taken up beside the draft held: a backup is no file the user chose.
         let DraftOutcome::Drafted { draft } =
-            recover_file(&session, &backup, Some(saved_as.clone()), false)
+            recover_file(&session, &backup, Some(saved_as.clone()), false, None)
         else {
             unreachable!("the backup was just written")
         };
@@ -1915,7 +2016,7 @@ mod tests {
         let _saved = save_draft(&session, id, &saved_as);
 
         let DraftOutcome::Drafted { draft } =
-            recover_file(&session, &backup, Some(saved_as.clone()), false)
+            recover_file(&session, &backup, Some(saved_as.clone()), false, None)
         else {
             unreachable!("the backup was just written")
         };

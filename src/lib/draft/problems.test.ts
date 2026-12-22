@@ -63,6 +63,7 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     history: { steps: [], marker: 0, canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
+    historyNote: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
