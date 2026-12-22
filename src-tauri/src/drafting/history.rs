@@ -49,7 +49,7 @@ use doc2einvoice_model::{Draft, Entry, Occurrence};
 use doc2einvoice_validation::Profile;
 
 use super::edit::{self, Change, EditError, GroupAt, NamedGroup, NamedPlace, Slot};
-use super::folders::{Folder, FolderId, GroupRefusal, Layout, name_of};
+use super::folders::{FOLDERS_LIMIT, Folder, FolderId, GroupRefusal, Layout, name_of};
 use super::legal::TaxLawChoice;
 use super::numbering::{self, Named, Numbering, OccurrenceId, Renumbered, Uncounted};
 use super::session::Held;
@@ -2197,8 +2197,7 @@ pub fn group(held: &mut Held, ids: &[StepId], name: &str) -> Result<FolderId, Gr
         .collect();
     let folder = history.next;
     let mut layout = history.order.layout();
-    // As many folders as steps are kept: far more than are ever looked at.
-    let name = name_of(name).filter(|_| layout.folders.len() < STEPS_LIMIT);
+    let name = name_of(name).filter(|_| layout.folders.len() < FOLDERS_LIMIT);
     layout.group(folder, name.ok_or(GroupRefusal::Apart)?, &chosen)?;
     held.history.next += 1;
     laid_out(held, Action::Grouped(folder), |order| order.lay_out(layout));

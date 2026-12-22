@@ -381,8 +381,17 @@ export function markerMiddle(slot: number, places: HistoryPlaces): number {
   return (after ?? places.targets.at(-1))?.x ?? 0;
 }
 
-/** The slot whose middle is nearest to a place in the bar: where a marker dragged there goes. */
-export function slotAt(x: number, places: HistoryPlaces): number {
+/**
+ * The slot a marker taken from the slot `from` goes to at a place in the bar.
+ *
+ * | The gap nearest to the place             | The slot                             |
+ * | ---------------------------------------- | ------------------------------------ |
+ * | any but that the marker stands in        | that of the gap                      |
+ * | the one it stands in, its slot shown     | its own, which is that of the gap    |
+ * | the one it stands in, its slot hidden in | its own: a press that moves nothing, |
+ * | a folder folded before the gap           | or a drag back, changes no value     |
+ */
+export function slotAt(x: number, from: number, places: HistoryPlaces): number {
   let best = 0;
   let distance = Number.POSITIVE_INFINITY;
   for (const [slot, middle] of places.slots) {
@@ -392,7 +401,7 @@ export function slotAt(x: number, places: HistoryPlaces): number {
       distance = away;
     }
   }
-  return best;
+  return places.slots.get(best) === markerMiddle(from, places) ? from : best;
 }
 
 /** Where a step dragged goes, and on which side of the marker. */

@@ -17,12 +17,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::history::STEPS_LIMIT;
+
 /// What names a folder in its history; counted with the steps, so that none
 /// is given twice.
 pub type FolderId = u64;
 
 /// The longest name of a folder or a step, in characters.
 pub const NAME_LIMIT: usize = 128;
+
+/// The most folders of a history: as many as steps are kept, far more than
+/// anyone makes.
+pub const FOLDERS_LIMIT: usize = STEPS_LIMIT;
 
 /// A folder of steps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,8 +240,13 @@ impl Layout {
     /// | or in a loop of them                         |       |
     /// | a step in one that is not there              | no    |
     /// | one without a step, or with steps apart      | no    |
+    /// | more than [`FOLDERS_LIMIT`]: asked first, as  | no    |
+    /// | going through them all could take minutes    |       |
     #[must_use]
     pub fn is_sound(&self) -> bool {
+        if self.folders.len() > FOLDERS_LIMIT {
+            return false;
+        }
         let parents = self.parents();
         let ends = |folder: &Folder| {
             around(&parents, Some(folder.id))
@@ -278,7 +289,7 @@ fn around(
 
 #[cfg(test)]
 mod tests {
-    use super::{Folder, FolderId, GroupRefusal, Layout, NAME_LIMIT, name_of};
+    use super::{FOLDERS_LIMIT, Folder, FolderId, GroupRefusal, Layout, NAME_LIMIT, name_of};
 
     fn folder(id: FolderId, parent: Option<FolderId>) -> Folder {
         Folder {
@@ -402,6 +413,15 @@ mod tests {
         assert!(!layout(&[(1, None)], &[1, 5]).is_sound());
         assert!(!layout(&[(1, None)], &[0]).is_sound());
         assert!(!layout(&[(1, None)], &[1, 0, 1]).is_sound());
+        // Each in the one before: as many as are kept, and one more.
+        for (count, sound) in [(FOLDERS_LIMIT, true), (FOLDERS_LIMIT + 1, false)] {
+            let nested: Vec<(FolderId, Option<FolderId>)> = (1..)
+                .take(count)
+                .map(|id: FolderId| (id, (id > 1).then(|| id - 1)))
+                .collect();
+            let innermost = nested.last().map_or(0, |(id, _)| *id);
+            assert_eq!(layout(&nested, &[innermost]).is_sound(), sound, "{count}");
+        }
         let mut unnamed = layout(&[(1, None)], &[1]);
         unnamed.folders[0].name = "  ".to_owned();
         assert!(!unnamed.is_sound());

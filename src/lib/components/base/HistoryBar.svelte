@@ -377,7 +377,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       moved = { ...moved, drop: dropAt(x, marker, places) };
       return;
     }
-    const slot = slotAt(x, places);
+    const slot = slotAt(x, draggedFrom, places);
     if (dragged !== undefined && slot !== dragged) {
       dragged = slot;
       void onseek(slot, true);
@@ -680,6 +680,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | The drag of the marker ends      | The marker                          |
   // | -------------------------------- | ----------------------------------- |
   // | let go                           | stays where it is let go: one action |
+  // | let go where it was taken, also  | stays in its slot: no action         |
+  // | as one hidden in a folder folded |                                      |
   // | taken by the system (cancelled)  | goes back where it stood: no action |
   function dropped(event: PointerEvent): void {
     if (dragged === undefined) {
@@ -694,7 +696,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? draggedFrom
         : places === undefined
           ? dragged
-          : slotAt(along(event.clientX), places);
+          : slotAt(along(event.clientX), draggedFrom, places);
     dragged = undefined;
     pointerX = undefined;
     void settle(slot);

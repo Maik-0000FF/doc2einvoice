@@ -38,7 +38,8 @@ use std::io::{Cursor, Read, Write};
 
 use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, stands_at};
 use doc2einvoice_validation::{Profile, sha256_hex};
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -492,6 +493,14 @@ fn history_entry(
         return Err(HistoryDropped::TooLarge);
     }
     saved_history::read(&read).map(Some)
+}
+
+/// What is read where this program knows its form, else nothing: for what a
+/// file can do without, so that it never costs the rest.
+pub(super) fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    serde_json::Value::deserialize(from).map(|value| serde_json::from_value(value).ok())
 }
 
 /// The country whose law was found last, as a file names it: only the code

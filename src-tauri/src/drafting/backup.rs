@@ -39,11 +39,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, TryLockError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::saved;
+use super::saved::{self, known};
 use super::saved_history::HistoryDropped;
 use super::session::DraftSession;
 use super::view::DraftOutcome;
@@ -101,11 +100,6 @@ struct Note {
     /// One this program does not know says nothing: the backup is worth more.
     #[serde(default, deserialize_with = "known")]
     history_unread: Option<HistoryDropped>,
-}
-
-/// What is read where this program knows it, else nothing.
-fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
-    serde_json::Value::deserialize(from).map(|value| serde_json::from_value(value).ok())
 }
 
 /// A backup left by a program that ended, as recovery takes it up.

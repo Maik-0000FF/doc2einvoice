@@ -315,7 +315,7 @@
   "draft.history.groupApart": "nicht nebeneinander",
   "draft.history.folderMenu": "Ordner",
   "draft.history.fold": "Änderungen einklappen",
-  "draft.history.unfold": "Jede Änderung anzeigen",
+  "draft.history.unfold": "Änderungen ausklappen",
   "draft.history.ungroup": "Gruppierung aufheben",
   "draft.history.selectSteps": "Änderungen auswählen",
   "draft.history.nameField": "Name",

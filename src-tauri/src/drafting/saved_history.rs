@@ -36,7 +36,8 @@ use super::history::{Did, History, Input, Kept, State, Step, Touched};
 use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering, can_be_counted};
 use super::saved::{
     SavedEntry, SavedOccurrence, SavedRead, SavedScheme, SavedSlot, chosen_tax_law,
-    into_occurrences, into_reads, is_sound, kept_law, occurrences_of, reads_of, saved_tax_law,
+    into_occurrences, into_reads, is_sound, kept_law, known, occurrences_of, reads_of,
+    saved_tax_law,
 };
 use crate::checking::outcome::ProfileKind;
 
@@ -73,15 +74,16 @@ pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
         base: SavedBase::of(kept.base),
         steps: kept.steps.iter().map(|step| SavedStep::of(step)).collect(),
         marker: kept.marker,
-        folders: kept
-            .folders
-            .iter()
-            .map(|folder| SavedFolder {
-                id: folder.id,
-                name: folder.name.clone(),
-                parent: folder.parent,
-            })
-            .collect(),
+        folders: (!kept.folders.is_empty()).then(|| {
+            kept.folders
+                .iter()
+                .map(|folder| SavedFolder {
+                    id: folder.id,
+                    name: folder.name.clone(),
+                    parent: folder.parent,
+                })
+                .collect()
+        }),
         next: kept.next,
     };
     serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)
@@ -129,6 +131,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
     }
     let folders = saved
         .folders
+        .unwrap_or_default()
         .into_iter()
         .map(|folder| Folder {
             id: folder.id,
@@ -191,9 +194,13 @@ struct SavedHistory {
     base: SavedBase,
     steps: Vec<SavedStep>,
     marker: usize,
-    /// None in a history of a program before there were any.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    folders: Vec<SavedFolder>,
+    /// None in a history without any, or of a form this program does not know.
+    #[serde(
+        default,
+        deserialize_with = "known",
+        skip_serializing_if = "Option::is_none"
+    )]
+    folders: Option<Vec<SavedFolder>>,
     next: u64,
 }
 
@@ -259,9 +266,19 @@ struct SavedStep {
     #[serde(default)]
     at: Option<Vec<SavedPath>>,
     suppressed: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The name and the folder change no value: of a form this program does not
+    /// know, they are left out alone.
+    #[serde(
+        default,
+        deserialize_with = "known",
+        skip_serializing_if = "Option::is_none"
+    )]
     name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "known",
+        skip_serializing_if = "Option::is_none"
+    )]
     folder: Option<u64>,
     touched: Vec<SavedTouched>,
     profile: bool,
@@ -1248,7 +1265,16 @@ mod tests {
         assert_eq!(kept, (laid(&held.history), held.history.folders().to_vec()));
         assert_eq!(kept.0[1], (None, Some(folder)));
 
-        let changes: [&dyn Fn(&mut serde_json::Value); 4] = [
+        let changes: [&dyn Fn(&mut serde_json::Value); 8] = [
+            // Of another form: text for a number, a number for text, no list.
+            &|value| value["folders"][0]["id"] = serde_json::json!("one"),
+            &|value| value["folders"][0]["name"] = serde_json::json!(7),
+            &|value| value["folders"] = serde_json::json!({"id": 1}),
+            &|value| {
+                for step in value["steps"].as_array_mut().into_iter().flatten() {
+                    step["folder"] = serde_json::json!("one");
+                }
+            },
             &|value| value["folders"][0]["parent"] = serde_json::json!(folder),
             &|value| value["folders"][0]["name"] = serde_json::json!(" "),
             &|value| value["folders"] = serde_json::json!([]),
@@ -1260,8 +1286,10 @@ mod tests {
             assert!(steps.iter().all(|(_, folder)| folder.is_none()));
             assert_eq!(steps[0].0.as_deref(), Some("First"));
         }
-        let unnamed = read_as(&|value| value["steps"][0]["name"] = serde_json::json!("  "));
-        assert_eq!(unnamed.0[0], (None, Some(folder)));
+        for name in [serde_json::json!("  "), serde_json::json!(7)] {
+            let unnamed = read_as(&|value| value["steps"][0]["name"] = name.clone());
+            assert_eq!(unnamed.0[0], (None, Some(folder)));
+        }
     }
 
     // The values of a history never reach the invoice. A draft that becomes

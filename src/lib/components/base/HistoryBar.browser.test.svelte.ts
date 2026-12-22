@@ -34,7 +34,7 @@ const TEXTS: HistoryTexts = {
   controlsMenu: 'History controls',
   folderMenu: 'Folder',
   fold: 'Fold changes',
-  unfold: 'Show each change',
+  unfold: 'Unfold changes',
   rename: 'Rename',
   ungroup: 'Ungroup',
   selectSteps: 'Select changes',
@@ -309,6 +309,22 @@ describe('folders in a browser', () => {
     await onto(box(STEP, 2), box('.history-bar__tray').right + 4);
     expect(reordered.at(-1)).toEqual([3, 3, true]);
     expect(into.at(-1)).toBeNull();
+  });
+
+  // The marker between the two steps of the folder, folded.
+  it('keeps the marker hidden in it by a press, and by a drag there and back', async () => {
+    marker = 2;
+    await settled();
+    const at = within(middle(box('.history-bar__marker')));
+    await commands.pointerDrag(STRIP, at, []);
+    expect(marker).toBe(2);
+    await commands.pointerDrag(STRIP, at, [{ ...at, x: at.x + 1 }]);
+    expect(marker).toBe(2);
+    await commands.pointerDrag(STRIP, at, [within(box(STEP).left - 5), at]);
+    expect(marker).toBe(2);
+    expect(sought.at(-1)).toEqual([2, false]);
+    await commands.pointerDrag(STRIP, at, [within(box(STEP).left - 5)]);
+    expect(marker).toBe(0);
   });
 
   it('is named in a field over it within the bar, asked for by its menu', async () => {

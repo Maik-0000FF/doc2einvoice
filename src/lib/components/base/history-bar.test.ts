@@ -161,11 +161,17 @@ describe('slotAt', () => {
     ['nearest a middle', 80, 2],
     ['after the last middle', 500, 3],
   ])('%s', (_case, x, slot) => {
-    expect(slotAt(x, PLAIN)).toBe(slot);
+    expect(slotAt(x, 1, PLAIN)).toBe(slot);
   });
 
   it('never goes into a folder folded', () => {
-    expect([60, 90, 140].map((x) => slotAt(x, FOLDED))).toEqual([1, 1, 3]);
+    expect([60, 90, 140].map((x) => slotAt(x, 1, FOLDED))).toEqual([1, 1, 3]);
+  });
+
+  it('leaves a marker hidden in a folder folded where it is, at its own gap', () => {
+    const own = markerMiddle(2, FOLDED);
+    expect([own - 5, own, own + 9].map((x) => slotAt(x, 2, FOLDED))).toEqual([2, 2, 2]);
+    expect(slotAt(46, 2, FOLDED)).toBe(1);
   });
 });
 

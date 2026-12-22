@@ -53,7 +53,7 @@ const TEXTS: HistoryTexts = {
   controlsMenu: 'History controls',
   folderMenu: 'Folder',
   fold: 'Fold changes',
-  unfold: 'Show each change',
+  unfold: 'Unfold changes',
   rename: 'Rename',
   ungroup: 'Ungroup',
   selectSteps: 'Select changes',
@@ -450,7 +450,7 @@ describe('HistoryBar', () => {
       expect(
         [...target.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent.trim()),
       ).toEqual([
-        'Show each change',
+        'Unfold changes',
         expect.stringContaining('Rename'),
         'Ungroup',
         'Select changes',

@@ -315,7 +315,7 @@
   "draft.history.groupApart": "not next to each other",
   "draft.history.folderMenu": "Folder",
   "draft.history.fold": "Fold changes",
-  "draft.history.unfold": "Show each change",
+  "draft.history.unfold": "Unfold changes",
   "draft.history.ungroup": "Ungroup",
   "draft.history.selectSteps": "Select changes",
   "draft.history.nameField": "Name",
