@@ -94,8 +94,13 @@ const px = (value: number): string => `${String(value)}px`;
  * | in an area that scrolls both ways         | the room kept for its bar   |
  * |                                           | across is not counted as in |
  * |                                           | view                        |
+ * | asked for `across`, in such an area       | scrolls to its left or      |
+ * |                                           | right side as well          |
  */
-export function scrollIntoArea(element: HTMLElement): void {
+export function scrollIntoArea(
+  element: HTMLElement,
+  { across = false }: { across?: boolean } = {},
+): void {
   const area = element.parentElement?.closest<HTMLElement>(
     DOWN_AXES.map((axes) => `[${SCROLL_AREA_ATTRIBUTE}="${axes}"]`).join(', '),
   );
@@ -109,6 +114,15 @@ export function scrollIntoArea(element: HTMLElement): void {
     area.getAttribute(SCROLL_AREA_ATTRIBUTE) === 'both'
       ? pixels(getComputedStyle(area), SIZE_TOKEN)
       : 0;
+  if (across) {
+    const left = view.left + area.clientLeft;
+    const right = left + area.clientWidth - kept;
+    if (box.left < left) {
+      area.scrollLeft -= left - box.left;
+    } else if (box.right > right) {
+      area.scrollLeft += box.right - right;
+    }
+  }
   const bottom = top + area.clientHeight - kept;
   if (box.top < top) {
     area.scrollTop -= top - box.top;

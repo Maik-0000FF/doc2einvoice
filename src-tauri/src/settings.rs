@@ -124,20 +124,21 @@ pub enum MarkColor {
     Orange,
 }
 
-/// Where the PDF stands beside the form: the form takes the rest of the
-/// draft, on the other side.
+/// Where the second pane stands beside the first: the PDF beside the form of
+/// a draft, the XML beside the result of a check. The first takes the rest, on
+/// the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum PdfPlace {
-    /// On the left of the form.
+    /// On the left.
     Left,
     /// On the right: the form is filled in from the left, beside the page.
     #[default]
     Right,
-    /// Above the form.
+    /// Above.
     Top,
-    /// Below the form.
+    /// Below.
     Bottom,
 }
 
@@ -154,6 +155,20 @@ pub enum PaneFolded {
     Form,
     /// The PDF.
     Pdf,
+}
+
+/// Which of the two panes of a check is folded to a strip, one at most.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CheckFolded {
+    /// Neither: both stand open.
+    #[default]
+    None,
+    /// The result.
+    Result,
+    /// The XML.
+    Xml,
 }
 
 /// What Enter does in a field of the form.
@@ -281,6 +296,15 @@ pub struct Settings {
     pub pdf_height_share: u16,
     /// Which pane of a draft is folded to a strip.
     pub pane_folded: PaneFolded,
+    /// Where the XML stands beside the result of a check.
+    pub check_place: PdfPlace,
+    /// The share of the XML in the width of a check, in thousandths, while it
+    /// stands beside the result.
+    pub check_width_share: u16,
+    /// The same in the height, while it stands above or below.
+    pub check_height_share: u16,
+    /// Which pane of a check is folded.
+    pub check_folded: CheckFolded,
     /// Whether the origin of values read and entered is marked at their
     /// fields and counted. Values calculated or suggested are marked and
     /// counted whatever is chosen here, as they do not stand in the PDF.
@@ -343,6 +367,10 @@ impl Default for Settings {
             pdf_width_share: SHARE_WHOLE / 2,
             pdf_height_share: SHARE_WHOLE / 2,
             pane_folded: PaneFolded::default(),
+            check_place: PdfPlace::default(),
+            check_width_share: SHARE_WHOLE / 2,
+            check_height_share: SHARE_WHOLE / 2,
+            check_folded: CheckFolded::default(),
             // Both on: what is hidden, the user chose to hide.
             origins_shown: true,
             differences_shown: true,
@@ -375,6 +403,8 @@ impl Settings {
     pub fn in_range(&self) -> bool {
         ZOOM_STEPS.contains(&self.zoom)
             && self.pdf_width_share <= SHARE_WHOLE
+            && self.check_width_share <= SHARE_WHOLE
+            && self.check_height_share <= SHARE_WHOLE
             && self.pdf_height_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
@@ -520,6 +550,10 @@ mod tests {
             pdf_width_share: 550,
             pdf_height_share: 450,
             pane_folded: PaneFolded::Pdf,
+            check_place: PdfPlace::Top,
+            check_width_share: 400,
+            check_height_share: 300,
+            check_folded: CheckFolded::Xml,
             origins_shown: false,
             differences_shown: false,
             history_bar_shown: false,
@@ -612,7 +646,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","exportSyntax":"ubl","exportNoticeAgreed":false,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","checkPlace":"right","checkWidthShare":500,"checkHeightShare":500,"checkFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","exportSyntax":"ubl","exportNoticeAgreed":false,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -714,6 +748,10 @@ mod tests {
             pdf_width_share: 600,
             pdf_height_share: 300,
             pane_folded: PaneFolded::Form,
+            check_place: PdfPlace::Left,
+            check_width_share: 700,
+            check_height_share: 200,
+            check_folded: CheckFolded::Result,
             origins_shown: false,
             differences_shown: false,
             history_bar_shown: false,

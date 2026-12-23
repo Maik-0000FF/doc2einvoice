@@ -3,6 +3,7 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
+  import Code from '@lucide/svelte/icons/code';
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { onDestroy, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -176,6 +177,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A check open in a tab.
   interface CheckTab {
     readonly kind: 'check';
+    /** Whether the XML stands beside the result, and whether both find room. */
+    xmlShown: boolean;
+    xmlRoom: boolean;
     readonly id: number;
     readonly initial: CheckData;
     openName: string | undefined;
@@ -229,10 +233,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                    | row back      |
   // | back, or Escape                                    | no            |
   const startShown = $derived(!starting && (!workspaceOpen || startAsked));
-  // The tab shown is a draft: its panes lie on the desk.
-  const draftSeen = $derived(
-    tabs.list.some((tab) => tab.id === tabs.active && tab.kind === 'draft'),
-  );
+  // A document is shown: its panes lie on the desk.
+  const panesSeen = $derived(tabs.list.some((tab) => tab.id === tabs.active));
+  const activeCheck = $derived(active?.kind === 'check' ? active : undefined);
   // What the row back and the title name: the document shown.
   const openName = $derived(active?.openName);
   // Only a draft can be saved, so only a draft has changes that are not.
@@ -432,7 +435,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'cancelled':
         return;
       case 'checked':
-        addTab({ kind: 'check', id: outcome.id, initial: outcome.check, openName: undefined });
+        addTab({
+          kind: 'check',
+          id: outcome.id,
+          initial: outcome.check,
+          xmlShown: true,
+          xmlRoom: true,
+          openName: undefined,
+        });
         return;
       case 'open':
         openError = undefined;
@@ -500,6 +510,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What an action needs a draft shown for says so while there is none, or
   // the start page covers it.
   const NO_DRAFT = 'app.unavailable.noDraft';
+  const NO_DOCUMENT = 'app.unavailable.noDocument';
 
   function viewSwitchState(action: ViewSwitch): AppActionState {
     return {
@@ -544,6 +555,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
+  /** The button of what stands beside the work, while a check is shown. */
+  const XML_BUTTON = { icon: Code, label: 'xml.title', hint: 'check.xml.hint' } as const;
+
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
     open: { available: true, running: reading },
@@ -570,16 +584,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
       reason: draftShowing && !startShown ? 'app.unavailable.noInvoice' : NO_DRAFT,
       running: false,
     },
-    // Under the start page the draft is not seen: its PDF is neither shown
-    // nor hidden there, by the button or by its key.
-    togglePdf: {
-      available: draftShowing && !startShown,
-      reason: NO_DRAFT,
-      running: false,
-      pressed: activeDraft?.pdfShown === true,
-      // Shown by its switch, but given way for want of room.
-      note: activeDraft?.pdfShown === true && !activeDraft.pdfRoom ? 'app.pdfNoRoom' : undefined,
-    },
+    // What stands beside the work: the PDF beside a draft, and by the same
+    // button and key the XML beside the result of a check. Under the start page
+    // neither is seen, so nothing is shown or hidden there.
+    togglePdf:
+      activeCheck === undefined
+        ? {
+            available: draftShowing && !startShown,
+            reason: NO_DOCUMENT,
+            running: false,
+            pressed: activeDraft?.pdfShown === true,
+            // Shown by its switch, but given way for want of room.
+            note:
+              activeDraft?.pdfShown === true && !activeDraft.pdfRoom ? 'app.pdfNoRoom' : undefined,
+          }
+        : {
+            available: !startShown,
+            reason: NO_DOCUMENT,
+            running: false,
+            button: XML_BUTTON,
+            pressed: activeCheck.xmlShown,
+            note: activeCheck.xmlShown && !activeCheck.xmlRoom ? 'check.xml.noRoom' : undefined,
+          },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
     historyBar: viewSwitchState('historyBar'),
@@ -738,7 +764,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The parts of the checks, by their identifiers.
-  const checkParts: Record<number, { close: () => void } | undefined> = {};
+  const checkParts: Record<
+    number,
+    { close: () => void; toggleXml: () => void } | null | undefined
+  > = {};
 
   /** The identifiers of all drafts open. */
   const draftIds = (): number[] =>
@@ -1049,7 +1078,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void startExport();
         return;
       case 'togglePdf':
-        shownDraft()?.togglePdf();
+        if (activeCheck === undefined) {
+          shownDraft()?.togglePdf();
+        } else {
+          checkParts[activeCheck.id]?.toggleXml();
+        }
         return;
       case 'nextTab':
         tabs = cycled(tabs, true);
@@ -1162,8 +1195,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <main
         class="shell"
         {@attach scrollArea('y', { room: 'needed' })}
-        class:shell--draft={draftSeen}
-        class:desk={draftSeen}
+        class:shell--panes={panesSeen}
+        class:desk={panesSeen}
         class:shell--notes={startShown}
         class:shell--hidden={startShown && workspaceOpen}
         tabindex="-1"
@@ -1184,11 +1217,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
-            <TabPanel
-              label={tab.openName ?? ''}
-              shown={tab.id === tabs.active}
-              toEdge={tab.kind === 'draft'}
-            >
+            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}
@@ -1211,6 +1240,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   id={tab.id}
                   initial={tab.initial}
                   bind:openName={tab.openName}
+                  bind:xmlShown={tab.xmlShown}
+                  bind:xmlRoom={tab.xmlRoom}
+                  covered={startShown || tab.id !== tabs.active}
                 />
               {/if}
             </TabPanel>
@@ -1379,14 +1411,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
   }
 
-  /* The panes of a draft keep their edge themselves (TabPanel.svelte); what
+  /* The panes of a document keep their edge themselves (TabPanel.svelte); what
      is said above them keeps one of its own. */
-  .shell--draft {
+  .shell--panes {
     gap: 0;
     padding: 0;
   }
 
-  .shell--draft > .shell__notes {
+  .shell--panes > .shell__notes {
     box-sizing: border-box;
     padding: var(--shell-draft-notes-padding);
   }

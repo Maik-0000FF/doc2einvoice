@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // The result of checking one invoice: the verdict, what the invoice was
   // checked as and against which releases, and what it does not satisfy.
+  import { namesOfPlaces } from '#lib/check/places.ts';
   import { countBySeverity, PROFILE_KEYS, PROFILES, SYNTAX_KEYS } from '#lib/check/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
@@ -20,23 +21,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Table from './base/Table.svelte';
   import { byPosition, type TableColumn } from './base/table.ts';
   import FindingsTable from './FindingsTable.svelte';
+  import type { LeadToPlace } from './place-cell.ts';
+  import PlaceCell from './PlaceCell.svelte';
 
   const {
     check,
     busy,
+    repeated,
     onprofile,
+    onplace,
   }: {
     check: InvoiceCheck;
     /** Whether a check is running; the profile cannot be changed meanwhile. */
     busy: boolean;
+    /** The places of elements the document has several of (`placeNames`). */
+    repeated?: readonly string[] | undefined;
     /** Asks for the invoice to be checked again as another profile. */
     onprofile: (profile: ProfileKind) => void;
+    /** Leads to the place of a finding in the document. */
+    onplace?: LeadToPlace | undefined;
   } = $props();
 
   // Identifies the control its label belongs to.
   const profileId = $props.id();
 
   const counts = $derived(countBySeverity(check));
+
+  const placeNames = $derived(namesOfPlaces(check.schemaFindings, repeated));
 
   const profiles = $derived(
     PROFILES.map((profile) => ({ value: profile, label: i18n.t(PROFILE_KEYS[profile]) })),
@@ -56,7 +67,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet codeCell(finding: SchemaNote)}{finding.code}{/snippet}
-{#snippet locationCell(finding: SchemaNote)}{finding.location}{/snippet}
+{#snippet locationCell(finding: SchemaNote)}
+  <PlaceCell location={finding.location} name={placeNames.get(finding)} {onplace} />
+{/snippet}
 {#snippet textCell(finding: SchemaNote)}{finding.message}{/snippet}
 
 <!-- The control states what the result below it was checked as. A choice that
@@ -116,7 +129,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           })}
         </Note>
       {/if}
-      <FindingsTable findings={ruleSet.findings} />
+      <FindingsTable findings={ruleSet.findings} {repeated} {onplace} />
     </article>
   {/each}
 </section>

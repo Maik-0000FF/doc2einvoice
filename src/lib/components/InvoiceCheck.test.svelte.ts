@@ -12,6 +12,7 @@ import type { InvoiceCheck as Check } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 
 import { chooseIn, selectIn } from '#lib/components/base/select-testing.ts';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import InvoiceCheck from './InvoiceCheck.svelte';
 
 /** What the core answers to the checks again, in order. */
@@ -34,6 +35,57 @@ vi.mock('#lib/ipc/check-invoice.ts', () => ({
   },
 }));
 
+/** The places whose line the core was asked for, in order. */
+const placesAsked: string[] = [];
+
+/** The line of the XML the finding of the tests is about. */
+const FOUND_LINE = 1;
+
+/** What the core answers for a place; the XML once `xmlRead` settles. */
+let placeFound: { line: number; exact: boolean } | null;
+let xmlRead: Promise<unknown>;
+/** Whether the XML has too many lines to be shown. */
+let tooMany: boolean;
+/** The elements the document has several of. */
+let repeated: string[];
+
+vi.mock('#lib/ipc/check-xml.ts', () => {
+  const line = (kind: string, end: number, head: string, tail = ''): unknown => ({
+    kind,
+    depth: kind === 'whole' ? 1 : 0,
+    end,
+    head,
+    headLength: head.length,
+    value: '',
+    valueLength: 0,
+    tail,
+  });
+  return {
+    checkXml: () =>
+      xmlRead.then(() =>
+        tooMany
+          ? { kind: 'tooMany', most: 200_000 }
+          : {
+              kind: 'lines',
+              lines: [
+                line('open', 2, '<Invoice>'),
+                line('whole', 1, '<ID/>'),
+                line('close', 2, '', '</Invoice>'),
+              ],
+            },
+      ),
+    checkXmlPlace: (_: number, location: string) => {
+      placesAsked.push(location);
+      return Promise.resolve(placeFound);
+    },
+    checkXmlRepeated: () => Promise.resolve(repeated),
+    checkXmlSearch: () => Promise.resolve({ count: 0, hits: [] }),
+    checkXmlValue: () => Promise.resolve(null),
+    checkXmlTag: () => Promise.resolve(null),
+    checkXmlCopy: () => Promise.resolve(true),
+  };
+});
+
 /** A result of a check of the file named, as the core describes it. */
 function result(fileName: string, profile: ProfileKind = 'en16931'): Check {
   return {
@@ -52,8 +104,9 @@ function result(fileName: string, profile: ProfileKind = 'en16931'): Check {
 const ID = 7;
 
 let target: HTMLElement;
-let component: { close: () => void } | undefined;
+let component: { close: () => void; toggleXml: () => void } | undefined;
 let openName = $state<string>();
+let covered = $state(false);
 
 async function settled(): Promise<void> {
   await tick();
@@ -68,14 +121,32 @@ async function chooseProfile(profile: ProfileKind): Promise<void> {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = (): void => undefined;
+      unobserve = (): void => undefined;
+      disconnect = (): void => undefined;
+    },
+  );
+  Element.prototype.scrollTo = () => undefined;
+  Element.prototype.scrollIntoView = () => undefined;
   target = document.createElement('div');
   document.body.append(target);
   openName = undefined;
+  covered = false;
+  placeFound = { line: FOUND_LINE, exact: true };
+  xmlRead = Promise.resolve();
+  tooMany = false;
+  repeated = [];
   component = mount(InvoiceCheck, {
     target,
     props: {
       id: ID,
       initial: result('invoice.xml'),
+      get covered() {
+        return covered;
+      },
       get openName() {
         return openName;
       },
@@ -96,6 +167,173 @@ afterEach(() => {
   answers.length = 0;
   closedChecks.length = 0;
   checkedAgain.length = 0;
+  placesAsked.length = 0;
+  vi.unstubAllGlobals();
+});
+
+describe('the XML beside the result', () => {
+  const place = '/Invoice[1]/ID[1]';
+  const tree = (): HTMLElement | null => target.querySelector('[role="tree"]');
+  const buttonOf = (text: string): HTMLButtonElement | undefined =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === text || each.getAttribute('aria-label') === text,
+    );
+
+  async function withFinding(): Promise<void> {
+    const found = { code: 'cvc-1', message: 'Wrong.', location: place };
+    answers.push({
+      kind: 'checked',
+      id: ID,
+      check: { ...result('invoice.xml', 'xrechnung'), schemaFindings: [found] },
+    });
+    await chooseProfile('xrechnung');
+  }
+
+  it('leads from a finding to its line, and back by Escape', async () => {
+    await withFinding();
+    buttonOf('ID')?.click();
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(placesAsked).toEqual([place]);
+    expect(document.activeElement).toBe(tree());
+    expect(target.querySelector('[aria-selected="true"]')?.textContent).toContain('ID');
+    tree()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settled();
+    expect(document.activeElement).toBe(buttonOf('ID'));
+  });
+
+  /** Presses the place of the finding, and waits until it is shown. */
+  async function pressPlace(): Promise<void> {
+    buttonOf('ID')?.click();
+    await waited();
+  }
+
+  async function waited(): Promise<void> {
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+  }
+
+  it('says where the XML does not have the place, or only what is around it', async () => {
+    await withFinding();
+    placeFound = { line: 0, exact: false };
+    await pressPlace();
+    expect(target.textContent).toContain(i18n.t('check.xml.placeAround'));
+    placeFound = null;
+    await pressPlace();
+    expect(target.textContent).toContain(i18n.t('check.xml.placeMissing'));
+    expect(document.activeElement).toBe(tree());
+    // Hidden and shown again, the XML is at that place no more.
+    component?.toggleXml();
+    await waited();
+    component?.toggleXml();
+    await waited();
+    expect(target.textContent).not.toContain(i18n.t('check.xml.placeMissing'));
+    placeFound = { line: FOUND_LINE, exact: true };
+    await pressPlace();
+    expect(target.textContent).not.toContain(i18n.t('check.xml.placeMissing'));
+  });
+
+  it('has no finding to go back to once the invoice is checked again', async () => {
+    await withFinding();
+    await pressPlace();
+    expect(buttonOf(i18n.t('check.xml.back'))).toBeDefined();
+    answers.push({ kind: 'checked', id: ID, check: result('invoice.xml') });
+    await chooseProfile('en16931');
+    expect(buttonOf(i18n.t('check.xml.back'))).toBeUndefined();
+  });
+
+  it('is searched by the key wherever the focus is, but not while covered', async () => {
+    const press = (): boolean =>
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, cancelable: true }),
+      );
+    covered = true;
+    flushSync();
+    expect(press()).toBe(true);
+    await waited();
+    expect(target.querySelector('input')).toBeNull();
+    covered = false;
+    component?.toggleXml();
+    flushSync();
+    expect(press()).toBe(false);
+    await waited();
+    expect(tree()).not.toBeNull();
+    expect(document.activeElement?.tagName).toBe('INPUT');
+  });
+
+  it('numbers an element the document has several of', async () => {
+    repeated = [place];
+    await withFinding();
+    await waited();
+    expect(buttonOf('ID 1')).toBeDefined();
+  });
+
+  it('leads back by Escape where the XML cannot be shown', async () => {
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    tooMany = true;
+    component = mount(InvoiceCheck, {
+      target,
+      props: {
+        id: ID,
+        initial: {
+          ...result('invoice.xml'),
+          schemaFindings: [{ code: 'cvc-1', message: 'Wrong.', location: place }],
+        },
+      },
+    });
+    flushSync();
+    await pressPlace();
+    expect(target.textContent).toContain((200_000).toLocaleString(i18n.notation));
+    const button = buttonOf('ID');
+    button?.blur();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    await waited();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('leads to a place pressed while the XML is still read', async () => {
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    let read: (value: unknown) => void = () => undefined;
+    xmlRead = new Promise((resolve) => {
+      read = resolve;
+    });
+    component = mount(InvoiceCheck, {
+      target,
+      props: {
+        id: ID,
+        initial: {
+          ...result('invoice.xml'),
+          schemaFindings: [{ code: 'cvc-1', message: 'Wrong.', location: place }],
+        },
+      },
+    });
+    flushSync();
+    await pressPlace();
+    expect(tree()).toBeNull();
+    read(undefined);
+    await waited();
+    expect(document.activeElement).toBe(tree());
+    expect(target.querySelector('[aria-selected="true"]')?.textContent).toContain('ID');
+  });
+
+  it('shows the XML again where it was hidden', async () => {
+    await withFinding();
+    component?.toggleXml();
+    await settled();
+    expect(tree()).toBeNull();
+    buttonOf('ID')?.click();
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(tree()).not.toBeNull();
+    expect(document.activeElement).toBe(tree());
+  });
 });
 
 describe('InvoiceCheck in its tab', () => {

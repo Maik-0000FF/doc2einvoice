@@ -4,6 +4,7 @@
 //! Loading the file a user chose into memory, as the text of an invoice.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use doc2einvoice_pdf::PdfError;
 
@@ -31,7 +32,7 @@ pub struct Document {
     /// The name of the file, without its directory.
     pub file_name: String,
     /// The invoice: the content of the file, or of the one embedded in it.
-    pub text: String,
+    pub text: Arc<str>,
     /// Whether it was embedded in a PDF, whose pages may show something else.
     pub embedded: bool,
 }
@@ -69,7 +70,7 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
     })?;
     if embedded::is_pdf(&read.bytes) {
         return Ok(Document {
-            text: of_pdf(&read.bytes)?,
+            text: of_pdf(&read.bytes)?.into(),
             file_name: read.file_name,
             embedded: true,
         });
@@ -78,7 +79,7 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
         return Err(TOO_LARGE);
     }
     Ok(Document {
-        text: text_of(read.bytes)?,
+        text: text_of(read.bytes)?.into(),
         file_name: read.file_name,
         embedded: false,
     })
@@ -158,7 +159,7 @@ mod tests {
             load(&path),
             Ok(Document {
                 file_name: NAME.to_owned(),
-                text: TEXT.to_owned(),
+                text: TEXT.into(),
                 embedded: false,
             })
         );
@@ -178,7 +179,7 @@ mod tests {
             load(&path),
             Ok(Document {
                 file_name: NAME.to_owned(),
-                text: invoice,
+                text: invoice.into(),
                 embedded: true,
             })
         );
@@ -196,10 +197,7 @@ mod tests {
         let directory = TempDir::new()?;
         let path = written(&directory, format!("\u{FEFF}{TEXT}").as_bytes())?;
 
-        assert_eq!(
-            load(&path).map(|document| document.text),
-            Ok(TEXT.to_owned())
-        );
+        assert_eq!(load(&path).map(|document| document.text), Ok(TEXT.into()));
         Ok(())
     }
 
@@ -208,7 +206,7 @@ mod tests {
         let directory = TempDir::new()?;
         let path = written(&directory, b"")?;
 
-        assert_eq!(load(&path).map(|document| document.text), Ok(String::new()));
+        assert_eq!(load(&path).map(|document| document.text), Ok("".into()));
         Ok(())
     }
 

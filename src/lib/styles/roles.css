@@ -84,8 +84,6 @@
      characters, after the common rule of typography. Text in a wide dialog
      keeps to it, while its tables take the whole width. */
   --text-measure: 75ch;
-  /* The content of a page that is no draft is at most this wide. */
-  --content-width: 60rem;
   /* The room kept below a field for one line said of its value: as high as a
      small note and as a small button of an icon beside it, so that a line
      that comes or goes moves nothing below the field. */
@@ -765,6 +763,36 @@
   /* ---- InvoiceCheck.svelte ---- */
 
   --invoice-check-gap: var(--look-space-12);
+  --invoice-check-min-height: 240px;
+  --invoice-check-result-padding: var(--look-space-12);
+  /* The least room of its panes: the table of the findings keeps its columns
+     apart, the XML shows a short element whole. */
+  --check-pane-min-width: 360px;
+  --check-pane-min-height: 200px;
+  --xml-pane-min-width: 240px;
+  --xml-pane-min-height: 160px;
+
+  /* ---- XmlView.svelte ---- */
+
+  --xml-view-font-family: var(--look-font-family-mono);
+  --xml-view-font-size: var(--look-font-size-label);
+  /* Every row is as high: where one stands is worked out from its number. */
+  --xml-view-row-height: 20px;
+  --xml-view-padding: var(--look-space-8) var(--look-space-8) var(--look-space-8)
+    var(--look-space-16);
+  --xml-view-fold-width: 14px;
+  --xml-view-find-gap: var(--look-space-4);
+  --xml-view-find-padding: var(--look-space-4) var(--look-space-8);
+  --xml-view-current-ground: var(--color-selected);
+  --xml-view-sign-ink: var(--color-text-muted);
+  --xml-view-name-ink: var(--color-accent-soft-ink);
+  --xml-view-attribute-ink: var(--color-origin-derived);
+  --xml-view-quoted-ink: var(--color-success);
+  --xml-view-value-ink: var(--color-text);
+  --xml-view-comment-ink: var(--color-text-muted);
+  --xml-view-found-ground: var(--color-search-found);
+  --xml-view-found-now-ground: var(--color-pdf-found-now);
+  --xml-view-found-now-ink: var(--color-on-found-now);
 
   /* ---- FactList.svelte ---- */
 

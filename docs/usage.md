@@ -40,8 +40,11 @@ ribbon with two tabs:
 | ------- | ---------- | ------------------------------------------------------------------- |
 | Invoice | File       | the start page, open, save, **Export**, **Check e-invoice**         |
 | Invoice | Changes    | undo and redo the changes of the draft                              |
+| Invoice | Standard   | the standard the invoice is written for: EN 16931 or XRechnung      |
+| Invoice | Tax law    | the tax law the details of the invoice are looked at by             |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| View    | PDF        | show or hide the PDF, and show it on the right instead              |
+| View    | Panes      | show or hide the PDF of a draft, or the XML of a check              |
+| View    | History    | show or hide the bar with the changes of the draft                  |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
 | View    | Display    | the size of the whole program, and a fixed-width font in the fields |
@@ -279,10 +282,10 @@ Ctrl stands for Command on macOS.
 | Ctrl+O             | read an invoice from a PDF                                  |
 | Ctrl+Shift+O       | check an e-invoice, in XML or embedded in a PDF             |
 | Ctrl+E             | export the e-invoice                                        |
-| Ctrl+B             | show or hide the PDF                                        |
+| Ctrl+B             | show or hide the PDF, or the XML beside a check             |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
-| Ctrl+F             | search the form                                             |
+| Ctrl+F             | search the form, the PDF or the XML                         |
 | Arrows, Enter      | in the rows of the form: from row to row, into the fields   |
 | Ctrl+,             | open the settings                                           |
 | Ctrl+Z             | undo the last change of the draft                           |
@@ -295,6 +298,8 @@ Ctrl stands for Command on macOS.
 | Alt+Arrows         | in the history: move the change left or right               |
 | Page Up, Page Down | in the PDF: the previous, the next page                     |
 | Home, End          | in the PDF: the first, the last page                        |
+| Arrows, Enter      | in the XML: from line to line, fold and unfold              |
+| Escape             | in the XML: back to the finding                             |
 
 The hint of a button names its key. In the ribbon the hint is a card with the name,
 the key and what the button does, or why it cannot be used just then.
@@ -305,7 +310,7 @@ the key and what the button does, or why it cannot be used just then.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | General    | the language, English, German or that of the system, how numbers and dates are written, whether the history of a draft is saved in its file, the backups, and whether, where and how long notifications are shown |
 | Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                                                                             |
-| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                                                                     |
+| Workspace  | where the PDF stands beside the form and the XML beside a check, and what the form shows                                                                                                                          |
 
 ## What is checked
 
@@ -349,6 +354,24 @@ error makes the invoice invalid; a warning or a note does not.
 
 To check the same invoice as another profile, choose it in the list next to
 **Checked as**.
+
+The XML that was checked stands beside the result, indented and coloured, to read
+and not to change. The two panes are moved, sized and folded as the form and the
+PDF of a draft are, in an arrangement of their own; **XML** in the **View** tab or
+Ctrl+B hides the XML and shows it again.
+
+- The place of a finding is a button: it leads to that element in the XML. Escape
+  there, or **Back to the finding**, leads back. Where the XML does not have the
+  exact place, a note says so.
+- An element folds and unfolds by the mark before it. A long value, as an attached
+  file is, and a long tag are shown by their beginning; the three dots show all of
+  them.
+- Ctrl+F searches the XML, in folded parts too. It leads to the first 5000 places;
+  a **+** after their number says that there are more.
+- What is selected and copied is copied whole, also where parts of it are folded.
+  Values stay exactly as the file writes them.
+
+An XML of more than 200 000 lines is checked, but not shown.
 
 Of a PDF only the embedded e-invoice is checked, not whether the printed pages
 show the same. The result says so.

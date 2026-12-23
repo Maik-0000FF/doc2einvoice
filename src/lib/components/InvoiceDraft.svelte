@@ -285,6 +285,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     REQUIRED_MARK,
   } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
+  import { isDialogOpen } from './base/overlay.ts';
   import type { Fact } from './base/facts.ts';
   import { KEY } from './base/keys.ts';
   import { itemsOf, type MenuEntry, type MenuItem } from './base/menu.ts';
@@ -916,7 +917,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | any other     | any                                     | nothing            |
   function onkeydown(event: KeyboardEvent): void {
     // A key a part took already, as the view of the PDF its own Ctrl and F.
-    if (covered || event.defaultPrevented || document.querySelector(OPEN_DIALOG) !== null) {
+    if (covered || event.defaultPrevented || isDialogOpen()) {
       return;
     }
     const action = actionOfKey(FORM_ACTIONS, event);
@@ -983,8 +984,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const LINE_NAMED_BY = 'BT-153';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
-  /** What finds a dialog that is open: it has the keys to itself. */
-  const OPEN_DIALOG = 'dialog[open]';
   /** What stands between two values of one field, where they are listed. */
   const VALUES_TOGETHER = ', ';
 

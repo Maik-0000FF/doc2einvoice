@@ -38,6 +38,7 @@
 mod duties;
 mod embedded;
 mod error;
+mod lines;
 mod nesting;
 mod profile;
 mod report;
@@ -54,6 +55,7 @@ pub use duties::{
 };
 pub use embedded::{EmbeddedFile, sha256_hex};
 pub use error::{RuleSetError, ValidationError, XmlSchemaError};
+pub use lines::{Hit, INDENT, Line, LineKind, LinesError, MAX_LINES, Place, Position, XmlLines};
 pub use nesting::MAX_NESTING_DEPTH;
 pub use profile::{
     EN16931_IDENTIFIER, PEPPOL_BILLING_PROCESS, Profile, XRECHNUNG_CVD_IDENTIFIER,

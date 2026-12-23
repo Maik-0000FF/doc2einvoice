@@ -233,7 +233,7 @@ fn passed(
     let text = String::from_utf8(bytes).map_err(|_| ExportOutcome::Internal)?;
     let document = Arc::new(Document {
         file_name: name.to_owned(),
-        text,
+        text: text.into(),
         embedded: false,
     });
     let check = service
@@ -244,7 +244,7 @@ fn passed(
             check: Box::new(check),
         });
     }
-    Ok(document.text.clone().into_bytes())
+    Ok(document.text.as_bytes().to_vec())
 }
 
 /// Puts an e-invoice passed by the check into a new file.
