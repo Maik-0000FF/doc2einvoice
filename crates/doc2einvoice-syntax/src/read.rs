@@ -38,16 +38,13 @@ use xot::{Node, Xot};
 use crate::bindings::{Binding, PREFIXES, bindings};
 use crate::cii::{self, names as cii_names};
 use crate::error::Syntax;
-use crate::format::{CII_DATE_FORMAT, CII_DATE_PATTERN};
+use crate::format::{CII_DATE_FORMAT, CII_DATE_PATTERN, WHITE_SPACE};
 use crate::names::{
     CURRENCY_ID, FALSE, FILENAME, INVOICED_OBJECT_TYPE, LIST_ID, LIST_VERSION_ID, MIME_CODE,
     SCHEME_ID, TRUE, VAT,
 };
 use crate::namespaces::{CII_INVOICE, UBL_CREDIT_NOTE, UBL_INVOICE};
 use crate::ubl::{self, UblDocument, names as ubl_names};
-
-/// The white space of XML, which around a value is none of it.
-const WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
 /// The namespace of the attributes that tell a program where a schema lies.
 const SCHEMA_INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";

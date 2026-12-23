@@ -661,7 +661,7 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
     };
     let terms =
         |text: &str| format!("<cac:PaymentTerms><cbc:Note>{text}</cbc:Note></cac:PaymentTerms>");
-    let table: [(String, &[&str]); 17] = [
+    let table: [(String, &[&str]); 18] = [
         // The rules ask for the line break behind the line of a discount, and
         // for none behind another.
         (
@@ -695,6 +695,11 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
         (
             "<cbc:Note>#   #Text</cbc:Note>".to_owned(),
             &["22 1.0: #   #Text"],
+        ),
+        // A no-break space is part of the text, which begins with no subject.
+        (
+            "<cbc:Note>\u{a0}#AAI#Text</cbc:Note>".to_owned(),
+            &["22 1.0: \u{a0}#AAI#Text"],
         ),
         (seller("DE1", "VAT"), &["31: DE1"]),
         (seller("DE1", "\n vat "), &["31: DE1"]),

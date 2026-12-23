@@ -146,6 +146,7 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
 /// |----------------------|----------------------|
 /// | `#AAI#Text`          | yes                  |
 /// | the same behind spaces | yes: a receiver may leave them out |
+/// | the same behind a no-break space | no: it is part of the text |
 /// | `#3#`                | no, one letter       |
 /// | `#1 of 2, see #4711` | no, too many         |
 /// | `#3 Teillieferung`   | no, no second `#`    |
@@ -159,7 +160,7 @@ fn reads_like_subject(text: &str) -> bool {
 /// The subject a note begins with and the text after it: a code between its
 /// marks is one by its length, as the rules tell it (BR-CL-08).
 pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
-    note.trim_start()
+    note.trim_start_matches(format::WHITE_SPACE)
         .strip_prefix(n::NOTE_SUBJECT_DELIMITER)
         .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
         .filter(|(subject, _)| is_subject(subject))
@@ -1023,6 +1024,7 @@ mod tests {
         for (text, subject) in [
             ("#AAI#Text", true),
             ("  #AAI#Text", true),
+            ("\u{a0}#AAI#Text", false),
             ("#   #Text", false),
             ("#A B#Text", false),
             ("#3#", false),

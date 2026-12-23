@@ -10,6 +10,10 @@ use chrono::Datelike;
 use doc2einvoice_model::{Date, FIRST_YEAR, LAST_YEAR};
 use rust_decimal::Decimal;
 
+/// The white space of XML, which around a value is none of it. Any other, as a
+/// no-break space, is part of the value.
+pub(crate) const WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
 /// A date as UBL writes it (xs:date).
 const UBL_DATE_PATTERN: &str = "%Y-%m-%d";
 

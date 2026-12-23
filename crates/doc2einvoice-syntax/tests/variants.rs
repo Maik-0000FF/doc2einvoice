@@ -240,6 +240,13 @@ fn ubl_refuses_what_it_cannot_express() {
         ubl(&invoice, UblDocument::Invoice),
         refused(Gap::NoteTextLikeSubject)
     );
+    // Behind a no-break space it is a text like any other.
+    let mut invoice = minimal();
+    invoice.notes.push(InvoiceNote {
+        subject_code: None,
+        text: "\u{a0}#AAI#Text".to_owned(),
+    });
+    assert_eq!(ubl(&invoice, UblDocument::Invoice), None);
 
     for (subject, text, gap) in [
         ("AAAI", "Text", Gap::NoteSubjectNoCode),
