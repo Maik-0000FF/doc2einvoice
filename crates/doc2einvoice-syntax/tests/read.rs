@@ -661,7 +661,7 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
     };
     let terms =
         |text: &str| format!("<cac:PaymentTerms><cbc:Note>{text}</cbc:Note></cac:PaymentTerms>");
-    let table: [(String, &[&str]); 15] = [
+    let table: [(String, &[&str]); 17] = [
         // The rules ask for the line break behind the line of a discount, and
         // for none behind another.
         (
@@ -683,6 +683,18 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
              </cac:AccountingSupplierParty>"
                 .to_owned(),
             &["90: DE98"],
+        ),
+        // The buyer is no creditor: the scheme stays as it is written.
+        (
+            "<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification>\
+             <cbc:ID schemeID='sepa'>DE98</cbc:ID></cac:PartyIdentification></cac:Party>\
+             </cac:AccountingCustomerParty>"
+                .to_owned(),
+            &["46: DE98 (sepa)"],
+        ),
+        (
+            "<cbc:Note>#   #Text</cbc:Note>".to_owned(),
+            &["22 1.0: #   #Text"],
         ),
         (seller("DE1", "VAT"), &["31: DE1"]),
         (seller("DE1", "\n vat "), &["31: DE1"]),
@@ -1069,6 +1081,25 @@ fn what_cii_writes_otherwise_is_read_as_the_standard_says() {
             format!("- {place}/TypeCode[1] = 758"),
             format!("- 125 {place}/AttachmentBinaryObject[1] = f.pdf"),
         ]
+    );
+}
+
+/// The reference of a mandate stands beside the terms of the payment in CII, and
+/// has no line of its own.
+#[test]
+fn a_line_break_is_kept_in_the_payment_terms_alone() {
+    let discount = "#SKONTO#TAGE=14#PROZENT=2.00#";
+    let read = cii(
+        "",
+        &format!(
+            "<ram:SpecifiedTradePaymentTerms><ram:Description>{discount}\n</ram:Description>\
+             <ram:DirectDebitMandateID>#M-1#\n</ram:DirectDebitMandateID>\
+             </ram:SpecifiedTradePaymentTerms>"
+        ),
+    );
+    assert_eq!(
+        shown(&read),
+        [format!("20: {discount}\n"), "89: #M-1#".to_owned()]
     );
 }
 

@@ -65,7 +65,7 @@ pub(super) const LINE_EXTENSION_AMOUNT: &str = "cbc:LineExtensionAmount";
 pub(super) const LINE_ID: &str = "cbc:LineID";
 pub(super) const MULTIPLIER_FACTOR_NUMERIC: &str = "cbc:MultiplierFactorNumeric";
 pub(super) const NAME_ELEMENT: &str = "cbc:Name";
-pub(super) const NOTE: &str = "cbc:Note";
+pub(crate) const NOTE: &str = "cbc:Note";
 pub(super) const PAYABLE_AMOUNT: &str = "cbc:PayableAmount";
 pub(super) const PAYABLE_ROUNDING_AMOUNT: &str = "cbc:PayableRoundingAmount";
 pub(super) const PAYMENT_DUE_DATE: &str = "cbc:PaymentDueDate";
@@ -94,7 +94,7 @@ pub(super) const VALUE: &str = "cbc:Value";
 
 // Aggregate components.
 pub(super) const ACCOUNTING_CUSTOMER_PARTY: &str = "cac:AccountingCustomerParty";
-pub(super) const ACCOUNTING_SUPPLIER_PARTY: &str = "cac:AccountingSupplierParty";
+pub(crate) const ACCOUNTING_SUPPLIER_PARTY: &str = "cac:AccountingSupplierParty";
 pub(super) const ADDITIONAL_DOCUMENT_REFERENCE: &str = "cac:AdditionalDocumentReference";
 pub(super) const ADDITIONAL_ITEM_PROPERTY: &str = "cac:AdditionalItemProperty";
 pub(super) const ADDRESS: &str = "cac:Address";
@@ -131,7 +131,7 @@ pub(super) const PARTY_LEGAL_ENTITY: &str = "cac:PartyLegalEntity";
 pub(super) const PARTY_NAME: &str = "cac:PartyName";
 pub(super) const PARTY_TAX_SCHEME: &str = "cac:PartyTaxScheme";
 pub(super) const PAYEE_FINANCIAL_ACCOUNT: &str = "cac:PayeeFinancialAccount";
-pub(super) const PAYEE_PARTY: &str = "cac:PayeeParty";
+pub(crate) const PAYEE_PARTY: &str = "cac:PayeeParty";
 pub(super) const PAYER_FINANCIAL_ACCOUNT: &str = "cac:PayerFinancialAccount";
 pub(super) const PAYMENT_MANDATE: &str = "cac:PaymentMandate";
 pub(super) const PAYMENT_MEANS: &str = "cac:PaymentMeans";

@@ -293,7 +293,7 @@ type Rewritten = HashMap<Node, String>;
 /// | `#SKONTO#TAGE=14#PROZENT=2.00#` in the   |                                 |
 /// | payment terms (BT-20)                    |                                 |
 /// | `sepa` as the scheme of an identifier of | `SEPA`: the rules tell the two  |
-/// | a party in UBL                           | apart in some places and not in |
+/// | the seller or the payee in UBL           | apart in some places and not in |
 /// |                                          | others, and no other scheme has |
 /// |                                          | that name                       |
 /// | `vat`, `Vat` as the scheme or type of a  | `VAT`: the rules do not tell    |
@@ -316,7 +316,7 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
                 continue;
             };
             if name_of(xot, node).0 == SCHEME_ID
-                && is_of_a_party(xot, element)
+                && may_be_a_creditor(xot, element)
                 && written != ubl_names::SEPA_SCHEME
                 && written.eq_ignore_ascii_case(ubl_names::SEPA_SCHEME)
                 && let Some(attribute) = xot.attribute_node_mut(node)
@@ -341,7 +341,7 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
         if let Some(read) = read {
             rewritten.insert(element, value.to_owned());
             set_text(xot, *first, read);
-        } else if in_payment_terms(xot, element) && ends_with_terms_line(&written, value) {
+        } else if is_payment_terms(xot, element) && ends_with_terms_line(&written, value) {
             set_text(xot, *first, &format!("{value}\n"));
         } else {
             set_text(xot, *first, value);
@@ -359,42 +359,65 @@ fn name_around(xot: &Xot, element: Node) -> &str {
         .map_or("", |around| name_of(xot, around).0)
 }
 
-/// Whether an element is the identifier of a party in UBL.
-fn is_of_a_party(xot: &Xot, element: Node) -> bool {
-    name_around(xot, element) == local(ubl_names::PARTY_IDENTIFICATION)
+/// Whether an element of UBL is an identifier of the seller or of the payee: of
+/// one of the two is the identifier of a creditor (BT-90).
+fn may_be_a_creditor(xot: &Xot, element: Node) -> bool {
+    let mut around = xot
+        .ancestors(element)
+        .skip(1)
+        .map(|around| name_of(xot, around).0);
+    around.next() == Some(local(ubl_names::PARTY_IDENTIFICATION))
+        && around.take(2).any(|name| {
+            [ubl_names::ACCOUNTING_SUPPLIER_PARTY, ubl_names::PAYEE_PARTY]
+                .map(local)
+                .contains(&name)
+        })
 }
 
-/// Whether an element is one of those that state the terms of the payment.
-fn in_payment_terms(xot: &Xot, element: Node) -> bool {
+/// Whether an element holds the terms of the payment (BT-20). The one around it
+/// holds other values too in CII, as the reference of a mandate (BT-89).
+fn is_payment_terms(xot: &Xot, element: Node) -> bool {
     [
-        ubl_names::PAYMENT_TERMS,
-        cii_names::SPECIFIED_TRADE_PAYMENT_TERMS,
+        (ubl_names::PAYMENT_TERMS, ubl_names::NOTE),
+        (
+            cii_names::SPECIFIED_TRADE_PAYMENT_TERMS,
+            cii_names::DESCRIPTION,
+        ),
     ]
-    .map(local)
-    .contains(&name_around(xot, element))
+    .map(|(around, name)| (local(around), local(name)))
+    .contains(&(name_around(xot, element), name_of(xot, element).0))
 }
 
-/// Whether a text ends with a line of its own between two marks that a line
-/// break follows; `value` is the text without the white space around it.
+/// Whether a text ends with what the rule on the lines of a discount ends one
+/// by (BR-DE-18), and a line break follows; `value` is the text without the
+/// white space around it. The rule looks for the break behind the last two marks
+/// of the text, once a line begins with one, whatever line they are in.
 ///
 /// | Written                                   | Ends so                       |
 /// |-------------------------------------------|-------------------------------|
 /// | `#SKONTO#TAGE=14#PROZENT=2.00#`, a break  | yes                           |
 /// | the same with spaces before the break     | yes                           |
 /// | the same behind other lines               | yes                           |
+/// | such a line, then `Ref #1#` and a break   | yes                           |
 /// | the same without a break                  | no: the document breaks the   |
 /// |                                           | rule, and is taken as it is   |
-/// | such a line, then another one             | no                            |
+/// | such a line, then `30 Tage` and a break   | no                            |
+/// | `Ref #1#` alone, a break                  | no: no line begins with a mark |
 /// | `Los #`, a break                          | no: not between two marks     |
 /// | `#`, a break                              | no: one mark                  |
 /// | `##`, a break                             | no: nothing between them      |
 fn ends_with_terms_line(written: &str, value: &str) -> bool {
-    let last = value.lines().next_back().unwrap_or_default().trim_start();
+    let begins = value
+        .lines()
+        .any(|line| line.trim_start().starts_with(TERMS_LINE_MARK));
+    let between_marks = value
+        .lines()
+        .next_back()
+        .and_then(|last| last.strip_suffix(TERMS_LINE_MARK))
+        .and_then(|last| last.split_once(TERMS_LINE_MARK))
+        .is_some_and(|(_, between)| !between.is_empty());
     let behind = written.trim_start_matches(WHITE_SPACE).get(value.len()..);
-    last.strip_prefix(TERMS_LINE_MARK)
-        .and_then(|rest| rest.strip_suffix(TERMS_LINE_MARK))
-        .is_some_and(|between| !between.is_empty())
-        && behind.is_some_and(|behind| behind.contains('\n'))
+    begins && between_marks && behind.is_some_and(|behind| behind.contains('\n'))
 }
 
 fn set_text(xot: &mut Xot, node: Node, text: &str) {
@@ -1182,7 +1205,9 @@ mod tests {
             (format!("30 Tage\n{discount}\n"), true),
             (discount.to_owned(), false),
             (format!("{discount}  "), false),
+            (format!("{discount}\nRef #1#\n"), true),
             (format!("{discount}\n30 Tage\n"), false),
+            ("Ref #1#\n".to_owned(), false),
             ("Los #\n".to_owned(), false),
             ("#\n".to_owned(), false),
             ("##\n".to_owned(), false),

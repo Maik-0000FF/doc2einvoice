@@ -58,8 +58,9 @@ pub enum Gap {
     /// the subject UBL writes in front of a note, `#`; a receiver would read
     /// a subject nobody gave.
     NoteTextLikeSubject,
-    /// The subject of a note (BT-21) is no code of three letters, by which a
-    /// receiver tells it from the text UBL writes behind it.
+    /// The subject of a note (BT-21) is no code of three characters without a
+    /// space or `#`, by which a receiver tells it from the text UBL writes
+    /// behind it.
     NoteSubjectNoCode,
     /// A business term the invoice requires is given only as blank text;
     /// it holds the identifier of the term, such as `BT-27`.

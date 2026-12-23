@@ -1273,7 +1273,7 @@ mod tests {
                 Some(Condition::Differ(one, other)) => {
                     let [first, second] = DIFFERENT_AMOUNTS;
                     codes.entry(one).or_default().push(first);
-                    codes.entry(other).or_default().push(second);
+                    codes.entry(other).or_default().extend([second, first]);
                 }
                 Some(Condition::CodedApart(one, other)) => {
                     codes.entry(one).or_default().push(OTHER_CODE);
@@ -1282,6 +1282,11 @@ mod tests {
                 }
                 None => {}
             }
+        }
+        // Several rules name the same code.
+        for met in codes.values_mut() {
+            let mut seen = BTreeSet::new();
+            met.retain(|code| seen.insert(*code));
         }
         codes
     }
@@ -1294,14 +1299,9 @@ mod tests {
     const DIFFERENT_AMOUNTS: [&str; 2] = ["100.00", "119.00"];
     /// How many occurrences of each repeatable group the drafts below use.
     const OCCURRENCES: usize = 2;
-    /// How many drafts are made of the values below.
-    const DRAFTS: u64 = 24;
     /// How many of the values in a hundred a draft holds, in turn: sparse ones,
     /// where a value is often the last of its group, and full ones.
     const DENSITIES: [u64; 4] = [5, 15, 40, 80];
-    /// How many times the codes of the conditions begin at another one, each
-    /// time with every density.
-    const CODES_IN_TURN: usize = 3;
 
     /// A value of every term at every occurrence the drafts use. The codes a
     /// condition looks at are dealt out to the occurrences in turn, beginning
@@ -1354,33 +1354,46 @@ mod tests {
 
     /// The drafts made of values of every term, each with the number it is
     /// picked by.
+    ///
+    /// Each code of a condition has its turn at every occurrence, with every
+    /// density.
     fn drafts_of_every_term() -> impl Iterator<Item = (u64, Vec<Entry>)> {
-        let pools: Vec<Vec<Entry>> = (0..CODES_IN_TURN).map(every_value).collect();
-        (0..DRAFTS)
-            .zip(DENSITIES.into_iter().cycle())
-            .zip(
-                (0..CODES_IN_TURN)
-                    .flat_map(|first| [first; DENSITIES.len()])
-                    .cycle(),
-            )
-            .map(move |((seed, percent), first)| (seed, some_of(&pools[first], seed, percent)))
+        let turns = condition_codes().values().map(Vec::len).max().unwrap_or(1);
+        (0..turns)
+            .flat_map(|first| DENSITIES.map(|percent| (first, percent)))
+            .zip(0..)
+            .map(|((first, percent), seed)| (seed, some_of(&every_value(first), seed, percent)))
     }
 
-    /// Among those drafts the currency of the accounting is that of the
-    /// invoice, and another one.
+    /// Among those drafts are both answers to the conditions that compare two
+    /// terms, and every code of a means of payment a rule asks for.
     #[test]
-    fn the_drafts_have_equal_and_different_currencies() {
-        let equal: BTreeSet<bool> = drafts_of_every_term()
-            .filter_map(|(_, entries)| {
-                let text = |term| {
-                    let entry = entries.iter().find(|entry| entry.term == term)?;
-                    Some(entry.text.clone())
-                };
-                let accounting = text(bt::VAT_ACCOUNTING_CURRENCY_CODE)?;
-                Some(accounting == text(bt::INVOICE_CURRENCY_CODE)?)
-            })
+    fn the_drafts_meet_each_condition_and_fail_it() {
+        let drafts: Vec<Vec<Entry>> = drafts_of_every_term().map(|(_, entries)| entries).collect();
+        let text = |entries: &[Entry], term: u16| {
+            let entry = entries.iter().find(|entry| entry.term == term)?;
+            Some(entry.text.clone())
+        };
+        for (one, other) in [
+            (bt::VAT_ACCOUNTING_CURRENCY_CODE, bt::INVOICE_CURRENCY_CODE),
+            (
+                bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            ),
+        ] {
+            let equal: BTreeSet<bool> = drafts
+                .iter()
+                .filter_map(|entries| Some(text(entries, one)? == text(entries, other)?))
+                .collect();
+            assert_eq!(equal, BTreeSet::from([false, true]), "BT-{one}, BT-{other}");
+        }
+        let means: BTreeSet<String> = drafts
+            .iter()
+            .filter_map(|entries| text(entries, bt::PAYMENT_MEANS_TYPE_CODE))
             .collect();
-        assert_eq!(equal, BTreeSet::from([false, true]));
+        for code in &condition_codes()[&bt::PAYMENT_MEANS_TYPE_CODE] {
+            assert!(means.contains(*code), "{code}");
+        }
     }
 
     /// The quick judgement answers as the slow one, for every place of many

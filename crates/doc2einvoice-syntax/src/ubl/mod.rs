@@ -145,6 +145,7 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
 /// | Text                 | Reads like a subject |
 /// |----------------------|----------------------|
 /// | `#AAI#Text`          | yes                  |
+/// | the same behind spaces | yes: a receiver may leave them out |
 /// | `#3#`                | no, one letter       |
 /// | `#1 of 2, see #4711` | no, too many         |
 /// | `#3 Teillieferung`   | no, no second `#`    |
@@ -158,21 +159,24 @@ fn reads_like_subject(text: &str) -> bool {
 /// The subject a note begins with and the text after it: a code between its
 /// marks is one by its length, as the rules tell it (BR-CL-08).
 pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
-    note.strip_prefix(n::NOTE_SUBJECT_DELIMITER)
+    note.trim_start()
+        .strip_prefix(n::NOTE_SUBJECT_DELIMITER)
         .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
         .filter(|(subject, _)| is_subject(subject))
 }
 
 /// Whether a code of a subject is told from the text behind it: by its length,
-/// and as it has none of the marks around it.
+/// and as it has no space and none of the marks around it.
 ///
 /// | Code          | Told |
 /// |---------------|------|
 /// | `AAI`         | yes  |
 /// | `AI`, `AAAI`  | no   |
-/// | `A#B`         | no   |
+/// | `A#B`, `A B`, three spaces | no |
 fn is_subject(code: &str) -> bool {
-    code.chars().count() == n::NOTE_SUBJECT_LENGTH && !code.contains(n::NOTE_SUBJECT_DELIMITER)
+    code.chars().count() == n::NOTE_SUBJECT_LENGTH
+        && !code.contains(n::NOTE_SUBJECT_DELIMITER)
+        && !code.contains(char::is_whitespace)
 }
 
 /// The subject of a note, where it has one that is not blank: a blank one is
@@ -1018,6 +1022,9 @@ mod tests {
     fn notes_read_like_a_subject_as_their_table_says() {
         for (text, subject) in [
             ("#AAI#Text", true),
+            ("  #AAI#Text", true),
+            ("#   #Text", false),
+            ("#A B#Text", false),
             ("#3#", false),
             ("#1 of 2, see #4711", false),
             ("#3 Teillieferung", false),

@@ -244,8 +244,10 @@ fn ubl_refuses_what_it_cannot_express() {
     for (subject, text, gap) in [
         ("AAAI", "Text", Gap::NoteSubjectNoCode),
         ("A#B", "Text", Gap::NoteSubjectNoCode),
+        ("A B", "Text", Gap::NoteSubjectNoCode),
         // A blank subject is none.
         (" ", "#AAI#Text", Gap::NoteTextLikeSubject),
+        (" ", " #AAI#Text", Gap::NoteTextLikeSubject),
     ] {
         let mut invoice = minimal();
         invoice.notes.push(InvoiceNote {

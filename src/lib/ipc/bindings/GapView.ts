@@ -24,4 +24,12 @@ total: string,
 /**
  * The total for its accounting.
  */
+accounting: string, } | { "reason": "vatTotalAlone", 
+/**
+ * The total of the invoice, which is not given.
+ */
+total: string, 
+/**
+ * The total for its accounting.
+ */
 accounting: string, };

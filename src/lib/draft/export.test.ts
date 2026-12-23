@@ -58,6 +58,7 @@ const GAPS: readonly GapView[] = [
   { reason: 'noteLikeSubject' },
   { reason: 'noteSubject' },
   { reason: 'vatTotals', total: 'BT-110', accounting: 'BT-111' },
+  { reason: 'vatTotalAlone', total: 'BT-110', accounting: 'BT-111' },
 ];
 
 const FAILURES: readonly ExportFailure[] = [

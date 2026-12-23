@@ -94,8 +94,9 @@ export function gapMessage(gap: GapView, syntax: SyntaxKind, names: GapNames): M
     case 'noteSubject':
       return { name: 'export.gap.noteSubject', values: { format } };
     case 'vatTotals':
+    case 'vatTotalAlone':
       return {
-        name: 'export.gap.vatTotals',
+        name: `export.gap.${gap.reason}`,
         values: { total: names.term(gap.total), accounting: names.term(gap.accounting), format },
       };
   }
