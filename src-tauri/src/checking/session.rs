@@ -12,15 +12,18 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use doc2einvoice_validation::{LinesError, XmlLines};
 
 use super::document::Document;
+use super::pages::PdfPages;
 use crate::documents::{DocumentId, normalized};
 
 /// A check held: the file it was read from, as [`normalized`] names it, and
-/// the document read, cut into lines once its XML is looked at.
+/// the document read, cut into lines once its XML is looked at, and the pages
+/// of the PDF it was embedded in once they are.
 #[derive(Debug)]
 struct Kept {
     path: PathBuf,
     document: Arc<Document>,
     lines: Arc<Lines>,
+    pages: Arc<OnceLock<Option<PdfPages>>>,
 }
 
 /// The lines of a document, cut at the first look.
@@ -74,6 +77,7 @@ impl CheckSession {
                 path,
                 document,
                 lines: Arc::default(),
+                pages: Arc::default(),
             },
         );
         Ok(())
@@ -104,6 +108,29 @@ impl CheckSession {
                 .get_or_init(|| XmlLines::of(Arc::clone(&document.text)))
                 .as_ref(),
         ))
+    }
+
+    /// What `look` makes of the pages of the PDF the invoice of the check
+    /// named was embedded in; none for one not held, one of an XML file, and a
+    /// PDF whose pages cannot be shown. They are read at the first look,
+    /// outside the lock as the lines are.
+    pub fn with_pages<Seen>(
+        &self,
+        id: DocumentId,
+        look: impl FnOnce(&PdfPages) -> Seen,
+    ) -> Option<Seen> {
+        let (path, document, pages) = self.checks().get(&id).map(|kept| {
+            (
+                kept.path.clone(),
+                Arc::clone(&kept.document),
+                Arc::clone(&kept.pages),
+            )
+        })?;
+        let pdf = document.pdf.as_ref()?;
+        pages
+            .get_or_init(|| PdfPages::of(path, pdf))
+            .as_ref()
+            .map(look)
     }
 
     /// Lets go of every check held: the window holds none of them any more.
@@ -143,12 +170,13 @@ mod tests {
     use super::CheckSession;
     use crate::checking::document::Document;
     use crate::documents::DocumentId;
+    use crate::drafting::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
 
     fn document(name: &str) -> Arc<Document> {
         Arc::new(Document {
             file_name: name.to_owned(),
             text: "".into(),
-            embedded: false,
+            pdf: None,
         })
     }
 
@@ -179,6 +207,39 @@ mod tests {
         );
         session.let_go(DocumentId::next());
         assert!(session.document(second).is_some());
+        Ok(())
+    }
+
+    // Pages are had of a PDF alone, a scan included.
+    #[test]
+    fn the_pages_of_the_pdf_are_had_while_the_check_is_held() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = CheckSession::default();
+        let of = |name: &str, pdf: Option<Vec<u8>>| -> io::Result<DocumentId> {
+            let path = directory.path().join(name);
+            fs::write(&path, "")?;
+            let id = DocumentId::next();
+            let document = Document {
+                file_name: name.to_owned(),
+                text: "".into(),
+                pdf: pdf.map(Arc::new),
+            };
+            assert_eq!(session.hold(id, &path, Arc::new(document)), Ok(()));
+            Ok(id)
+        };
+        let count = |id| session.with_pages(id, |pages| (pages.sizes.len(), pages.text.len()));
+
+        let page = invoice_page("RE-1");
+        let both = of("a.pdf", Some(pdf_of(&[&page, PAGE_WITHOUT_TEXT])))?;
+        assert_eq!(count(both), Some((2, 2)));
+        assert_eq!(
+            count(of("scan.pdf", Some(pdf_of(&[PAGE_WITHOUT_TEXT])))?),
+            Some((1, 1))
+        );
+        assert_eq!(count(of("a.xml", None)?), None);
+        assert_eq!(count(of("broken.pdf", Some(b"%PDF-1.7".to_vec()))?), None);
+        session.let_go(both);
+        assert_eq!(count(both), None);
         Ok(())
     }
 

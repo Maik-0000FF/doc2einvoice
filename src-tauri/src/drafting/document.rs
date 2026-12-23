@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use doc2einvoice_pdf::{Limits, Page, read_within};
+use doc2einvoice_pdf::{Limits, Page, PdfError, read_within};
 
 use super::view::{DraftRefusal, bytes};
 use crate::file;
@@ -35,6 +35,16 @@ pub struct PdfDocument {
     pub bytes: Arc<Vec<u8>>,
     /// Its pages, in their order.
     pub pages: Vec<Page>,
+}
+
+/// The pages of a PDF held in memory, with the text they show, if any: a scan
+/// has pages all the same.
+///
+/// # Errors
+///
+/// Why the PDF was not read, as [`read_within`] says.
+pub fn pages_of(bytes: &[u8]) -> Result<Vec<Page>, PdfError> {
+    read_within(bytes, LIMITS)
 }
 
 /// Reads the PDF at the given path. What a path may lead to is told beside
@@ -68,7 +78,7 @@ pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
 ///
 /// Returns the [`DraftRefusal`] that says why the PDF was not read.
 pub fn of_bytes(file_name: String, bytes: Vec<u8>) -> Result<PdfDocument, DraftRefusal> {
-    let pages = read_within(&bytes, LIMITS)?;
+    let pages = pages_of(&bytes)?;
     if pages.iter().all(|page| page.glyphs.is_empty()) {
         return Err(DraftRefusal::NoText);
     }

@@ -295,7 +295,7 @@ impl InvoiceCheck {
     ) -> Self {
         Self {
             file_name: document.file_name.clone(),
-            embedded: document.embedded,
+            embedded: document.pdf.is_some(),
             syntax: report.syntax.into(),
             profile: report.profile.into(),
             rule_coverage: RuleCoverage::of(specification_identifier.as_deref(), report.profile)

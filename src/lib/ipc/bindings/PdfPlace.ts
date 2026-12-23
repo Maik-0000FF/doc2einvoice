@@ -2,7 +2,7 @@
 
 /**
  * Where the second pane stands beside the first: the PDF beside the form of
- * a draft, the XML beside the result of a check. The first takes the rest, on
+ * a draft, the document beside the result of a check. The first takes the rest, on
  * the other side.
  */
 export type PdfPlace = "left" | "right" | "top" | "bottom";

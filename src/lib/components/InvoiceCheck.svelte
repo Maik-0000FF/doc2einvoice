@@ -8,9 +8,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // can be checked again as another profile; a check that is refused then
   // leaves the result before, with a note why.
   //
-  // The result is the main pane, the XML that was checked stands beside it, as
-  // the PDF beside the form of a draft (Dock.svelte), in an arrangement of its
-  // own: a table of findings takes another width than a form.
+  // The result is the main pane, the document that was checked stands beside
+  // it (CheckDocument.svelte), as the PDF beside the form of a draft
+  // (Dock.svelte), in an arrangement of its own: a table of findings takes
+  // another width than a form.
   //
   // | Done                                    | Afterwards                     |
   // | --------------------------------------- | ------------------------------ |
@@ -21,19 +22,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | one the XML does not have, or not       | the same, or the line as it    |
   // | exactly                                 | was, with a note that says so  |
   // | another place before the first is shown | the last one pressed           |
-  // | Escape in the XML, or "Back to finding" | the result open, the focus on  |
-  // |                                         | the place pressed last         |
+  // | Escape in the document, or "Back to     | the result open, the focus on  |
+  // | the finding"                            | the place pressed last         |
   // | Escape where the XML cannot be shown    | the same, wherever the focus   |
   // |                                         | is: no view takes the key      |
   // | checked again                           | no finding to go back to: the  |
   // |                                         | table is another one           |
-  // | Ctrl+F, wherever the focus is           | the XML open, its search with  |
-  // |                                         | the focus; nothing while the   |
-  // |                                         | check is covered               |
-  // | the button or key of the window         | the XML shown or hidden        |
-  import { type Snippet, tick, untrack } from 'svelte';
+  // | Ctrl+F, wherever the focus is           | the document open, its search  |
+  // |                                         | with the focus; nothing while  |
+  // |                                         | the check is covered           |
+  // | the button or key of the window         | the document shown or hidden   |
+  import { tick, untrack } from 'svelte';
 
-  import CornerUpLeft from '@lucide/svelte/icons/corner-up-left';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
 
   import {
@@ -50,20 +50,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import type { XmlPosition } from '#lib/ipc/bindings/XmlPosition.ts';
   import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
-  import {
-    checkXml,
-    checkXmlCopy,
-    checkXmlPlace,
-    checkXmlRepeated,
-    checkXmlSearch,
-    checkXmlTag,
-    checkXmlValue,
-  } from '#lib/ipc/check-xml.ts';
+  import { checkXml, checkXmlPlace, checkXmlRepeated } from '#lib/ipc/check-xml.ts';
   import { checkInvoiceAgain, closeCheck } from '#lib/ipc/check-invoice.ts';
 
-  import { keysOf, MAC_OS } from './base/actions.ts';
   import Button from './base/Button.svelte';
   import {
     DOCK_EDGES,
@@ -80,17 +70,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Note from './base/Note.svelte';
   import { isDialogOpen } from './base/overlay.ts';
   import PaneHead from './base/PaneHead.svelte';
-  import { viewActionOfKey } from './base/pdf-view.ts';
+  import { viewActionOfKey, type ViewStand } from './base/pdf-view.ts';
   import { scrollArea } from './base/scroll-area.ts';
-  import XmlView from './base/XmlView.svelte';
+  import CheckDocument from './CheckDocument.svelte';
   import CheckResult from './CheckResult.svelte';
 
   let {
     id,
     initial,
     openName = $bindable(),
-    xmlShown = $bindable(true),
-    xmlRoom = $bindable(true),
+    documentShown = $bindable(true),
+    documentRoom = $bindable(true),
     covered = false,
   }: {
     /** The identifier the core holds the check by. */
@@ -99,16 +89,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     initial: InvoiceCheck;
     /** The name of the file whose result is shown. */
     openName?: string | undefined;
-    /** Whether the XML stands beside the result. */
-    xmlShown?: boolean;
+    /** Whether the document stands beside the result. */
+    documentShown?: boolean;
     /** Whether both find room open beside each other: reported. */
-    xmlRoom?: boolean;
+    documentRoom?: boolean;
     /** Whether the check is not seen, as under the start page. */
     covered?: boolean;
   } = $props();
 
   // How the panes stand, as the settings hold it: the shares in thousandths
-  // there. All of it stays while the XML is hidden.
+  // there. All of it stays while the document is hidden.
   const shares = $derived({
     across: settings.shown.checkWidthShare / SHARE_WHOLE,
     down: settings.shown.checkHeightShare / SHARE_WHOLE,
@@ -121,36 +111,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const FOLD_OF_SETTING: Readonly<Record<CheckFolded, DockFold>> = {
     none: 'none',
     result: 'main',
-    xml: 'aside',
+    document: 'aside',
   };
   const SETTING_OF_FOLD: Readonly<Record<DockFold, CheckFolded>> = {
     none: 'none',
     main: 'result',
-    aside: 'xml',
+    aside: 'document',
   };
-  const PANE_LEAST = {
-    main: { across: 'var(--check-pane-min-width)', down: 'var(--check-pane-min-height)' },
-    aside: { across: 'var(--xml-pane-min-width)', down: 'var(--xml-pane-min-height)' },
-  } as const;
-
   // What cannot be kept stays shown, and is kept with the next change.
   function keepArrangement(change: Partial<Settings>): void {
     settings.keepNow(change).catch(() => undefined);
   }
 
   let dock = $state<{ open: (pane: DockPane) => void }>();
-  let xmlView = $state<{
+  let shownDocument = $state<{
     reveal: (line: number) => Promise<void>;
     openSearch: () => Promise<void>;
-    focus: () => void;
+    showXml: () => Promise<void>;
+    focusXml: () => Promise<void>;
+    leadsBack: (target: EventTarget | null) => boolean;
   }>();
+  // How the pages of the PDF stood, for when the document is shown again.
+  let pagesStood = $state.raw<ViewStand>();
 
   // The XML, asked for once it is shown: a check looked at for its verdict
   // alone costs nothing more.
   let xml = $state.raw<XmlOutcome>();
   let xmlAsked: Promise<void> | undefined;
   $effect(() => {
-    if (xmlShown) {
+    if (documentShown) {
       untrack(() => void askXml());
     }
   });
@@ -164,9 +153,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return xmlAsked;
   }
 
-  /** Shows the XML, wherever it was: hidden, folded or not read yet. */
-  async function openXml(): Promise<void> {
-    xmlShown = true;
+  /** Shows the document, wherever it was: hidden, folded or not read yet. */
+  async function openDocument(): Promise<void> {
+    documentShown = true;
     await askXml();
     await tick();
     dock?.open('aside');
@@ -181,7 +170,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   async function showPlace(location: string, toFinding: () => void): Promise<void> {
     back = toFinding;
     missed = undefined;
-    await openXml();
+    await openDocument();
+    await shownDocument?.showXml();
     const place = await checkXmlPlace(id, location).catch(() => null);
     // Another place was pressed meanwhile, or the invoice checked again.
     if (back !== toFinding || xml?.kind !== 'lines') {
@@ -189,11 +179,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     if (place === null) {
       missed = 'none';
-      xmlView?.focus();
+      await shownDocument?.focusXml();
       return;
     }
     missed = place.exact ? undefined : 'around';
-    await xmlView?.reveal(place.line);
+    await shownDocument?.reveal(place.line);
   }
 
   async function backToFinding(): Promise<void> {
@@ -202,10 +192,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     back?.();
   }
 
-  /** Shows the XML beside the result, or hides it. */
-  export function toggleXml(): void {
-    xmlShown = !xmlShown;
-    if (xmlShown) {
+  /** Shows the document beside the result, or hides it. */
+  export function toggleDocument(): void {
+    documentShown = !documentShown;
+    if (documentShown) {
       void tick().then(() => {
         dock?.open('aside');
       });
@@ -216,19 +206,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    // A key the view of the XML took already, or one for a dialog.
+    // A key a view of the document took already, or one for a dialog.
     if (covered || check === undefined || event.defaultPrevented || isDialogOpen()) {
       return;
     }
     if (viewActionOfKey(event) === 'search') {
       event.preventDefault();
-      void openXml().then(() => xmlView?.openSearch());
+      void openDocument().then(() => shownDocument?.openSearch());
     } else if (
       event.key === KEY.Escape &&
       back !== undefined &&
-      xmlShown &&
-      xml !== undefined &&
-      xml.kind !== 'lines'
+      shownDocument?.leadsBack(event.target) === true
     ) {
       event.preventDefault();
       void backToFinding();
@@ -262,6 +250,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The result shown; none once the check is closed.
   let check = $state<InvoiceCheck | undefined>(untrack(() => initial));
+  // Where the invoice is embedded in a PDF, the title row of the document holds
+  // the switch of its views as well.
+  const paneLeast = $derived({
+    main: { across: 'var(--check-pane-min-width)', down: 'var(--check-pane-min-height)' },
+    aside: {
+      across:
+        check?.embedded === true ? 'var(--document-pane-min-width)' : 'var(--xml-pane-min-width)',
+      down: 'var(--xml-pane-min-height)',
+    },
+  });
   // A check again runs, and nothing starts another one meanwhile.
   let busy = $state(false);
   let refusal = $state<Refusal>();
@@ -321,10 +319,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     failure = undefined;
     xml = undefined;
   }
-
-  const say = i18n.t.bind(i18n);
-  /** The key that leads back, as the view of the XML takes it. */
-  const BACK = { keys: [{ key: KEY.Escape }] } as const;
 </script>
 
 {#snippet dockTools(pane: DockedPane)}
@@ -380,69 +374,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-{#snippet xmlPane(pane: DockedPane)}
-  {#snippet xmlHead(viewTools?: Snippet)}
-    <PaneHead
-      title={i18n.t('xml.title')}
-      grab={pane.movable ? pane.grab : undefined}
-      dragging={pane.dragging}
-    >
-      {#snippet tools()}
-        {#if back !== undefined}
-          <Button
-            icon={CornerUpLeft}
-            label={i18n.t('check.xml.back')}
-            hint={{ text: i18n.t('check.xml.backHint'), keys: keysOf(BACK, say, MAC_OS) }}
-            onclick={() => {
-              void backToFinding();
-            }}
-          />
-        {/if}
-        {@render viewTools?.()}
-        {#if pane.movable}{@render dockTools(pane)}{/if}
-      {/snippet}
-    </PaneHead>
-    {#if missed !== undefined}
-      <div class="check__missed">
-        <Note tone="warning" role="status">
-          {i18n.t(missed === 'around' ? 'check.xml.placeAround' : 'check.xml.placeMissing')}
-        </Note>
-      </div>
-    {/if}
-  {/snippet}
-  <div class="check__pane pane">
-    {#if xml?.kind === 'lines'}
-      <XmlView
-        bind:this={xmlView}
-        lines={xml.lines}
-        value={(line: number) => checkXmlValue(id, line)}
-        tag={(line: number) => checkXmlTag(id, line)}
-        search={(asked: string) => checkXmlSearch(id, asked)}
-        copy={(from: XmlPosition, to: XmlPosition) => checkXmlCopy(id, from, to)}
-        {say}
-        onback={back === undefined
-          ? undefined
-          : () => {
-              void backToFinding();
-            }}
-      >
-        {#snippet head(viewTools: Snippet)}
-          {@render xmlHead(viewTools)}
-        {/snippet}
-      </XmlView>
-    {:else}
-      {@render xmlHead()}
-      {#if xml !== undefined}
-        <div class="check__unshown">
-          <Note tone="warning">
-            {xml.kind === 'tooMany'
-              ? i18n.t('check.xml.tooMany', { most: xml.most.toLocaleString(i18n.notation) })
-              : i18n.t('check.xml.failed')}
-          </Note>
-        </div>
-      {/if}
-    {/if}
-  </div>
+{#snippet documentPane(pane: DockedPane)}
+  <CheckDocument
+    bind:this={shownDocument}
+    {id}
+    embedded={check?.embedded === true}
+    {xml}
+    {missed}
+    onback={back === undefined
+      ? undefined
+      : () => {
+          void backToFinding();
+        }}
+    {pane}
+    {dockTools}
+    bind:stood={pagesStood}
+  />
 {/snippet}
 
 <svelte:window {onkeydown} />
@@ -461,16 +408,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Dock
         bind:this={dock}
         main={resultPane}
-        aside={xmlShown ? xmlPane : undefined}
+        aside={documentShown ? documentPane : undefined}
         place={settings.shown.checkPlace}
         {shares}
         homes={HOMES}
         initial={untrack(() => FOLD_OF_SETTING[settings.shown.checkFolded])}
-        least={PANE_LEAST}
-        names={{ main: i18n.t('check.title'), aside: i18n.t('xml.title') }}
+        least={paneLeast}
+        names={{ main: i18n.t('check.title'), aside: i18n.t('check.document.title') }}
         unfold={i18n.t('draft.dock.unfold')}
-        split={i18n.t('check.xml.split')}
-        bind:room={xmlRoom}
+        split={i18n.t('check.document.split')}
+        bind:room={documentRoom}
         onplace={(checkPlace: DockEdge) => {
           keepArrangement({ checkPlace });
         }}
@@ -516,11 +463,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: 1;
     box-sizing: border-box;
     min-height: 0;
-    padding: var(--invoice-check-result-padding);
-  }
-
-  .check__missed,
-  .check__unshown {
     padding: var(--invoice-check-result-padding);
   }
 </style>

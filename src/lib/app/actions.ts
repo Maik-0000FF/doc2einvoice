@@ -543,7 +543,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabView',
     groups: [
-      // The pane beside the work, the PDF of a draft or the XML of a check;
+      // The pane beside the work, the PDF of a draft or the document of a check;
       // then the history below.
       { label: 'app.groupPanes', icon: PanelRight, items: ['togglePdf'], stays: 1 },
       { label: 'app.groupHistory', icon: History, items: ['historyBar'] },

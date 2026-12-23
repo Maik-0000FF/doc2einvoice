@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  import Code from '@lucide/svelte/icons/code';
+  import FileText from '@lucide/svelte/icons/file-text';
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { onDestroy, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -177,9 +177,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A check open in a tab.
   interface CheckTab {
     readonly kind: 'check';
-    /** Whether the XML stands beside the result, and whether both find room. */
-    xmlShown: boolean;
-    xmlRoom: boolean;
+    /** Whether the document stands beside the result, and whether both find room. */
+    documentShown: boolean;
+    documentRoom: boolean;
     readonly id: number;
     readonly initial: CheckData;
     openName: string | undefined;
@@ -439,8 +439,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           kind: 'check',
           id: outcome.id,
           initial: outcome.check,
-          xmlShown: true,
-          xmlRoom: true,
+          documentShown: true,
+          documentRoom: true,
           openName: undefined,
         });
         return;
@@ -556,7 +556,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /** The button of what stands beside the work, while a check is shown. */
-  const XML_BUTTON = { icon: Code, label: 'xml.title', hint: 'check.xml.hint' } as const;
+  const DOCUMENT_BUTTON = {
+    icon: FileText,
+    label: 'check.document.title',
+    hint: 'check.document.hint',
+  } as const;
 
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
@@ -585,7 +589,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       running: false,
     },
     // What stands beside the work: the PDF beside a draft, and by the same
-    // button and key the XML beside the result of a check. Under the start page
+    // button and key the document beside the result of a check. Under the start page
     // neither is seen, so nothing is shown or hidden there.
     togglePdf:
       activeCheck === undefined
@@ -602,9 +606,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
             available: !startShown,
             reason: NO_DOCUMENT,
             running: false,
-            button: XML_BUTTON,
-            pressed: activeCheck.xmlShown,
-            note: activeCheck.xmlShown && !activeCheck.xmlRoom ? 'check.xml.noRoom' : undefined,
+            button: DOCUMENT_BUTTON,
+            pressed: activeCheck.documentShown,
+            note:
+              activeCheck.documentShown && !activeCheck.documentRoom
+                ? 'check.document.noRoom'
+                : undefined,
           },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
@@ -766,7 +773,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The parts of the checks, by their identifiers.
   const checkParts: Record<
     number,
-    { close: () => void; toggleXml: () => void } | null | undefined
+    { close: () => void; toggleDocument: () => void } | null | undefined
   > = {};
 
   /** The identifiers of all drafts open. */
@@ -1081,7 +1088,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         if (activeCheck === undefined) {
           shownDraft()?.togglePdf();
         } else {
-          checkParts[activeCheck.id]?.toggleXml();
+          checkParts[activeCheck.id]?.toggleDocument();
         }
         return;
       case 'nextTab':
@@ -1240,8 +1247,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   id={tab.id}
                   initial={tab.initial}
                   bind:openName={tab.openName}
-                  bind:xmlShown={tab.xmlShown}
-                  bind:xmlRoom={tab.xmlRoom}
+                  bind:documentShown={tab.documentShown}
+                  bind:documentRoom={tab.documentRoom}
                   covered={startShown || tab.id !== tabs.active}
                 />
               {/if}

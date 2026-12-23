@@ -3,4 +3,4 @@
 /**
  * Which of the two panes of a check is folded to a strip, one at most.
  */
-export type CheckFolded = "none" | "result" | "xml";
+export type CheckFolded = "none" | "result" | "document";

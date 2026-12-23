@@ -16,6 +16,16 @@
 :root {
   /* ---- Taken by several blocks ---- */
 
+  /* The gutter between two panes or views (Splitter.svelte): as wide as the
+     gutter of the model, taking the pointer within its own width alone: a
+     bar of a pane that scrolls reaches to the border of the pane, and a
+     wider reach would lie over it. */
+  --split-gutter: 7px;
+  /* The least room of the pages of a PDF beside a form or an XML: its tools
+     and a part of a page, in px as the gutter reads them. */
+  --pdf-pane-min-width: 240px;
+  --pdf-pane-min-height: 160px;
+
   /* The frame of a field that has a problem. */
   --field-frame-width: 1.5px;
   /* The ring around the control the keyboard is on. */
@@ -571,20 +581,13 @@
   /* The form of a draft is kept off the edges of its column, so that its
      fields do not run into the gutter or the edge of the window. */
   --form-inset: var(--look-space-14);
-  /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
-     gutter of the model, taking the pointer within its own width alone: a
-     bar of a pane that scrolls reaches to the border of the pane, and a
-     wider reach would lie over it. */
-  --split-gutter: 7px;
+  /* How far beyond the gutter it takes the pointer: not at all. */
   --split-reach: 0px;
-  /* The least widths of the form and of the PDF, which the share of the gutter
-     never goes below. They must stand in px: the gutter reads them as pixels. */
+  /* The least width and height of the form beside or above the PDF, which the
+     share of the gutter never goes below: its title row and a few rows. They
+     must stand in px: the gutter reads them as pixels. */
   --form-pane-min-width: 360px;
-  --pdf-pane-min-width: 240px;
-  /* The same in the height, where one stands above the other: the form keeps
-     its title row and a few rows, the PDF its tools and a part of a page. */
   --form-pane-min-height: 200px;
-  --pdf-pane-min-height: 160px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 15rem;
@@ -760,7 +763,7 @@
   --history-question-choices-gap: var(--look-space-8);
   --history-question-choices-margin: var(--look-space-12);
 
-  /* ---- InvoiceCheck.svelte ---- */
+  /* ---- InvoiceCheck.svelte, CheckDocument.svelte ---- */
 
   --invoice-check-gap: var(--look-space-12);
   --invoice-check-min-height: 240px;
@@ -771,6 +774,8 @@
   --check-pane-min-height: 200px;
   --xml-pane-min-width: 240px;
   --xml-pane-min-height: 160px;
+  /* With the switch of its views beside its name and its tools. */
+  --document-pane-min-width: 340px;
 
   /* ---- XmlView.svelte ---- */
 

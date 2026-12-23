@@ -11,8 +11,10 @@
 // | ← / → / Home / End        | the next, previous, first, last chosen, the  |
 // |                           | focus with it                                |
 // | a key with Ctrl           | nothing                                      |
+// | one that is unavailable   | says why, is not chosen by a click, and is   |
+// |                           | passed over by the keys                      |
 
-import { flushSync, mount, unmount } from 'svelte';
+import { type ComponentProps, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import Segments from './Segments.svelte';
@@ -22,12 +24,14 @@ const OPTIONS = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ] as const;
+const WAITING = [OPTIONS[0], { ...OPTIONS[1], unavailable: 'Not at night.' }, OPTIONS[2]] as const;
 
 type Value = (typeof OPTIONS)[number]['value'];
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let value = $state<Value>('system');
+let options = $state.raw<ComponentProps<typeof Segments<Value>>['options']>(OPTIONS);
 
 const radios = (): HTMLElement[] => [...target.querySelectorAll<HTMLElement>('[role="radio"]')];
 const checked = (): string[] =>
@@ -43,12 +47,15 @@ function press(key: string, ctrlKey = false): void {
 
 beforeEach(() => {
   value = 'system';
+  options = OPTIONS;
   target = document.createElement('div');
   document.body.append(target);
   component = mount(Segments<Value>, {
     target,
     props: {
-      options: OPTIONS,
+      get options() {
+        return options;
+      },
       get value() {
         return value;
       },
@@ -97,4 +104,18 @@ describe('Segments', () => {
     press('ArrowRight', true);
     expect(value).toBe('system');
   });
+});
+
+it('does not choose a segment that is unavailable, and says why', () => {
+  options = WAITING;
+  flushSync();
+  const light = radios()[1];
+  expect(light?.getAttribute('aria-disabled')).toBe('true');
+  expect(target.textContent).toContain('Not at night.');
+  light?.click();
+  flushSync();
+  expect(checked()).toEqual(['System']);
+  press('ArrowRight');
+  expect(checked()).toEqual(['Dark']);
+  expect(document.activeElement).toBe(radios()[2]);
 });

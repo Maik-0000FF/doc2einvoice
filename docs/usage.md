@@ -43,7 +43,7 @@ ribbon with two tabs:
 | Invoice | Standard   | the standard the invoice is written for: EN 16931 or XRechnung      |
 | Invoice | Tax law    | the tax law the details of the invoice are looked at by             |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| View    | Panes      | show or hide the PDF of a draft, or the XML of a check              |
+| View    | Panes      | show or hide the PDF of a draft, or the document of a check         |
 | View    | History    | show or hide the bar with the changes of the draft                  |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
@@ -282,7 +282,7 @@ Ctrl stands for Command on macOS.
 | Ctrl+O             | read an invoice from a PDF                                  |
 | Ctrl+Shift+O       | check an e-invoice, in XML or embedded in a PDF             |
 | Ctrl+E             | export the e-invoice                                        |
-| Ctrl+B             | show or hide the PDF, or the XML beside a check             |
+| Ctrl+B             | show or hide the PDF, or the document beside a check        |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
 | Ctrl+F             | search the form, the PDF or the XML                         |
@@ -299,7 +299,7 @@ Ctrl stands for Command on macOS.
 | Page Up, Page Down | in the PDF: the previous, the next page                     |
 | Home, End          | in the PDF: the first, the last page                        |
 | Arrows, Enter      | in the XML: from line to line, fold and unfold              |
-| Escape             | in the XML: back to the finding                             |
+| Escape             | in the document beside a check: back to the finding         |
 
 The hint of a button names its key. In the ribbon the hint is a card with the name,
 the key and what the button does, or why it cannot be used just then.
@@ -310,7 +310,7 @@ the key and what the button does, or why it cannot be used just then.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | General    | the language, English, German or that of the system, how numbers and dates are written, whether the history of a draft is saved in its file, the backups, and whether, where and how long notifications are shown |
 | Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                                                                             |
-| Workspace  | where the PDF stands beside the form and the XML beside a check, and what the form shows                                                                                                                          |
+| Workspace  | where the PDF stands beside the form and the document beside a check, and what the form shows                                                                                                                     |
 
 ## What is checked
 
@@ -357,8 +357,8 @@ To check the same invoice as another profile, choose it in the list next to
 
 The XML that was checked stands beside the result, indented and coloured, to read
 and not to change. The two panes are moved, sized and folded as the form and the
-PDF of a draft are, in an arrangement of their own; **XML** in the **View** tab or
-Ctrl+B hides the XML and shows it again.
+PDF of a draft are, in an arrangement of their own; **Document** in the **View**
+tab or Ctrl+B hides the document and shows it again.
 
 - The place of a finding is a button: it leads to that element in the XML. Escape
   there, or **Back to the finding**, leads back. Where the XML does not have the
@@ -372,6 +372,13 @@ Ctrl+B hides the XML and shows it again.
   Values stay exactly as the file writes them.
 
 An XML of more than 200 000 lines is checked, but not shown.
+
+Of an invoice embedded in a PDF the pages can be shown as well: **XML**, **PDF** or
+**Both** above the document. Both stand side by side in a wide pane and one below
+the other in a high one; the line between them moves. Where the pane is too small
+for both, one of them is shown until there is room again. A finding always leads to
+the XML. Ctrl+F searches the one with the focus, and otherwise the XML. The pages
+are there to be compared by eye: nothing is compared by the program.
 
 Of a PDF only the embedded e-invoice is checked, not whether the printed pages
 show the same. The result says so.

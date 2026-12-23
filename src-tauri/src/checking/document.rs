@@ -3,6 +3,7 @@
 
 //! Loading the file a user chose into memory, as the text of an invoice.
 
+use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -27,14 +28,27 @@ pub const INVOICE_EXTENSION: &str = "xml";
 const BYTE_ORDER_MARK: char = '\u{FEFF}';
 
 /// A file read into memory.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Document {
     /// The name of the file, without its directory.
     pub file_name: String,
     /// The invoice: the content of the file, or of the one embedded in it.
     pub text: Arc<str>,
-    /// Whether it was embedded in a PDF, whose pages may show something else.
-    pub embedded: bool,
+    /// The PDF it was embedded in, as it was read: its pages may show
+    /// something else, and are shown beside it to compare the two.
+    pub pdf: Option<Arc<Vec<u8>>>,
+}
+
+/// Without the content: it takes megabytes.
+impl fmt::Debug for Document {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Document")
+            .field("file_name", &self.file_name)
+            .field("text", &self.text.len())
+            .field("pdf", &self.pdf.as_ref().map(|pdf| pdf.len()))
+            .finish()
+    }
 }
 
 /// Reads the invoice at the given path as text: an XML file, or a PDF an
@@ -72,7 +86,7 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
         return Ok(Document {
             text: of_pdf(&read.bytes)?.into(),
             file_name: read.file_name,
-            embedded: true,
+            pdf: Some(Arc::new(read.bytes)),
         });
     }
     if read.bytes.len() as u64 > MAX_DOCUMENT_BYTES {
@@ -81,7 +95,7 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
     Ok(Document {
         text: text_of(read.bytes)?.into(),
         file_name: read.file_name,
-        embedded: false,
+        pdf: None,
     })
 }
 
@@ -129,6 +143,7 @@ mod tests {
     use std::fs::{self, File};
     use std::io;
     use std::path::Path;
+    use std::sync::Arc;
 
     use tempfile::TempDir;
 
@@ -160,7 +175,7 @@ mod tests {
             Ok(Document {
                 file_name: NAME.to_owned(),
                 text: TEXT.into(),
-                embedded: false,
+                pdf: None,
             })
         );
         Ok(())
@@ -171,16 +186,14 @@ mod tests {
     fn the_invoice_embedded_in_a_pdf_is_the_document() -> io::Result<()> {
         let directory = TempDir::new()?;
         let invoice = cii(EN16931);
-        let path = written(
-            &directory,
-            &pdf_with(&[("factur-x.xml", invoice.as_bytes())]),
-        )?;
+        let pdf = pdf_with(&[("factur-x.xml", invoice.as_bytes())]);
+        let path = written(&directory, &pdf)?;
         assert_eq!(
             load(&path),
             Ok(Document {
                 file_name: NAME.to_owned(),
                 text: invoice.into(),
-                embedded: true,
+                pdf: Some(Arc::new(pdf)),
             })
         );
         let path = written(&directory, &pdf_with(&[]))?;

@@ -80,6 +80,7 @@ import {
 } from '#lib/ipc/check-xml.ts';
 import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
 import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
+import { CHECK_PAGES_COMMAND } from '#lib/ipc/check-pages.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
@@ -208,6 +209,13 @@ function xmlOf(count: number): XmlOutcome {
   };
 }
 
+/** The pages of the PDF an invoice is embedded in, as the core answers them. */
+let pagesOfCheck: { width: number; height: number }[] | null;
+const TWO_PAGES = [
+  { width: 595, height: 842 },
+  { width: 595, height: 842 },
+];
+
 /** A check as the core answers it, with `findings` notes of its schema. */
 function checkOf(fileName: string, findings: number): InvoiceCheck {
   return {
@@ -259,6 +267,8 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return [];
     case OPEN_START_FILE_COMMAND:
       return startedWith;
+    case CHECK_PAGES_COMMAND:
+      return pagesOfCheck;
     case CHECK_XML_COMMAND:
       return xmlOf(3);
     case CHECK_XML_REPEATED_COMMAND:
@@ -881,6 +891,10 @@ describe('the check of an e-invoice', () => {
     await settled();
   }
 
+  beforeEach(() => {
+    pagesOfCheck = TWO_PAGES;
+  });
+
   afterEach(() => {
     settings.start(DEFAULT_SETTINGS);
   });
@@ -889,7 +903,7 @@ describe('the check of an e-invoice', () => {
     await openCheck(WIDE);
     expect(tree()?.textContent).toContain('<Part1/>');
     // Both panes lie side by side, neither over the other.
-    const panes = [...document.querySelectorAll('.check__pane')].map((each) =>
+    const panes = [...document.querySelectorAll('.check__pane, .document')].map((each) =>
       each.getBoundingClientRect(),
     );
     expect(panes).toHaveLength(2);
@@ -911,6 +925,135 @@ describe('the check of an e-invoice', () => {
     expect(tree()).toBeNull();
     await userEvent.keyboard('{Control>}b{/Control}');
     await settled();
+    expect(seen(tree())).toBe(true);
+  });
+
+  describe('embedded in a PDF', () => {
+    const pages = (): HTMLElement | null => document.querySelector('.pdf-view__scroller');
+    const choice = (text: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+        (each) => each.textContent.trim() === text,
+      );
+    const both = (): HTMLElement | undefined => choice(i18n.t('check.document.both'));
+    const chosen = (): string | undefined =>
+      document.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim();
+    const boxOf = (element: Element | null): DOMRect =>
+      element?.getBoundingClientRect() ?? new DOMRect();
+
+    async function openEmbedded(width: number, height = 800): Promise<void> {
+      await page.viewport(width, height);
+      const check = { ...checkOf('march.pdf', 2), embedded: true };
+      toOpen.push({ kind: 'checked', id: 2, check });
+      await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+      await settled();
+    }
+    async function press(element: HTMLElement | undefined): Promise<void> {
+      element?.click();
+      await settled();
+    }
+
+    it('begins with its XML, and shows the pages in its place and back', async () => {
+      await openEmbedded(WIDE);
+      expect(chosen()).toBe(i18n.t('xml.title'));
+      expect(pages()).toBeNull();
+      await press(choice(i18n.t('draft.pdf.title')));
+      expect(seen(pages())).toBe(true);
+      expect(seen(tree())).toBe(false);
+      await press(choice(i18n.t('xml.title')));
+      expect(seen(tree())).toBe(true);
+      expect(pages()).toBeNull();
+    });
+
+    it('splits both by the shape of the pane', async () => {
+      // The pane beside the result is higher than wide.
+      await openEmbedded(WIDE);
+      await press(both());
+      expect(boxOf(tree()).bottom).toBeLessThanOrEqual(boxOf(pages()).top);
+      expect(boxOf(tree()).left).toBeCloseTo(boxOf(pages()).left, 0);
+      expect(settings.shown.checkView).toBe('both');
+      // Below the result it is wider than high.
+      settings.show({ checkPlace: 'bottom' });
+      await expect.poll(() => boxOf(tree()).right <= boxOf(pages()).left).toBe(true);
+      expect(boxOf(pages()).right).toBeLessThanOrEqual(WIDE);
+    });
+
+    it('keeps where the line between both was set, for each way of its own', async () => {
+      settings.show({ checkView: 'both', checkSplitHeightShare: 700, checkSplitWidthShare: 600 });
+      await openEmbedded(WIDE);
+      const line = document.querySelector('.split-views [role="separator"]');
+      expect(boxOf(tree()).height).toBeGreaterThan(boxOf(pages()).height);
+      line?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await settled();
+      expect(settings.shown.checkSplitHeightShare).toBe(DEFAULT_SETTINGS.checkSplitHeightShare);
+      expect(settings.shown.checkSplitWidthShare).toBe(600);
+    });
+
+    it('keeps the choice of both where they do not fit, and says why it waits', async () => {
+      // Room for both only one below the other, and then for neither way.
+      const width = 900;
+      await openEmbedded(width);
+      await press(both());
+      await page.viewport(width, 420);
+      await expect.poll(() => both()?.getAttribute('aria-disabled')).toBe('true');
+      expect(chosen()).toBe(i18n.t('xml.title'));
+      expect(document.body.textContent).toContain(i18n.t('check.document.bothNoRoom'));
+      await press(both());
+      expect(pages()).toBeNull();
+      await page.viewport(width, 800);
+      await expect.poll(chosen).toBe(i18n.t('check.document.both'));
+      expect(seen(pages())).toBe(true);
+    });
+
+    it('leads a finding to the XML, in place of the pages seen alone', async () => {
+      settings.show({ checkView: 'pdf' });
+      await openEmbedded(WIDE);
+      expect(seen(pages())).toBe(true);
+      await press(place());
+      expect(document.activeElement).toBe(tree());
+      expect(chosen()).toBe(i18n.t('xml.title'));
+      // It was not chosen, so the next check begins as before.
+      expect(settings.shown.checkView).toBe('pdf');
+    });
+
+    it('goes back to the finding from the pages too', async () => {
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE);
+      await press(place());
+      expect(chosen()).toBe(i18n.t('check.document.both'));
+      pages()?.focus();
+      await userEvent.keyboard('{Escape}');
+      await settled();
+      expect(document.activeElement).toBe(place());
+    });
+
+    it('searches the view with the focus, else the XML', async () => {
+      const field = (): string | null | undefined =>
+        document.activeElement?.closest('.pdf-view, .xml-view')?.className.split(' ')[0];
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE);
+      place()?.focus();
+      await userEvent.keyboard('{Control>}f{/Control}');
+      await settled();
+      expect(field()).toBe('xml-view');
+      pages()?.focus();
+      await userEvent.keyboard('{Control>}f{/Control}');
+      await settled();
+      expect(field()).toBe('pdf-view');
+    });
+
+    it('says where the pages cannot be shown, the XML stays', async () => {
+      pagesOfCheck = null;
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE);
+      expect(document.body.textContent).toContain(i18n.t('draft.pdf.undrawable'));
+      expect(seen(tree())).toBe(true);
+    });
+  });
+
+  it('has no choice of views without a PDF', async () => {
+    settings.show({ checkView: 'pdf' });
+    await openCheck(WIDE);
+    expect(document.querySelector('.document [role="radiogroup"]')).toBeNull();
     expect(seen(tree())).toBe(true);
   });
 
