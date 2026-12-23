@@ -246,6 +246,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** The panes whose place beside the work is set. */
+  const PANE_PLACES = [
+    {
+      key: 'pdf',
+      title: 'settings.pdfSection',
+      hint: 'settings.pdfSideHint',
+      setting: 'pdfPlace',
+    },
+    { key: 'xml', title: 'xml.title', hint: 'settings.xmlSideHint', setting: 'checkPlace' },
+  ] as const;
+
   function pageDefaults(): void {
     const defaults: Partial<Settings> = {};
     for (const key of shownPage?.settings ?? []) {
@@ -534,30 +545,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </SettingsRow>
       </Section>
     {:else}
-      <Section key="pdf" title={i18n.t('settings.pdfSection')}>
-        <SettingsRow
-          label={i18n.t('settings.side')}
-          hint={i18n.t('settings.pdfSideHint')}
-          names="group"
-        >
-          {#snippet control(id)}
-            <Segments
-              {id}
-              labelledBy="{id}-label"
-              options={DOCK_EDGES.map((place) => ({
-                value: place,
-                label: i18n.t(PLACE_LABEL[place]),
-              }))}
-              bind:value={
-                () => settings.shown.pdfPlace,
-                (pdfPlace: PdfPlace) => {
-                  settings.show({ pdfPlace });
+      <!-- The panes beside the work, in the order they come up in it: the PDF
+           of a draft, then the XML of a check. -->
+      {#each PANE_PLACES as pane (pane.setting)}
+        <Section key={pane.key} title={i18n.t(pane.title)}>
+          <SettingsRow label={i18n.t('settings.side')} hint={i18n.t(pane.hint)} names="group">
+            {#snippet control(id)}
+              <Segments
+                {id}
+                labelledBy="{id}-label"
+                options={DOCK_EDGES.map((place) => ({
+                  value: place,
+                  label: i18n.t(PLACE_LABEL[place]),
+                }))}
+                bind:value={
+                  () => settings.shown[pane.setting],
+                  (place: PdfPlace) => {
+                    settings.show({ [pane.setting]: place });
+                  }
                 }
-              }
-            />
-          {/snippet}
-        </SettingsRow>
-      </Section>
+              />
+            {/snippet}
+          </SettingsRow>
+        </Section>
+      {/each}
       <Section key="form" title={i18n.t('app.groupForm')}>
         <SettingsRow
           label={i18n.t('app.origins')}

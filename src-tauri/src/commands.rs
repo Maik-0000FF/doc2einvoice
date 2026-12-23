@@ -1812,6 +1812,19 @@ pub async fn check_xml_place(app: AppHandle, check: u64, location: String) -> Op
     .await
 }
 
+/// Which elements on the way to the places given are one of several of their
+/// name in the XML of the check named.
+#[tauri::command]
+pub async fn check_xml_repeated(app: AppHandle, check: u64, locations: Vec<String>) -> Vec<String> {
+    look_at_lines(app, check, Vec::new(), move |cut| {
+        cut.repeated(locations.iter().map(String::as_str))
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    })
+    .await
+}
+
 /// Where a text stands in the XML of the check named.
 #[tauri::command]
 pub async fn check_xml_search(app: AppHandle, check: u64, asked: String) -> XmlHits {

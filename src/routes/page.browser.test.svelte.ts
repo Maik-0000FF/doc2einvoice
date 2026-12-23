@@ -73,7 +73,11 @@ import {
 import { EXPORT_INVOICE_COMMAND, REVEAL_EXPORT_COMMAND } from '#lib/ipc/export-invoice.ts';
 import type { ExportOutcome } from '#lib/ipc/bindings/ExportOutcome.ts';
 import { ADD_DRAFT_PLACES_COMMAND, SET_DRAFT_VALUE_COMMAND } from '#lib/ipc/edit-draft.ts';
-import { CHECK_XML_COMMAND, CHECK_XML_PLACE_COMMAND } from '#lib/ipc/check-xml.ts';
+import {
+  CHECK_XML_COMMAND,
+  CHECK_XML_PLACE_COMMAND,
+  CHECK_XML_REPEATED_COMMAND,
+} from '#lib/ipc/check-xml.ts';
 import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
 import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
@@ -257,6 +261,8 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return startedWith;
     case CHECK_XML_COMMAND:
       return xmlOf(3);
+    case CHECK_XML_REPEATED_COMMAND:
+      return [];
     case CHECK_XML_PLACE_COMMAND:
       done.push(`place ${String(args?.['location'])}`);
       return { line: 2, exact: true };

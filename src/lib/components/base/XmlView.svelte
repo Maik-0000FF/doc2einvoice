@@ -62,7 +62,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     foldedAround,
     hitsByLine,
     hitsOf,
-    INDENT,
+    indentOf,
     isCut,
     isLong,
     isUnfolded,
@@ -173,7 +173,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     found.count > found.hits.length ? `${String(found.hits.length)}+` : found.count,
   );
   const foundSaid = $derived(
-    query === ''
+    query === '' || foundFor !== query
       ? undefined
       : found.count === 0
         ? say('draft.pdf.foundNone')
@@ -241,9 +241,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Makes a line the one at hand after a press on it. */
-  function takeUp(line: number): void {
+  /**
+   * Makes a line the one at hand; one asked to be shown before, as a hit whose
+   * value is still read, gives way to it.
+   */
+  function pick(line: number): void {
+    asked += 1;
     current = line;
+  }
+
+  /** The same after a press on a mark of the line, with the focus on the view. */
+  function takeUp(line: number): void {
+    pick(line);
     focus();
   }
 
@@ -458,10 +467,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     event.preventDefault();
     if (move.kind === 'go') {
       void show(move.line);
-    } else if (move.kind === 'tag') {
-      void showTag(move.line);
     } else {
-      toggle(move.line);
+      if (move.kind === 'tag') {
+        void showTag(move.line);
+      } else {
+        toggle(move.line);
+      }
+      // The line may have been scrolled away, or a row of it be gone.
+      void show(move.line);
     }
   }
 
@@ -510,6 +523,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return row === null || row === undefined ? undefined : rows[Number(row.dataset['row'])];
   }
 
+  /** The end of the document; the core takes what lies beyond a line as its end. */
+  function documentEnd(): XmlPosition {
+    return { line: lines.length - 1, offset: Number.MAX_SAFE_INTEGER };
+  }
+
+  // | The selection                         | Taken as                          |
+  // | ------------------------------------- | --------------------------------- |
+  // | begins and ends in the view           | what lies between, whole          |
+  // | begins in it, ends after it           | up to the end of the document     |
+  // | begins in it, ends before it          | up to its beginning               |
+  // | begins outside, or is empty           | none of the view                  |
   function readSelection(): void {
     const selection = window.getSelection();
     const { anchorNode, focusNode } = selection ?? {};
@@ -520,16 +544,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
       anchorNode === undefined ||
       focusNode === null ||
       focusNode === undefined ||
-      scroller?.contains(anchorNode) !== true ||
-      !scroller.contains(focusNode)
+      scroller?.contains(anchorNode) !== true
     ) {
       selected = undefined;
       uncopied = false;
       return;
     }
     const from = placeOf(anchorNode, selection.anchorOffset);
-    const to = placeOf(focusNode, selection.focusOffset);
-    const held = [rowOf(anchorNode), rowOf(focusNode)].filter((row) => row !== undefined);
+    const range = selection.getRangeAt(0);
+    const forward =
+      range.startContainer === anchorNode && range.startOffset === selection.anchorOffset;
+    const inside = scroller.contains(focusNode);
+    const to = inside
+      ? placeOf(focusNode, selection.focusOffset)
+      : forward
+        ? documentEnd()
+        : { line: 0, offset: 0 };
+    const held = [rowOf(anchorNode), inside ? rowOf(focusNode) : undefined].filter(
+      (row) => row !== undefined,
+    );
     selected = from === undefined || to === undefined ? undefined : { from, to, held };
   }
 
@@ -539,8 +572,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Told by the document: the engine tells the element the selection begins or
+  // the focus is in, which may lie outside the view. A field copies its own.
   function oncopy(event: ClipboardEvent): void {
-    if (selected !== undefined) {
+    if (selected !== undefined && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
       void copySelected();
     }
@@ -555,7 +590,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     selected = {
       from: { line: 0, offset: 0 },
-      to: { line: end.line, offset: Number.MAX_SAFE_INTEGER },
+      // Not the line of the last row: folded, it holds all the lines after it.
+      to: documentEnd(),
       held: [start, end],
     };
     await tick();
@@ -585,7 +621,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<svelte:document onselectionchange={readSelection} />
+<svelte:document onselectionchange={readSelection} {oncopy} />
 
 {#snippet tools()}
   <Button
@@ -651,7 +687,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         top = scroller?.scrollTop ?? 0;
       }}
       {onkeydown}
-      {oncopy}
       oncontextmenu={openTextMenu}
     >
       <!-- As high and as wide as all rows, so that the bars tell the truth. -->
@@ -676,11 +711,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
             aria-expanded={unfolded}
             aria-selected={row.line === current}
             style:top="{index * rowHeight}px"
-            style:padding-left="{((line?.depth ?? 0) +
-              (row.kind === 'part' || row.kind === 'tag' ? 1 : 0)) *
-              INDENT}ch"
+            style:padding-left="{indentOf(line, row)}ch"
             onclick={() => {
-              current = row.line;
+              pick(row.line);
             }}
           >
             {#if unfolded !== undefined}

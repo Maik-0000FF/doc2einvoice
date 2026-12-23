@@ -27,12 +27,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     check,
     busy,
+    repeated,
     onprofile,
     onplace,
   }: {
     check: InvoiceCheck;
     /** Whether a check is running; the profile cannot be changed meanwhile. */
     busy: boolean;
+    /** The places of elements the document has several of (`placeNames`). */
+    repeated?: readonly string[] | undefined;
     /** Asks for the invoice to be checked again as another profile. */
     onprofile: (profile: ProfileKind) => void;
     /** Leads to the place of a finding in the document. */
@@ -44,7 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const counts = $derived(countBySeverity(check));
 
-  const placeNames = $derived(namesOfPlaces(check.schemaFindings));
+  const placeNames = $derived(namesOfPlaces(check.schemaFindings, repeated));
 
   const profiles = $derived(
     PROFILES.map((profile) => ({ value: profile, label: i18n.t(PROFILE_KEYS[profile]) })),
@@ -126,7 +129,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           })}
         </Note>
       {/if}
-      <FindingsTable findings={ruleSet.findings} {onplace} />
+      <FindingsTable findings={ruleSet.findings} {repeated} {onplace} />
     </article>
   {/each}
 </section>

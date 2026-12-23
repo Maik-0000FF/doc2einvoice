@@ -54,3 +54,8 @@ it('names the places of thousands of findings at once', () => {
   expect(names.size).toBe(findings.length);
   expect(findings.map((finding) => names.get(finding)).at(-1)).toBe('Line 5000 › ID');
 });
+
+it('numbers the first of several though no other has a finding', () => {
+  const places = ['/Invoice[1]/a:Line[1]/ID[1]', '/Invoice[1]/ID[1]'];
+  expect(placeNames(places, ['/Invoice[1]/a:Line[1]'])).toEqual(['Line 1 › ID', 'ID']);
+});

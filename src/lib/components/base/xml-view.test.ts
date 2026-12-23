@@ -11,6 +11,7 @@ import {
   foldedAround,
   GAP,
   hitsByLine,
+  indentOf,
   isUnfolded,
   moveOf,
   parentOf,
@@ -294,6 +295,23 @@ describe('a long tag', () => {
     expect(text(pieces)).toBe('<a b="1  2"/>');
     expect(pieces.at(-1)).toMatchObject({ from: 11 });
   });
+});
+
+it('shows a long text beside elements in its parts alone, without empty rows', () => {
+  const long = 'x'.repeat(PART_LENGTH * 2 + 10);
+  const lines = [
+    line('open', 0, 2, '<a>'),
+    line('text', 1, 1, '', long.slice(0, 200), '', long.length),
+    line('close', 0, 2, '', '', '</a>'),
+  ];
+  const values = new Map([[1, long]]);
+  const rows = rowsOf(lines, NONE, values).filter((row) => row.line === 1);
+  const pieces = rows.map((row) => piecesOf(lines, row, NONE, values));
+  expect(rows).toHaveLength(3);
+  expect(pieces.map(text).join('')).toBe(long);
+  expect(pieces.map((each) => each[0]?.from)).toEqual([0, PART_LENGTH, PART_LENGTH * 2]);
+  expect(new Set(rows.map((row) => indentOf(lines[1], row))).size).toBe(1);
+  expect(rowAt(lines, rows, 1, PART_LENGTH + 1)).toBe(1);
 });
 
 it('tells a row again where its end is the beginning of the next', () => {

@@ -19,14 +19,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const {
     findings,
+    repeated,
     onplace,
   }: {
     findings: readonly RuleNote[];
+    /** The places of elements the document has several of (`placeNames`). */
+    repeated?: readonly string[] | undefined;
     /** Leads to the place of a finding; without it the place is only named. */
     onplace?: LeadToPlace | undefined;
   } = $props();
 
-  const placeNames = $derived(namesOfPlaces(findings));
+  const placeNames = $derived(namesOfPlaces(findings, repeated));
 
   const columns: readonly TableColumn<RuleNote>[] = $derived([
     { heading: i18n.t('check.findings.rule'), cell: ruleCell, wrap: 'never' },

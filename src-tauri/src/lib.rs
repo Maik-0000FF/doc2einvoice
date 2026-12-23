@@ -95,6 +95,7 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::check_asked,
         commands::check_xml,
         commands::check_xml_place,
+        commands::check_xml_repeated,
         commands::check_xml_search,
         commands::check_xml_value,
         commands::check_xml_tag,

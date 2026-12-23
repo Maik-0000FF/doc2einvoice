@@ -11,6 +11,7 @@ import type { XmlPosition } from './bindings/XmlPosition.ts';
 // Names of the commands as registered by the application core.
 export const CHECK_XML_COMMAND = 'check_xml';
 export const CHECK_XML_PLACE_COMMAND = 'check_xml_place';
+export const CHECK_XML_REPEATED_COMMAND = 'check_xml_repeated';
 export const CHECK_XML_SEARCH_COMMAND = 'check_xml_search';
 export const CHECK_XML_VALUE_COMMAND = 'check_xml_value';
 export const CHECK_XML_TAG_COMMAND = 'check_xml_tag';
@@ -27,6 +28,14 @@ export function checkXml(check: number): Promise<XmlOutcome> {
  */
 export function checkXmlPlace(check: number, location: string): Promise<XmlPlace | null> {
   return invoke<XmlPlace | null>(CHECK_XML_PLACE_COMMAND, { check, location });
+}
+
+/**
+ * Which elements on the way to the places given are one of several of their
+ * name, each by its place.
+ */
+export function checkXmlRepeated(check: number, locations: readonly string[]): Promise<string[]> {
+  return invoke<string[]>(CHECK_XML_REPEATED_COMMAND, { check, locations });
 }
 
 /** Where a text stands in the XML of the check named. */

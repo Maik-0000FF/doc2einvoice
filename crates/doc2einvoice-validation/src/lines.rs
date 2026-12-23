@@ -259,6 +259,49 @@ impl XmlLines {
         })
     }
 
+    /// Which elements on the way to the places given are one of several of
+    /// their name, each by its place: a finding on the first invoice line needs
+    /// its number too, though no other line has one.
+    ///
+    /// | Element                                 | Told                           |
+    /// |-----------------------------------------|--------------------------------|
+    /// | the first of several                    | yes                            |
+    /// | a further one                           | yes                            |
+    /// | the only one of its name                | no                             |
+    /// | one the document does not have, and     | no                             |
+    /// | what the place names within it          |                                |
+    #[must_use]
+    pub fn repeated<'a>(&self, locations: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+        let mut seen: HashMap<&str, Option<usize>> = HashMap::new();
+        let mut repeated = Vec::new();
+        for location in locations {
+            let mut around = None;
+            let mut end = 0;
+            for step in location.split('/').skip(1) {
+                end += 1 + step.len();
+                let place = &location[..end];
+                let line = *seen.entry(place).or_insert_with(|| {
+                    let line = match around {
+                        None => self.place(place).filter(|found| found.exact)?.line,
+                        Some(parent) => self.child(parent, step)?,
+                    };
+                    let (name, _) = step.split_once('[')?;
+                    let several = around
+                        .is_some_and(|parent| self.child(parent, &format!("{name}[2]")).is_some());
+                    if several {
+                        repeated.push(place);
+                    }
+                    Some(line)
+                });
+                if line.is_none() {
+                    break;
+                }
+                around = line;
+            }
+        }
+        repeated
+    }
+
     fn child(&self, parent: usize, step: &str) -> Option<usize> {
         let depth = self.lines[parent].depth + 1;
         (parent + 1..self.lines[parent].end)
@@ -333,6 +376,8 @@ impl XmlLines {
     /// | From, to                                | Text                           |
     /// |-----------------------------------------|--------------------------------|
     /// | within one line                         | that part, not indented        |
+    /// | up to the beginning of a line           | the break before it, without   |
+    /// |                                         | its indentation                |
     /// | over several lines                      | each on its own; the first     |
     /// |                                         | indented where it is taken     |
     /// |                                         | from its beginning             |
@@ -357,6 +402,10 @@ impl XmlLines {
         for line in from.line..=to.line.min(last) {
             if line > from.line {
                 text.push('\n');
+            }
+            // Nothing of the last line is taken where its beginning is the end.
+            if line == to.line && to.offset == 0 {
+                break;
             }
             if line > from.line || from.offset == 0 {
                 text.push_str(&INDENTATION.repeat(self.lines[line].depth));
@@ -766,6 +815,28 @@ mod tests {
         }
     }
 
+    // The table of XmlLines::repeated, row by row.
+    #[test]
+    fn an_element_that_is_one_of_several_is_told() {
+        let cut = cut("<a><x:l xmlns:x='x'><i/></x:l><x:l xmlns:x='x'/><m><i/><i/></m></a>");
+        for (location, expected) in [
+            ("/a[1]/x:l[1]/i[1]", vec!["/a[1]/x:l[1]"]),
+            ("/a[1]/l[2]", vec!["/a[1]/l[2]"]),
+            ("/a[1]/m[1]/i[1]/@b", vec!["/a[1]/m[1]/i[1]"]),
+            ("/a[1]/m[1]", vec![]),
+            ("/a[1]/l[3]/i[1]", vec![]),
+            ("/b[1]/l[1]", vec![]),
+            ("/", vec![]),
+            ("", vec![]),
+        ] {
+            assert_eq!(cut.repeated([location]), expected, "{location}");
+        }
+        assert_eq!(
+            cut.repeated(["/a[1]/l[1]", "/a[1]/l[1]/i[1]"]),
+            ["/a[1]/l[1]"]
+        );
+    }
+
     // The table of XmlLines::search, row by row.
     #[test]
     fn a_text_is_found_in_tags_and_values() {
@@ -796,6 +867,7 @@ mod tests {
             "<a>\n  <b>1 &lt; 2</b>\n  <c>\n    <d>\n5</d>\n  </c>\n</a>"
         );
         assert_eq!(cut.copied(at(1, 3), at(2, 2)), "1 &lt; 2</b>\n  <c");
+        assert_eq!(cut.copied(at(1, 0), at(2, 0)), "  <b>1 &lt; 2</b>\n");
         assert_eq!(cut.copied(at(5, 0), at(99, 0)), "</a>");
         assert_eq!(cut.copied(at(99, 0), at(100, 0)), "");
     }

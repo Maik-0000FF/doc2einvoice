@@ -30,8 +30,11 @@ export const GAP = '…';
 
 /** A row of the view. */
 export type XmlRow =
-  /** A line, as far as it is shown on one row. */
-  | { readonly kind: 'line'; readonly line: number }
+  /**
+   * A line, as far as it is shown on one row; `text` where it begins with a
+   * long value shown whole, whose first part then stands here.
+   */
+  | { readonly kind: 'line'; readonly line: number; readonly text?: string }
   /** A further part of a long tag shown whole: where it begins, and which it is. */
   | { readonly kind: 'tag'; readonly line: number; readonly from: number; readonly part: number }
   /** A part of a long value shown whole: where it begins in the value. */
@@ -148,6 +151,7 @@ export function partsOf(value: string): { readonly from: number; readonly text: 
  * | an open element that is folded         | one, for all to its end tag      |
  * | one whose long value is shown whole    | its tag, the parts of the value, |
  * |                                        | its end tag                      |
+ * | a long text without tags, shown whole  | the parts of the text alone      |
  *
  * @param values the long values shown whole, by their line
  * @param tags the long tags shown whole, by their line
@@ -160,15 +164,22 @@ export function rowsOf(
 ): XmlRow[] {
   const rows: XmlRow[] = [];
   for (let line = 0; line < lines.length; line += 1) {
+    const value = values.get(line);
+    const at = lines[line];
+    if (value !== undefined && at?.headLength === 0) {
+      const [first, ...further] = partsOf(value);
+      rows.push({ kind: 'line', line, text: first?.text ?? '' });
+      rows.push(...further.map((part) => ({ kind: 'part' as const, line, ...part })));
+      continue;
+    }
     rows.push({ kind: 'line', line });
     for (const [part, { from }] of (tags.get(line) ?? []).entries()) {
       if (part > 0) {
         rows.push({ kind: 'tag', line, from, part });
       }
     }
-    const value = values.get(line);
     if (folded.has(line)) {
-      line = lines[line]?.end ?? line;
+      line = at?.end ?? line;
     } else if (value !== undefined) {
       for (const part of partsOf(value)) {
         rows.push({ kind: 'part', line, ...part });
@@ -270,13 +281,13 @@ export function piecesOf(
   };
   const afterValue = line.headLength + line.valueLength;
   const comment = line.kind === 'comment';
-  if (row.kind === 'part') {
+  if (row.kind === 'part' || (row.kind === 'line' && row.text !== undefined)) {
     return [
       {
-        text: row.text,
+        text: row.text ?? '',
         tone: comment ? 'comment' : 'value',
         line: at,
-        from: line.headLength + row.from,
+        from: line.headLength + (row.kind === 'part' ? row.from : 0),
       },
     ];
   }
@@ -361,6 +372,12 @@ export function withHits(
   });
 }
 
+/** How many letters a row is indented by: the parts of a line below it, one level more. */
+export function indentOf(line: XmlLineView | undefined, row: XmlRow): number {
+  const below = row.kind === 'tag' || (row.kind === 'part' && line?.headLength !== 0);
+  return ((line?.depth ?? 0) + (below ? 1 : 0)) * INDENT;
+}
+
 /** How many letters the widest row takes, with what it is indented by. */
 export function widestOf(
   lines: readonly XmlLineView[],
@@ -379,8 +396,8 @@ export function widestOf(
       GAP.length +
       (folded.has(row.line) ? (lines[line.end]?.tail.length ?? 0) : line.tail.length);
     const lengthOf = (): number => {
-      if (row.kind === 'part') {
-        return INDENT + row.text.length;
+      if (row.kind === 'part' || (row.kind === 'line' && row.text !== undefined)) {
+        return row.text?.length ?? 0;
       }
       if (row.kind === 'tail') {
         return line.tail.length;
@@ -392,13 +409,12 @@ export function widestOf(
       const part = row.kind === 'tag' ? row.part : 0;
       const pieces = whole[part]?.pieces ?? [];
       return (
-        (part > 0 ? INDENT : 0) +
         pieces.reduce((sum, piece) => sum + piece.text.length, 0) +
         (part + 1 === whole.length ? afterTag() : 0)
       );
     };
     const text = lengthOf();
-    widest = Math.max(widest, line.depth * INDENT + text);
+    widest = Math.max(widest, indentOf(line, row) + text);
   }
   return widest;
 }

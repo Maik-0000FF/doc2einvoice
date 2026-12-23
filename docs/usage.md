@@ -40,8 +40,11 @@ ribbon with two tabs:
 | ------- | ---------- | ------------------------------------------------------------------- |
 | Invoice | File       | the start page, open, save, **Export**, **Check e-invoice**         |
 | Invoice | Changes    | undo and redo the changes of the draft                              |
+| Invoice | Standard   | the standard the invoice is written for: EN 16931 or XRechnung      |
+| Invoice | Tax law    | the tax law the details of the invoice are looked at by             |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| View    | PDF        | show or hide the PDF, and show it on the right instead              |
+| View    | Panes      | show or hide the PDF of a draft, or the XML of a check              |
+| View    | History    | show or hide the bar with the changes of the draft                  |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
 | View    | Display    | the size of the whole program, and a fixed-width font in the fields |
@@ -307,7 +310,7 @@ the key and what the button does, or why it cannot be used just then.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | General    | the language, English, German or that of the system, how numbers and dates are written, whether the history of a draft is saved in its file, the backups, and whether, where and how long notifications are shown |
 | Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                                                                             |
-| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                                                                     |
+| Workspace  | where the PDF stands beside the form and the XML beside a check, and what the form shows                                                                                                                          |
 
 ## What is checked
 

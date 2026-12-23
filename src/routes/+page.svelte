@@ -510,6 +510,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What an action needs a draft shown for says so while there is none, or
   // the start page covers it.
   const NO_DRAFT = 'app.unavailable.noDraft';
+  const NO_DOCUMENT = 'app.unavailable.noDocument';
 
   function viewSwitchState(action: ViewSwitch): AppActionState {
     return {
@@ -583,15 +584,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       reason: draftShowing && !startShown ? 'app.unavailable.noInvoice' : NO_DRAFT,
       running: false,
     },
-    // Under the start page the draft is not seen: its PDF is neither shown
-    // nor hidden there, by the button or by its key.
     // What stands beside the work: the PDF beside a draft, and by the same
-    // button and key the XML beside the result of a check.
+    // button and key the XML beside the result of a check. Under the start page
+    // neither is seen, so nothing is shown or hidden there.
     togglePdf:
       activeCheck === undefined
         ? {
             available: draftShowing && !startShown,
-            reason: NO_DRAFT,
+            reason: NO_DOCUMENT,
             running: false,
             pressed: activeDraft?.pdfShown === true,
             // Shown by its switch, but given way for want of room.
@@ -600,6 +600,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }
         : {
             available: !startShown,
+            reason: NO_DOCUMENT,
             running: false,
             button: XML_BUTTON,
             pressed: activeCheck.xmlShown,

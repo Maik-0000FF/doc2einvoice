@@ -61,6 +61,8 @@ let searched: string[];
 let copies: boolean;
 /** The tag shown whole, where one is cut. */
 let wholeTag: string | null;
+/** The value given where one is asked for whole. */
+let whole: string;
 /** Settles when the value asked for is given. */
 let given: Promise<unknown>;
 
@@ -105,7 +107,7 @@ async function show(lines: readonly XmlLineView[]): Promise<void> {
     target,
     props: {
       lines,
-      value: () => given.then(() => LONG),
+      value: () => given.then(() => whole),
       tag: () => Promise.resolve(wholeTag),
       search: (asked: string) => {
         searched.push(asked);
@@ -137,6 +139,7 @@ beforeEach(async () => {
   searched = [];
   copies = true;
   wholeTag = null;
+  whole = LONG;
   given = Promise.resolve();
 });
 
@@ -244,6 +247,8 @@ describe('an XML of many lines', () => {
     await command('f');
     await settled();
     await userEvent.keyboard('9000');
+    // Nothing is said before it was searched.
+    expect(target.textContent).not.toContain(i18n.t('draft.pdf.foundNone'));
     await searchedFor();
     // The document is searched once the typing pauses, not for each letter.
     expect(searched).toEqual(['9000']);
@@ -422,6 +427,90 @@ it('keeps the row a selection ends on, at the very end of a part of a value', as
   await settled();
   expect(part.isConnected).toBe(true);
   expect(window.getSelection()?.toString()).toHaveLength(length);
+});
+
+describe('what is copied', () => {
+  it('is all of it after Select All, also a second time with all folded', async () => {
+    await show(LINES);
+    tree().focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await settled();
+    for (let time = 0; time < 2; time += 1) {
+      await command('a');
+      await settled();
+      copyNow();
+      await settled();
+    }
+    expect(copied.map(([from, to]) => [from.line, to.line])).toEqual([
+      [0, LAST],
+      [0, LAST],
+    ]);
+  });
+
+  it.each(['before', 'after'] as const)(
+    'reaches to the edge where the selection ends %s the view',
+    async (side) => {
+      const beside = document.createElement('p');
+      beside.textContent = 'the result';
+      target[side](beside);
+      await show(LINES);
+      const from = rowOf('<ID>0</ID>').querySelectorAll('[data-from]')[3]?.firstChild;
+      if (from === null || from === undefined || beside.firstChild === null) {
+        throw new Error('nothing to select');
+      }
+      window.getSelection()?.setBaseAndExtent(from, 1, beside.firstChild, 3);
+      await settled();
+      // The engine tells the part of the page the selection begins in.
+      document.body.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true }));
+      beside.remove();
+      expect(copied.map(([one, other]) => [one, other.line])).toEqual([
+        [{ line: 2, offset: 5 }, side === 'before' ? 0 : LAST],
+      ]);
+    },
+  );
+});
+
+it('leaves a line clicked at hand while a hit is still read', async () => {
+  let give: (value: unknown) => void = () => undefined;
+  given = new Promise((resolve) => {
+    give = resolve;
+  });
+  hits = { count: 1, hits: [{ line: 1, from: 503, to: 505 }] };
+  await show([
+    line('open', 0, 3, '<a>'),
+    line('whole', 1, 1, '<b>', LONG.slice(0, 200), '</b>', LONG.length),
+    line('whole', 1, 2, '<c>', 'x', '</c>'),
+    line('close', 0, 3, '', '', '</a>'),
+  ]);
+  await component?.openSearch();
+  await userEvent.keyboard('ab');
+  await searchedFor();
+  await userEvent.click(rowOf('<c>x</c>'));
+  give(undefined);
+  await settled();
+  expect(rowOf('<c>x</c>').getAttribute('aria-selected')).toBe('true');
+});
+
+it('keeps the line at hand in sight when a key folds it', async () => {
+  // Shown whole, the value fills far more rows than are in sight.
+  given = Promise.resolve();
+  const parts = Array.from({ length: 200 }, (_, at) => `${String(at)}\n`).join('');
+  whole = parts;
+  await show([
+    line('open', 0, 61, '<a>'),
+    line('whole', 1, 1, '<b>', '0', '</b>', parts.length),
+    ...Array.from({ length: 59 }, (_, at) => line('whole', 1, at + 2, '<c>', String(at), '</c>')),
+    line('close', 0, 61, '', '', '</a>'),
+  ]);
+  tree().focus();
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  await settled();
+  tree().scrollTop = 3000;
+  await settled();
+  await userEvent.keyboard('{Enter}');
+  await settled();
+  const row = target.querySelector<HTMLElement>('[aria-selected="true"]');
+  expect(row !== null && inSight(row)).toBe(true);
 });
 
 it('says that a text could not be copied, until the selection is gone', async () => {

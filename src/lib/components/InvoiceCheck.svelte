@@ -23,6 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | another place before the first is shown | the last one pressed           |
   // | Escape in the XML, or "Back to finding" | the result open, the focus on  |
   // |                                         | the place pressed last         |
+  // | Escape where the XML cannot be shown    | the same, wherever the focus   |
+  // |                                         | is: no view takes the key      |
   // | checked again                           | no finding to go back to: the  |
   // |                                         | table is another one           |
   // | Ctrl+F, wherever the focus is           | the XML open, its search with  |
@@ -54,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     checkXml,
     checkXmlCopy,
     checkXmlPlace,
+    checkXmlRepeated,
     checkXmlSearch,
     checkXmlTag,
     checkXmlValue,
@@ -211,18 +214,48 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function onkeydown(event: KeyboardEvent): void {
     // A key the view of the XML took already, or one for a dialog.
-    if (
-      covered ||
-      check === undefined ||
-      event.defaultPrevented ||
-      isDialogOpen() ||
-      viewActionOfKey(event) !== 'search'
-    ) {
+    if (covered || check === undefined || event.defaultPrevented || isDialogOpen()) {
       return;
     }
-    event.preventDefault();
-    void openXml().then(() => xmlView?.openSearch());
+    if (viewActionOfKey(event) === 'search') {
+      event.preventDefault();
+      void openXml().then(() => xmlView?.openSearch());
+    } else if (
+      event.key === KEY.Escape &&
+      back !== undefined &&
+      xmlShown &&
+      xml !== undefined &&
+      xml.kind !== 'lines'
+    ) {
+      event.preventDefault();
+      void backToFinding();
+    }
   }
+
+  // The elements on the way to the findings that the document has several of:
+  // they are named with their number. Asked for with each result that has
+  // findings; until it is answered, and where it is not, the places alone tell.
+  let repeated = $state.raw<readonly string[]>([]);
+  $effect(() => {
+    const locations = [
+      ...(check?.schemaFindings ?? []),
+      ...(check?.ruleSets ?? []).flatMap((ruleSet) => ruleSet.findings),
+    ].map((finding) => finding.location);
+    let current = true;
+    repeated = [];
+    if (locations.length > 0) {
+      checkXmlRepeated(id, locations)
+        .then((answer) => {
+          if (current) {
+            repeated = answer;
+          }
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      current = false;
+    };
+  });
 
   // The result shown; none once the check is closed.
   let check = $state<InvoiceCheck | undefined>(untrack(() => initial));
@@ -331,6 +364,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <CheckResult
           {check}
           {busy}
+          {repeated}
           onprofile={(profile: ProfileKind) => {
             void again(profile);
           }}
