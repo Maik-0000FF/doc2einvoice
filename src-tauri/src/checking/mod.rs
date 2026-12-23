@@ -10,6 +10,7 @@
 //! - [`service`]: the checker on a thread of its own, for the window.
 //! - [`session`]: the checks the window shows, one for each tab.
 //! - [`lines`]: the XML of a check, line by line, for its view.
+//! - [`pages`]: the pages of the PDF an invoice is embedded in.
 //! - [`batch`]: checks many files for the command line.
 //! - [`outcome`]: the result as data for the interface.
 
@@ -19,6 +20,7 @@ pub mod document;
 pub mod embedded;
 pub mod lines;
 pub mod outcome;
+pub mod pages;
 pub mod service;
 pub mod session;
 

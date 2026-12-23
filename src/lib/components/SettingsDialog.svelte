@@ -119,6 +119,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         'checkWidthShare',
         'checkHeightShare',
         'checkFolded',
+        'checkView',
+        'checkSplitWidthShare',
+        'checkSplitHeightShare',
         'originsShown',
         'differencesShown',
         'historyBarShown',
@@ -254,7 +257,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint: 'settings.pdfSideHint',
       setting: 'pdfPlace',
     },
-    { key: 'xml', title: 'xml.title', hint: 'settings.xmlSideHint', setting: 'checkPlace' },
+    {
+      key: 'document',
+      title: 'check.document.title',
+      hint: 'settings.documentSideHint',
+      setting: 'checkPlace',
+    },
   ] as const;
 
   function pageDefaults(): void {
@@ -546,7 +554,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </Section>
     {:else}
       <!-- The panes beside the work, in the order they come up in it: the PDF
-           of a draft, then the XML of a check. -->
+           of a draft, then the document of a check. -->
       {#each PANE_PLACES as pane (pane.setting)}
         <Section key={pane.key} title={i18n.t(pane.title)}>
           <SettingsRow label={i18n.t('settings.side')} hint={i18n.t(pane.hint)} names="group">

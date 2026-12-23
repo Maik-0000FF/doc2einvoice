@@ -36,6 +36,7 @@ use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::lines::{self, XmlHits, XmlOutcome, XmlPlace, XmlPosition};
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal, SyntaxKind};
+use crate::checking::pages::CheckPage;
 use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
 use crate::documents::{DocumentId, normalized};
@@ -45,7 +46,7 @@ use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, NamedPlace};
 use crate::drafting::export::{self, ExportOutcome};
 use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
-use crate::drafting::pages::{self, DrawError, DrawingTurns};
+use crate::drafting::pages::{self, DrawError, DrawingTurns, Original};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
@@ -552,9 +553,9 @@ pub fn discard_backup(app: AppHandle, id: String) {
     app.state::<Backups>().discard(&id);
 }
 
-/// The text of a page of the draft named, counted from 0, to lay over the
-/// drawn page so that it can be selected; asked for the pages in view only.
-/// None for a draft not held, or a page it does not have; a page without
+/// The text of a page of the draft or check named, counted from 0, to lay over
+/// the drawn page so that it can be selected; asked for the pages in view
+/// only. None for one not held, or a page it does not have; a page without
 /// text has no lines.
 #[tauri::command]
 #[expect(
@@ -562,10 +563,15 @@ pub fn discard_backup(app: AppHandle, id: String) {
     reason = "the framework hands a command its arguments only by value"
 )]
 #[must_use]
-pub fn page_text(app: AppHandle, draft: u64, page: usize) -> Option<PageText> {
+pub fn page_text(app: AppHandle, document: u64, page: usize) -> Option<PageText> {
+    let id = DocumentId::from_number(document);
+    // A document is one or the other: both take their numbers from one count.
+    // The pages of a check are read before the window asks for their text.
     app.state::<DraftSession>()
-        .change(DocumentId::from_number(draft), |held| {
-            held.text.get(page).cloned()
+        .change(id, |held| held.text.get(page).cloned())
+        .or_else(|| {
+            app.state::<CheckSession>()
+                .with_pages(id, |pages| pages.text.get(page).cloned())
         })
         .flatten()
 }
@@ -1802,6 +1808,20 @@ pub async fn check_xml(app: AppHandle, check: u64) -> XmlOutcome {
     .await
 }
 
+/// The size of each page of the PDF the invoice of the check named is embedded
+/// in, read at the first ask; none where they cannot be shown.
+#[tauri::command]
+pub async fn check_pages(app: AppHandle, check: u64) -> Option<Vec<CheckPage>> {
+    off_the_event_loop(
+        move || {
+            app.state::<CheckSession>()
+                .with_pages(DocumentId::from_number(check), |pages| pages.sizes.clone())
+        },
+        None,
+    )
+    .await
+}
+
 /// The line of the XML a finding of the check named is about, by the place it
 /// names; none where it names none the document has.
 #[tauri::command]
@@ -1913,13 +1933,13 @@ pub async fn release_documents(app: AppHandle) {
 /// `http://page.localhost/...`. The content security policy names both.
 pub const PAGE_SCHEME: &str = "page";
 
-/// Answers the window's request for a drawn page of a draft held.
+/// Answers the window's request for a drawn page of a draft or check held.
 ///
 /// | Request                                         | Answer                  |
 /// |-------------------------------------------------|-------------------------|
-/// | a page of a draft held, a width                 | 200, the page as PNG    |
+/// | a page of a document held, a width              | 200, the page as PNG    |
 /// | a path that names no page (see `request_of`)    | 400                     |
-/// | a draft no longer held, a page beyond the last  | 404                     |
+/// | one no longer held, a page beyond the last      | 404                     |
 /// | a page the interpreter fails on                 | 500: the window shows that the page could not be drawn |
 ///
 /// The page is drawn on a thread of its own, in turn with the others (at most
@@ -1941,15 +1961,21 @@ pub fn answer_page<R: Runtime>(
             asked.map_or_else(
                 || status(StatusCode::BAD_REQUEST),
                 |asked| {
-                    let Some(original) = app.state::<DraftSession>().original(asked.draft) else {
-                        return status(StatusCode::NOT_FOUND);
+                    let draw = |original: &Original| {
+                        let turns = app.state::<DrawingTurns>();
+                        let _turn = turns.wait();
+                        match pages::draw(original, asked.page, asked.width) {
+                            Ok(png) => png_answer(png),
+                            Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
+                            Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                        }
                     };
-                    let turns = app.state::<DrawingTurns>();
-                    let _turn = turns.wait();
-                    match pages::draw(&original, asked.page, asked.width) {
-                        Ok(png) => png_answer(png),
-                        Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
-                        Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                    match app.state::<DraftSession>().original(asked.document) {
+                        Some(original) => draw(&original),
+                        None => app
+                            .state::<CheckSession>()
+                            .with_pages(asked.document, |pages| draw(&pages.original))
+                            .unwrap_or_else(|| status(StatusCode::NOT_FOUND)),
                     }
                 },
             )

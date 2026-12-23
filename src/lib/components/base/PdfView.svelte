@@ -262,6 +262,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : say('draft.pdf.foundAt', { at: hitAt + 1, count: hits.length }),
   );
 
+  /** Puts the focus on the pages, which take the keys of the view. */
+  export function focus(): void {
+    scroller?.focus({ preventScroll: true });
+  }
+
   /**
    * Opens the row of the search with the focus in it, as common PDF readers
    * do; the words of every page are asked for, so that all of them are
@@ -277,7 +282,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function closeSearch(): void {
     finding = false;
     query = '';
-    scroller?.focus();
+    focus();
   }
 
   // A new text looked for starts at its first hit.

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Drawing the pages of the PDF a draft was read from, for the view beside
-//! the draft.
+//! Drawing the pages of a PDF for the view beside the work: the one a draft
+//! was read from, or the one the invoice of a check is embedded in.
 //!
 //! The window asks for a page in the width it shows it at, counted in pixels
 //! of the screen, so that a page is sharp at every zoom. It asks through an
@@ -44,7 +44,7 @@ const KEPT_FOR_THE_WINDOW: usize = 1;
 /// gigabyte on a processor with many threads.
 const MOST_AT_ONCE: usize = 4;
 
-/// The PDF a draft was read from, as it was read.
+/// The PDF of a draft or of a check, as it was read.
 pub struct Original {
     /// Where the file was read from. It never reaches the interface.
     pub path: PathBuf,
@@ -84,21 +84,21 @@ impl PartialEq for Original {
 /// A page the window asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRequest {
-    /// The draft the page belongs to.
-    pub draft: DocumentId,
+    /// The draft or the check the page belongs to.
+    pub document: DocumentId,
     /// The page, counted from zero.
     pub page: usize,
     /// The width the window shows it at, in pixels of the screen.
     pub width: u32,
 }
 
-/// The page the window asks for, from the path of its address: the draft,
+/// The page the window asks for, from the path of its address: the document,
 /// the page and the width, each a number, separated by `/`, which may come
 /// encoded as `%2F`.
 ///
 /// | Path                    | Request                       |
 /// |-------------------------|-------------------------------|
-/// | `/7/0/2560`             | draft 7, page 0, 2560 wide    |
+/// | `/7/0/2560`             | document 7, page 0, 2560 wide |
 /// | `/7%2F0%2F2560`         | the same                      |
 /// | `/7/0/99999`            | the same, 99999 wide: drawn at most [`MAX_WIDTH`] |
 /// | `/7/0/0`                | none: no width                |
@@ -109,7 +109,7 @@ pub struct PageRequest {
 pub fn request_of(path: &str) -> Option<PageRequest> {
     let decoded = percent_decode_str(path).decode_utf8().ok()?;
     let parts: Vec<&str> = decoded.trim_start_matches('/').split('/').collect();
-    let [draft, page, width] = parts.as_slice() else {
+    let [document, page, width] = parts.as_slice() else {
         return None;
     };
     let number = |part: &str| -> Option<u64> {
@@ -122,7 +122,7 @@ pub fn request_of(path: &str) -> Option<PageRequest> {
         .ok()
         .filter(|width| *width > 0)?;
     Some(PageRequest {
-        draft: DocumentId::from_number(number(draft)?),
+        document: DocumentId::from_number(number(document)?),
         page: usize::try_from(number(page)?).ok()?,
         width,
     })
@@ -288,7 +288,7 @@ mod tests {
     fn a_request_is_read_from_its_path() {
         let request = |draft, page, width| {
             Some(PageRequest {
-                draft: DocumentId::from_number(draft),
+                document: DocumentId::from_number(draft),
                 page,
                 width,
             })

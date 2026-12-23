@@ -104,7 +104,7 @@ function result(fileName: string, profile: ProfileKind = 'en16931'): Check {
 const ID = 7;
 
 let target: HTMLElement;
-let component: { close: () => void; toggleXml: () => void } | undefined;
+let component: { close: () => void; toggleDocument: () => void } | undefined;
 let openName = $state<string>();
 let covered = $state(false);
 
@@ -225,9 +225,9 @@ describe('the XML beside the result', () => {
     expect(target.textContent).toContain(i18n.t('check.xml.placeMissing'));
     expect(document.activeElement).toBe(tree());
     // Hidden and shown again, the XML is at that place no more.
-    component?.toggleXml();
+    component?.toggleDocument();
     await waited();
-    component?.toggleXml();
+    component?.toggleDocument();
     await waited();
     expect(target.textContent).not.toContain(i18n.t('check.xml.placeMissing'));
     placeFound = { line: FOUND_LINE, exact: true };
@@ -255,7 +255,7 @@ describe('the XML beside the result', () => {
     await waited();
     expect(target.querySelector('input')).toBeNull();
     covered = false;
-    component?.toggleXml();
+    component?.toggleDocument();
     flushSync();
     expect(press()).toBe(false);
     await waited();
@@ -324,7 +324,7 @@ describe('the XML beside the result', () => {
 
   it('shows the XML again where it was hidden', async () => {
     await withFinding();
-    component?.toggleXml();
+    component?.toggleDocument();
     await settled();
     expect(tree()).toBeNull();
     buttonOf('ID')?.click();
