@@ -8,14 +8,18 @@
 //! table the written documents are held to. A value is taken as the document
 //! writes it, without the white space around it: a sum that is wrong or a day
 //! that does not exist is for the user to see, not for the reader to mend. Only
-//! the form changes where the two differ for the same value: a day of a CII
-//! document, `20261121`, is `2026-11-21` in a draft, and the code for the VAT
-//! point is one of the list the standard names.
+//! the form changes where a draft writes the same value otherwise ([`day`],
+//! [`number`], and the code for the VAT point of CII).
 //!
 //! Every element and attribute with a value is accounted for: it is taken into
-//! the draft, or it is a word the syntax fixes and says nothing of its own
-//! ([`Fixed`]), or it is named in [`ReadInvoice::untaken`]. So nothing is lost
-//! without a word.
+//! the draft, or it is named in [`ReadInvoice::untaken`], but for what says
+//! nothing of its own:
+//!
+//! - a word the syntax fixes beside a value that is taken ([`Fixed`]),
+//! - the currency of an amount where it is the one the term is in,
+//! - where the schema of the document lies (`xsi:schemaLocation`).
+//!
+//! So nothing is lost without a word.
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,8 +39,8 @@ use crate::cii::{self, names as cii_names};
 use crate::error::Syntax;
 use crate::format::{CII_DATE_FORMAT, CII_DATE_PATTERN};
 use crate::names::{
-    FALSE, FILENAME, INVOICED_OBJECT_TYPE, LIST_ID, LIST_VERSION_ID, MIME_CODE, SCHEME_ID, TRUE,
-    VAT,
+    CURRENCY_ID, FALSE, FILENAME, INVOICED_OBJECT_TYPE, LIST_ID, LIST_VERSION_ID, MIME_CODE,
+    SCHEME_ID, TRUE, VAT,
 };
 use crate::namespaces::{CII_INVOICE, UBL_CREDIT_NOTE, UBL_INVOICE};
 use crate::ubl::{self, UblDocument, names as ubl_names};
@@ -47,12 +51,13 @@ const WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 /// The namespace of the attributes that tell a program where a schema lies.
 const SCHEMA_INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
-/// The attribute that names the currency of an amount.
-const CURRENCY_ID: &str = crate::names::CURRENCY_ID;
+/// What parts the prefix of a name from the local name.
+const PREFIX_END: char = ':';
 
-/// The element beside a reference in CII that names its scheme, where UBL has
-/// an attribute.
-const CII_REFERENCE_SCHEME: &str = "ReferenceTypeCode";
+/// The local name of one written with its prefix, as the writers have them.
+fn local(name: &str) -> &str {
+    name.rsplit(PREFIX_END).next().unwrap_or(name)
+}
 
 /// Why a document is not read.
 #[derive(Debug, Error)]
@@ -86,12 +91,22 @@ impl InvoiceDocument {
 
     /// The document of a document element, by its namespace and local name.
     fn of(namespace: &str, name: &str) -> Option<Self> {
-        match (namespace, name) {
-            (UBL_INVOICE, "Invoice") => Some(Self::Ubl(UblDocument::Invoice)),
-            (UBL_CREDIT_NOTE, "CreditNote") => Some(Self::Ubl(UblDocument::CreditNote)),
-            (CII_INVOICE, "CrossIndustryInvoice") => Some(Self::Cii),
-            _ => None,
-        }
+        [
+            (
+                UBL_INVOICE,
+                ubl_names::INVOICE,
+                Self::Ubl(UblDocument::Invoice),
+            ),
+            (
+                UBL_CREDIT_NOTE,
+                ubl_names::CREDIT_NOTE,
+                Self::Ubl(UblDocument::CreditNote),
+            ),
+            (CII_INVOICE, cii_names::CROSS_INDUSTRY_INVOICE, Self::Cii),
+        ]
+        .into_iter()
+        .find(|(of, written, _)| *of == namespace && local(written) == name)
+        .map(|(_, _, document)| document)
     }
 
     const fn path(self, binding: &Binding) -> &'static str {
@@ -102,19 +117,29 @@ impl InvoiceDocument {
         }
     }
 
-    /// The occurrences of a group, where the table holds more than those: UBL
-    /// and CII write other references into the element of a supporting document
-    /// (BG-24), told apart by a code.
+    /// The occurrences of a group, where the table holds more than those.
+    ///
+    /// | Group                      | Not one                               |
+    /// |----------------------------|---------------------------------------|
+    /// | a supporting document      | another reference in the same         |
+    /// | (BG-24)                    | element, told apart by a code         |
+    /// | the VAT breakdown (BG-23)  | a row of the total in the accounting  |
+    /// | of UBL                     | currency, which the standard states   |
+    /// |                            | without a breakdown                   |
     fn occurrences(self, group: u16, path: &str) -> String {
-        match self {
-            _ if group != bg::SUPPORTING_DOCUMENT => path.to_owned(),
-            Self::Ubl(_) => {
+        match (group, self) {
+            (bg::SUPPORTING_DOCUMENT, Self::Ubl(_)) => {
                 format!("({path})[not(cbc:DocumentTypeCode = '{INVOICED_OBJECT_TYPE}')]")
             }
-            Self::Cii => format!(
+            (bg::SUPPORTING_DOCUMENT, Self::Cii) => format!(
                 "({path})[ram:TypeCode = '{}']",
                 cii_names::SUPPORTING_DOCUMENT_TYPE
             ),
+            (bg::VAT_BREAKDOWN, Self::Ubl(_)) => format!(
+                "({path})[not(../cbc:TaxAmount/@{CURRENCY_ID} = /*/cbc:TaxCurrencyCode) \
+                 or ../cbc:TaxAmount/@{CURRENCY_ID} = /*/cbc:DocumentCurrencyCode]"
+            ),
+            _ => path.to_owned(),
         }
     }
 
@@ -128,44 +153,54 @@ impl InvoiceDocument {
 }
 
 /// Words a syntax fixes for the place they stand at: they tell what another
-/// value is, and say nothing of the invoice themselves.
+/// value is, and say nothing of the invoice themselves. Where that value is not
+/// taken, the word is named with it: an amount alone does not say whether it is
+/// an allowance or a charge.
 #[derive(Clone, Copy)]
 struct Fixed {
     /// The end of the place, by local names; the first that fits counts.
     place: &'static str,
-    /// The words; none for any.
+    /// How many steps up from there the element stands that holds the value
+    /// they tell of.
+    up: usize,
+    /// The words.
     words: &'static [&'static str],
 }
 
-const fn fixed(place: &'static str, words: &'static [&'static str]) -> Fixed {
-    Fixed { place, words }
+const fn fixed(place: &'static str, up: usize, words: &'static [&'static str]) -> Fixed {
+    Fixed { place, up, words }
 }
 
 const UBL_FIXED: [Fixed; 8] = [
-    // The other registration of the seller (BT-32) is one of any scheme but
-    // that of VAT.
+    // The other registration of the seller (BT-32): written by this word, and
+    // by another one a value of its own.
     fixed(
         "AccountingSupplierParty/Party/PartyTaxScheme/TaxScheme/ID",
-        &[],
+        2,
+        &[VAT, ubl_names::LOCAL_TAX_SCHEME],
     ),
-    fixed("TaxScheme/ID", &[VAT]),
+    fixed("TaxScheme/ID", 2, &[VAT]),
     // Of a price only a discount is known to the standard, no charge.
-    fixed("Price/AllowanceCharge/ChargeIndicator", &[FALSE]),
-    fixed("AllowanceCharge/ChargeIndicator", &[TRUE, FALSE]),
+    fixed("Price/AllowanceCharge/ChargeIndicator", 1, &[FALSE]),
+    fixed("AllowanceCharge/ChargeIndicator", 1, &[TRUE, FALSE]),
     fixed(
         "AdditionalDocumentReference/DocumentTypeCode",
+        1,
         &[INVOICED_OBJECT_TYPE],
     ),
     fixed(
         "InvoiceLine/DocumentReference/DocumentTypeCode",
+        1,
         &[INVOICED_OBJECT_TYPE],
     ),
     fixed(
         "CreditNoteLine/DocumentReference/DocumentTypeCode",
+        1,
         &[INVOICED_OBJECT_TYPE],
     ),
     fixed(
         "PartyIdentification/ID/@schemeID",
+        1,
         &[ubl_names::SEPA_SCHEME],
     ),
 ];
@@ -176,6 +211,7 @@ const UBL_CREDIT_NOTE_FIXED: [Fixed; 9] = {
         // A credit note has no element for a project (BT-11).
         fixed(
             "AdditionalDocumentReference/DocumentTypeCode",
+            1,
             &[INVOICED_OBJECT_TYPE, ubl_names::PROJECT_TYPE],
         ),
         a,
@@ -190,36 +226,127 @@ const UBL_CREDIT_NOTE_FIXED: [Fixed; 9] = {
 };
 
 const CII_FIXED: [Fixed; 9] = [
-    fixed("ApplicableTradeTax/TypeCode", &[VAT]),
-    fixed("CategoryTradeTax/TypeCode", &[VAT]),
+    fixed("ApplicableTradeTax/TypeCode", 1, &[VAT]),
+    fixed("CategoryTradeTax/TypeCode", 1, &[VAT]),
     fixed(
         "AppliedTradeAllowanceCharge/ChargeIndicator/Indicator",
+        2,
         &[FALSE],
     ),
     fixed(
         "SpecifiedTradeAllowanceCharge/ChargeIndicator/Indicator",
+        2,
         &[TRUE, FALSE],
     ),
     fixed(
         "AdditionalReferencedDocument/TypeCode",
+        1,
         &[
             cii_names::TENDER_TYPE,
             INVOICED_OBJECT_TYPE,
             cii_names::SUPPORTING_DOCUMENT_TYPE,
         ],
     ),
-    fixed("SpecifiedProcuringProject/Name", &[cii_names::PROJECT_NAME]),
+    fixed(
+        "SpecifiedProcuringProject/Name",
+        1,
+        &[cii_names::PROJECT_NAME],
+    ),
     fixed(
         "SpecifiedTaxRegistration/ID/@schemeID",
+        1,
         &[
             cii_names::VAT_REGISTRATION,
             cii_names::LOCAL_TAX_REGISTRATION,
             VAT,
         ],
     ),
-    fixed("DateTimeString/@format", &[CII_DATE_FORMAT]),
-    fixed("DateString/@format", &[CII_DATE_FORMAT]),
+    fixed("DateTimeString/@format", 1, &[CII_DATE_FORMAT]),
+    fixed("DateString/@format", 1, &[CII_DATE_FORMAT]),
 ];
+
+/// The words of a document as it writes them, where they are read as another.
+type Rewritten = HashMap<Node, String>;
+
+/// Brings the document into the form the table compares it in, and gives back
+/// each word that was written otherwise.
+///
+/// | Written                                  | Read as                         |
+/// |------------------------------------------|---------------------------------|
+/// | white space around a value or an         | none                            |
+/// | attribute                                |                                 |
+/// | `vat`, `Vat` as the scheme or type of a  | `VAT`: the rules do not tell    |
+/// | tax                                      | them apart                      |
+/// | `1`, `0` as a charge indicator           | `true`, `false`: the same value |
+fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
+    let mut rewritten = Rewritten::new();
+    let elements: Vec<Node> = xot
+        .descendants(root)
+        .filter(|node| xot.is_element(*node))
+        .collect();
+    for element in elements {
+        let attributes: Vec<Node> = xot.attribute_nodes(element).collect();
+        for node in attributes {
+            if let Some(attribute) = xot.attribute_node_mut(node) {
+                let value = attribute.value().trim_matches(WHITE_SPACE).to_owned();
+                attribute.set_value(value);
+            }
+        }
+        let texts: Vec<Node> = xot
+            .children(element)
+            .filter(|child| xot.text_str(*child).is_some())
+            .collect();
+        let Some((first, others)) = texts.split_first() else {
+            continue;
+        };
+        let written: String = texts
+            .iter()
+            .filter_map(|text| xot.text_str(*text))
+            .collect();
+        let written = written.trim_matches(WHITE_SPACE);
+        let read = read_as(xot, element, written);
+        if let Some(read) = read {
+            rewritten.insert(element, written.to_owned());
+            set_text(xot, *first, read);
+        } else {
+            set_text(xot, *first, written);
+        }
+        for other in others {
+            set_text(xot, *other, "");
+        }
+    }
+    rewritten
+}
+
+fn set_text(xot: &mut Xot, node: Node, text: &str) {
+    if let Some(node) = xot.text_mut(node) {
+        node.set(text);
+    }
+}
+
+/// The word one is read as, where it is another; see `made_comparable`.
+fn read_as(xot: &Xot, element: Node, written: &str) -> Option<&'static str> {
+    let name = name_of(xot, element).0;
+    let around = xot
+        .parent(element)
+        .map_or("", |around| name_of(xot, around).0);
+    let of_tax = match name {
+        "ID" => around == "TaxScheme",
+        "TypeCode" => around.ends_with("TradeTax"),
+        _ => false,
+    };
+    let of_charge = name == "ChargeIndicator" || around == "ChargeIndicator";
+    let read = if of_tax && written.eq_ignore_ascii_case(VAT) {
+        VAT
+    } else if of_charge && written == "1" {
+        TRUE
+    } else if of_charge && written == "0" {
+        FALSE
+    } else {
+        return None;
+    };
+    (read != written).then_some(read)
+}
 
 /// A value of the document that is not in the draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,7 +358,7 @@ pub struct Untaken {
     /// place: `/Invoice[1]/InvoiceLine[2]/Item[1]/@x`.
     pub place: String,
     /// The value, without the white space around it. Of an attached file its
-    /// name, or its kind where it has none.
+    /// name, its kind where it has none, or else the name of its element.
     pub text: String,
 }
 
@@ -262,6 +389,8 @@ pub struct ReadInvoice {
 /// | value                                   | a draft have no gap              |
 /// | a value that is not of the form of its  | the value as it is written       |
 /// | term                                    |                                  |
+/// | an amount in another currency than the  | the amount, its currency untaken |
+/// | term is in                              |                                  |
 /// | an attached file (BT-125)               | untaken, by its name             |
 /// | a value at no place of the table        | untaken                          |
 /// | an empty element or attribute           | nothing                          |
@@ -289,13 +418,16 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
     let document = InvoiceDocument::of(namespace, name)
         .ok_or_else(|| ReadError::NotAnInvoice(name.to_owned()))?;
 
+    let rewritten = made_comparable(documents.xot_mut(), root);
     let selected = Selected::of(&mut documents, top, document);
     let xot = documents.xot();
     let mut reader = Reader {
         xot,
         document,
         occurrences: Occurrences::of(xot, selected.groups),
+        rewritten,
         claimed: HashSet::new(),
+        holding: HashSet::new(),
         found: Vec::new(),
         placed: HashMap::new(),
         attached: HashMap::new(),
@@ -460,9 +592,12 @@ struct Reader<'a> {
     xot: &'a Xot,
     document: InvoiceDocument,
     occurrences: Occurrences,
+    rewritten: Rewritten,
     /// The elements and attributes whose value was taken, or told something of
     /// one that was.
     claimed: HashSet<Node>,
+    /// Those whose value was taken, and every element around one.
+    holding: HashSet<Node>,
     found: Vec<Found>,
     /// Which of those stand at a place: a term in its innermost occurrence.
     placed: HashMap<(u16, Option<Node>), Vec<usize>>,
@@ -482,7 +617,7 @@ impl Reader<'_> {
                 let same = |before: &String| *before == written;
                 if self.specification.as_ref().is_none_or(same) {
                     self.specification = Some(written);
-                    self.claimed.insert(node);
+                    self.took(node);
                 }
                 return;
             }
@@ -497,11 +632,22 @@ impl Reader<'_> {
         let Some(within) = self.occurrences.around(self.xot, term, node) else {
             return;
         };
+        // One value is of one term, but for a note of UBL, which holds its
+        // subject too: a total in a currency that is both that of the invoice
+        // and that of the accounting is the total of the invoice.
+        if self.claimed.contains(&node) && term.number != bt::INVOICE_NOTE {
+            return;
+        }
         let Some(text) = self.text(term, written) else {
             return;
         };
         let scheme = self.scheme(term, node);
-        self.claimed.insert(node);
+        if let Some((attribute, currency)) = self.attribute(node, CURRENCY_ID)
+            && self.currency_of(term) == Some(&currency)
+        {
+            self.claimed.insert(attribute);
+        }
+        self.took(node);
         let here = self
             .placed
             .entry((term.number, within.last().copied()))
@@ -521,13 +667,34 @@ impl Reader<'_> {
         }
     }
 
-    /// Notes an attached file by its name, or its kind where it has none.
+    /// Notes that the value of an element or attribute was taken.
+    fn took(&mut self, node: Node) {
+        self.claimed.insert(node);
+        self.holding.extend(self.xot.ancestors(node));
+    }
+
+    /// The currency an amount of a term is in: that of the invoice, or for the
+    /// VAT total in the accounting currency (BT-111) that one.
+    fn currency_of(&self, term: &Term) -> Option<&String> {
+        let currency = if term.number == bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY {
+            bt::VAT_ACCOUNTING_CURRENCY_CODE
+        } else {
+            bt::INVOICE_CURRENCY_CODE
+        };
+        let at = self.placed.get(&(currency, None))?.first()?;
+        self.found.get(*at).map(|found| &found.text)
+    }
+
+    /// Notes an attached file by its name, its kind where it has none, or else
+    /// the name of its element.
     fn attach(&mut self, node: Node) {
         let [kind, name] = [MIME_CODE, FILENAME].map(|name| self.attribute(node, name));
         for (attribute, _) in [&kind, &name].into_iter().flatten() {
             self.claimed.insert(*attribute);
         }
-        let named = name.or(kind).map(|(_, value)| value).unwrap_or_default();
+        let named = name
+            .or(kind)
+            .map_or_else(|| name_of(self.xot, node).0.to_owned(), |(_, value)| value);
         self.attached.insert(node, named);
     }
 
@@ -538,13 +705,19 @@ impl Reader<'_> {
     /// |------------------------|-------------------|---------------------------|
     /// | BT-21, UBL             | `#AAI#Text`       | `AAI`                     |
     /// | BT-22, UBL             | `#AAI#Text`       | `Text`                    |
-    /// | BT-21, UBL             | `#1 of 2`         | none: a text              |
-    /// | BT-22, UBL             | `#1 of 2`         | `#1 of 2`                 |
+    /// | BT-21, UBL             | `#1 of 2, #3`     | none: a text              |
+    /// | BT-22, UBL             | `#1 of 2, #3`     | `#1 of 2, #3`             |
     /// | BT-8, CII              | `29`              | `35`                      |
-    /// | a day, CII             | `20261121`        | `2026-11-21`              |
-    /// | a day, CII             | `20261399`        | `20261399`: no such day   |
+    /// | a day                  | see `day`         |                           |
+    /// | a number               | see `number`      |                           |
     /// | any other              | any               | as written                |
     fn text(&self, term: &Term, written: String) -> Option<String> {
+        if term.form == ValueForm::Date {
+            return Some(day(&written));
+        }
+        if is_number(term.form) {
+            return Some(number(&written));
+        }
         match self.document {
             InvoiceDocument::Ubl(_) => match (term.number, ubl::subject_and_text(&written)) {
                 (bt::INVOICE_NOTE_SUBJECT_CODE, subject) => {
@@ -556,7 +729,6 @@ impl Reader<'_> {
                 }
                 _ => Some(written),
             },
-            InvoiceDocument::Cii if term.form == ValueForm::Date => Some(day(&written)),
             InvoiceDocument::Cii if term.number == bt::VALUE_ADDED_TAX_POINT_DATE_CODE => {
                 Some(cii::standard_vat_point_code(&written).to_owned())
             }
@@ -599,7 +771,8 @@ impl Reader<'_> {
         }
         let around = self.xot.parent(node)?;
         let element = self.xot.children(around).find(|child| {
-            self.xot.is_element(*child) && name_of(self.xot, *child).0 == CII_REFERENCE_SCHEME
+            self.xot.is_element(*child)
+                && name_of(self.xot, *child).0 == local(cii_names::REFERENCE_TYPE_CODE)
         })?;
         Some((element, value_of(self.xot, element)?))
     }
@@ -614,15 +787,13 @@ impl Reader<'_> {
 
     /// Every value that is neither in the draft nor fixed by the syntax.
     fn untaken(&self, root: Node) -> Vec<Untaken> {
-        let currencies: Vec<&str> = self
-            .found
-            .iter()
-            .filter(|value| {
-                [bt::INVOICE_CURRENCY_CODE, bt::VAT_ACCOUNTING_CURRENCY_CODE]
-                    .contains(&value.term.number)
-            })
-            .map(|value| value.text.as_str())
-            .collect();
+        // The currency of an amount that is not taken goes without saying where
+        // it is that of the invoice.
+        let currency = self
+            .placed
+            .get(&(bt::INVOICE_CURRENCY_CODE, None))
+            .and_then(|at| at.first())
+            .map(|at| self.found[*at].text.as_str());
         let mut untaken = Vec::new();
         let mut places = Places::default();
         for element in self.xot.descendants(root) {
@@ -641,7 +812,7 @@ impl Reader<'_> {
                 let is_attribute = node != element;
                 if is_attribute
                     && (namespace == SCHEMA_INSTANCE
-                        || (name == CURRENCY_ID && currencies.contains(&value.as_str())))
+                        || (name == CURRENCY_ID && currency == Some(value.as_str())))
                 {
                     continue;
                 }
@@ -650,14 +821,17 @@ impl Reader<'_> {
                 } else {
                     places.path().to_owned()
                 };
-                if self.is_fixed(&places.names(is_attribute.then_some(name)), &value) {
+                if self.is_fixed(node, &places.names(is_attribute.then_some(name)), &value) {
                     continue;
                 }
                 let attached = self.attached.get(&node);
                 untaken.push(Untaken {
                     term: attached.map(|_| bt::ATTACHED_DOCUMENT),
                     place,
-                    text: attached.cloned().unwrap_or(value),
+                    text: attached
+                        .or_else(|| self.rewritten.get(&node))
+                        .cloned()
+                        .unwrap_or(value),
                 });
             }
         }
@@ -665,8 +839,8 @@ impl Reader<'_> {
     }
 
     /// Whether a value is a word the syntax fixes for its place, given by the
-    /// local names on the way to it.
-    fn is_fixed(&self, names: &str, value: &str) -> bool {
+    /// local names on the way to it, beside a value that was taken.
+    fn is_fixed(&self, node: Node, names: &str, value: &str) -> bool {
         self.document
             .fixed()
             .iter()
@@ -675,7 +849,14 @@ impl Reader<'_> {
                     .strip_suffix(fixed.place)
                     .is_some_and(|before| before.ends_with('/'))
             })
-            .is_some_and(|fixed| fixed.words.is_empty() || fixed.words.contains(&value))
+            .is_some_and(|fixed| {
+                fixed.words.contains(&value)
+                    && self
+                        .xot
+                        .ancestors(node)
+                        .nth(fixed.up)
+                        .is_some_and(|holder| self.holding.contains(&holder))
+            })
     }
 }
 
@@ -752,62 +933,151 @@ fn name_of(xot: &Xot, node: Node) -> (&str, &str) {
         .map_or(("", ""), |name| xot.name_ns_str(name))
 }
 
-/// The value of an attribute, or the text directly in an element, without the
-/// white space around it; none where nothing is left.
+/// The value of an attribute, or the text directly in an element; none where
+/// it is empty.
 fn value_of(xot: &Xot, node: Node) -> Option<String> {
-    let written = match xot.attribute_node(node) {
+    let value: String = match xot.attribute_node(node) {
         Some(attribute) => attribute.value().to_owned(),
         None => xot
             .children(node)
             .filter_map(|child| xot.text_str(child))
             .collect(),
     };
-    let value = written.trim_matches(WHITE_SPACE);
-    (!value.is_empty()).then(|| value.to_owned())
+    (!value.is_empty()).then_some(value)
 }
 
-/// A day of a CII document as a draft writes it; what is no day stays as it is.
+/// A day as a draft writes it; what is no day stays as it is.
+///
+/// | Written              | Read as                                          |
+/// |----------------------|--------------------------------------------------|
+/// | `20261121`           | `2026-11-21`, as CII writes a day                |
+/// | `2026-11-21Z`,       | `2026-11-21`: the standard knows a day without a |
+/// | `2026-11-21+01:00`   | time zone                                        |
+/// | `2026-11-21`         | as it is                                         |
+/// | `20261399`           | as it is: no such day                            |
+/// | `2026-11-21x`        | as it is                                         |
 fn day(written: &str) -> String {
-    NaiveDate::parse_from_str(written, CII_DATE_PATTERN)
-        .ok()
-        .filter(|day| day.format(CII_DATE_PATTERN).to_string() == written)
+    let in_form = |text: &str, form: &str| {
+        NaiveDate::parse_from_str(text, form)
+            .ok()
+            .filter(|day| day.format(form).to_string() == text)
+    };
+    let without_zone = || {
+        let (day, zone) = written.split_at_checked(DAY_LENGTH)?;
+        is_time_zone(zone).then_some(day)
+    };
+    in_form(written, CII_DATE_PATTERN)
+        .or_else(|| in_form(without_zone()?, DATE_FORMAT))
         .map_or_else(
             || written.to_owned(),
             |day| day.format(DATE_FORMAT).to_string(),
         )
 }
 
+/// How long a day is as a draft writes it.
+const DAY_LENGTH: usize = "2026-11-21".len();
+
+/// Whether a text is a time zone as XML writes one after a day: `Z`, or the
+/// hours and minutes to it.
+fn is_time_zone(text: &str) -> bool {
+    text == "Z"
+        || text
+            .strip_prefix(['+', '-'])
+            .and_then(|zone| zone.split_once(':'))
+            .is_some_and(|(hours, minutes)| {
+                [hours, minutes]
+                    .iter()
+                    .all(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()))
+            })
+}
+
+/// A number as a draft writes it, digit for digit; what XML does not take as a
+/// number either stays as it is.
+///
+/// | Written   | Read as                          |
+/// |-----------|----------------------------------|
+/// | `+0.10`   | `0.10`                           |
+/// | `64.`     | `64`                             |
+/// | `-.5`     | `-0.5`                           |
+/// | `1.50`    | as it is                         |
+/// | `1.234,5` | as it is: no number              |
+/// | `1e3`     | as it is                         |
+/// | `.`, `+`  | as it is                         |
+fn number(written: &str) -> String {
+    let (sign, unsigned) = match written.strip_prefix('-') {
+        Some(unsigned) => ("-", unsigned),
+        None => ("", written.strip_prefix('+').unwrap_or(written)),
+    };
+    let (whole, decimals) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    if !digits(whole) || !digits(decimals) || (whole.is_empty() && decimals.is_empty()) {
+        return written.to_owned();
+    }
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let point = if decimals.is_empty() { "" } else { "." };
+    format!("{sign}{whole}{point}{decimals}")
+}
+
+/// Whether the values of a form are numbers.
+const fn is_number(form: ValueForm) -> bool {
+    matches!(
+        form,
+        ValueForm::Amount
+            | ValueForm::Percentage
+            | ValueForm::Quantity
+            | ValueForm::Price
+            | ValueForm::BaseQuantity
+    )
+}
+
 /// Whether two texts of a term are the same value: a number is, however many
 /// zeros it is written with.
 fn same_value(form: ValueForm, one: &str, other: &str) -> bool {
     let number = |text: &str| Decimal::from_str_exact(text).ok();
-    one == other
-        || matches!(
-            form,
-            ValueForm::Amount
-                | ValueForm::Percentage
-                | ValueForm::Quantity
-                | ValueForm::Price
-                | ValueForm::BaseQuantity
-        ) && number(one).is_some_and(|value| number(other) == Some(value))
+    one == other || is_number(form) && number(one).is_some_and(|value| number(other) == Some(value))
 }
 
 #[cfg(test)]
 mod tests {
     use doc2einvoice_model::ValueForm;
 
-    use super::{day, same_value};
+    use super::{day, number, same_value};
 
     #[test]
-    fn a_day_of_cii_is_written_as_in_a_draft() {
+    fn a_day_is_written_as_in_a_draft() {
         for (written, expected) in [
             ("20261121", "2026-11-21"),
             ("20261399", "20261399"),
             ("2026-11-21", "2026-11-21"),
+            ("2026-11-21Z", "2026-11-21"),
+            ("2026-11-21+01:00", "2026-11-21"),
+            ("2026-11-21x", "2026-11-21x"),
+            ("2026-11-21+1:00", "2026-11-21+1:00"),
+            ("2026-13-21Z", "2026-13-21Z"),
             ("261121", "261121"),
             ("+20261121", "+20261121"),
+            ("ä", "ä"),
         ] {
             assert_eq!(day(written), expected);
+        }
+    }
+
+    #[test]
+    fn a_number_is_written_as_in_a_draft() {
+        for (written, expected) in [
+            ("+0.10", "0.10"),
+            ("64.", "64"),
+            ("-.5", "-0.5"),
+            ("1.50", "1.50"),
+            ("007", "007"),
+            ("1.234,5", "1.234,5"),
+            ("1.2.3", "1.2.3"),
+            ("1e3", "1e3"),
+            (".", "."),
+            ("+", "+"),
+            ("+-5", "+-5"),
+        ] {
+            assert_eq!(number(written), expected);
         }
     }
 

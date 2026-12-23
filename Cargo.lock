@@ -1076,7 +1076,6 @@ dependencies = [
  "rust_decimal",
  "unicode-normalization",
  "vat_id_validator",
- "xee-xpath",
 ]
 
 [[package]]

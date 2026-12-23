@@ -25,7 +25,6 @@ doc2einvoice-syntax.workspace = true
 doc2einvoice-validation.workspace = true
 lopdf.workspace = true
 roxmltree.workspace = true
-xee-xpath.workspace = true
 
 [lints]
 workspace = true

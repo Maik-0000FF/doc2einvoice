@@ -297,7 +297,7 @@ impl CiiWriter<'_> {
             n::PAYMENT_REFERENCE,
             payment.and_then(|payment| payment.remittance_information.as_deref()),
         )?;
-        if let Some(currency) = &invoice.vat_accounting_currency {
+        if let Some(currency) = shared::accounting_currency(invoice) {
             xml.text(n::TAX_CURRENCY_CODE, &[], currency.as_str())?;
         }
         xml.text(n::INVOICE_CURRENCY_CODE, &[], invoice.currency.as_str())?;

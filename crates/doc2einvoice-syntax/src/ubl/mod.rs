@@ -136,7 +136,8 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
 /// | Text                | Reads like a subject |
 /// |---------------------|----------------------|
 /// | `#AAI#Text`         | yes                  |
-/// | `#3#`               | yes                  |
+/// | `#3#`               | no, a code has three letters |
+/// | `#1 of 2, see #4711` | no, the same        |
 /// | `#3 Teillieferung`  | no, no second `#`    |
 /// | `##Text`            | no, nothing between  |
 /// | `Text #AAI#`        | no, not at the start |
@@ -145,12 +146,12 @@ fn reads_like_subject(text: &str) -> bool {
     subject_and_text(text).is_some()
 }
 
-/// The subject a note begins with, as `reads_like_subject` tells one, and the
-/// text after it.
+/// The subject a note begins with and the text after it: a code between its
+/// marks is one by its length, as the rules tell it (BR-CL-08).
 pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
     note.strip_prefix(n::NOTE_SUBJECT_DELIMITER)
         .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
-        .filter(|(subject, _)| !subject.is_empty())
+        .filter(|(subject, _)| subject.chars().count() == n::NOTE_SUBJECT_LENGTH)
 }
 
 /// The attribute that names the scheme of an identifier, if it has one.
@@ -192,7 +193,7 @@ impl UblWriter<'_> {
             self.tax_point_date(xml)?;
         }
         xml.text(n::DOCUMENT_CURRENCY_CODE, &[], self.currency)?;
-        if let Some(currency) = &invoice.vat_accounting_currency {
+        if let Some(currency) = shared::accounting_currency(invoice) {
             xml.text(n::TAX_CURRENCY_CODE, &[], currency.as_str())?;
         }
         xml.optional_text(
@@ -990,7 +991,8 @@ mod tests {
     fn notes_read_like_a_subject_as_their_table_says() {
         for (text, subject) in [
             ("#AAI#Text", true),
-            ("#3#", true),
+            ("#3#", false),
+            ("#1 of 2, see #4711", false),
             ("#3 Teillieferung", false),
             ("##Text", false),
             ("Text #AAI#", false),

@@ -14,15 +14,15 @@ mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use doc2einvoice_model::{Draft, Invoice, InvoiceProfile, Origin, bt, invoice_from_draft};
+use doc2einvoice_model::{Code, Draft, Invoice, InvoiceProfile, Origin, bt, invoice_from_draft};
 use doc2einvoice_syntax::{
     InvoiceDocument, ReadError, ReadInvoice, Syntax, UblDocument, Untaken, WriteError,
     read_invoice, write_cii, write_ubl,
 };
-use doc2einvoice_validation::{MAX_NESTING_DEPTH, XmlLines};
+use doc2einvoice_validation::{MAX_NESTING_DEPTH, Profile, XmlLines};
 use rust_decimal::Decimal;
 use support::{
-    EN16931, NamedPayment, Payment, complete, exempt, minimal, named_invoice,
+    CREDIT_NOTE, EN16931, NamedPayment, Payment, complete, exempt, minimal, named_invoice,
     named_with_vat_point_code, paid_by_card, with_vat_point_code,
 };
 
@@ -136,9 +136,10 @@ fn every_term_is_read_as_itself() {
             .filter(|term| !terms.contains(term))
             .collect();
         // The specification and an attached file are never in a draft, a card
-        // never in UBL.
+        // never in UBL; and what names the subject of a note here is no code
+        // of three letters, by which a note of UBL tells one.
         let expected: &[u16] = match document.syntax() {
-            Syntax::Ubl => &[24, 87, 88, 125],
+            Syntax::Ubl => &[21, 24, 87, 88, 125],
             Syntax::Cii => &[24, 125],
         };
         assert_eq!(missing, expected, "{document:?}");
@@ -147,13 +148,18 @@ fn every_term_is_read_as_itself() {
 
 /// An entry as it is compared: a number without the zeros at its end, an
 /// account without spaces, the reason of an exemption in the capital letters
-/// its list writes it in and an invoice states it by.
+/// its list writes it in and an invoice states it by. The currency of the
+/// invoice again as that of its accounting is not written, and left out.
 type Compared = (u16, Vec<(u16, usize)>, String, Option<String>);
 
 fn compared(draft: &Draft) -> Vec<Compared> {
+    let currency = |term| draft.values_of(term).next().map(|entry| &entry.text);
+    let same_currency =
+        currency(bt::INVOICE_CURRENCY_CODE) == currency(bt::VAT_ACCOUNTING_CURRENCY_CODE);
     let mut entries: Vec<Compared> = draft
         .entries
         .iter()
+        .filter(|entry| !(same_currency && entry.term == bt::VAT_ACCOUNTING_CURRENCY_CODE))
         .map(|entry| {
             let text = Decimal::from_str_exact(&entry.text).map_or_else(
                 |_| entry.text.replace(' ', ""),
@@ -215,71 +221,73 @@ fn values(xml: &str) -> BTreeMap<String, String> {
     values
 }
 
-/// The words the syntaxes fix, and the places that take any.
-const FIXED: [&str; 11] = [
-    "VAT",
-    "VA",
-    "FC",
-    "true",
-    "false",
-    "130",
-    "50",
-    "916",
-    "102",
-    "SEPA",
-    "Project reference",
-];
-const FIXED_PLACE: &str = "/PartyTaxScheme";
+/// A value as it is counted: a number without the zeros at its end, a day by
+/// its digits.
+fn counted(value: &str) -> String {
+    let day: Vec<&str> = value.get(..10).unwrap_or_default().split('-').collect();
+    if let [year, month, day] = day[..]
+        && [year.len(), month.len(), day.len()] == [4, 2, 2]
+    {
+        return format!("{year}{month}{day}");
+    }
+    Decimal::from_str_exact(value.trim_start_matches('+')).map_or_else(
+        |_| value.to_owned(),
+        |number| number.normalize().to_string(),
+    )
+}
 
-/// Asserts that nothing of a document is lost without a word.
+/// The words the syntaxes fix, by the end of the place they stand at.
+const FIXED: [(&str, &[&str]); 11] = [
+    ("/TaxScheme/ID", &["VAT", "FC"]),
+    ("TradeTax/TypeCode", &["VAT"]),
+    ("/ChargeIndicator", &["true", "false", "1", "0"]),
+    ("/ChargeIndicator/Indicator", &["true", "false", "1", "0"]),
+    ("DocumentReference/DocumentTypeCode", &["130", "50"]),
+    (
+        "/AdditionalReferencedDocument/TypeCode",
+        &["130", "50", "916"],
+    ),
+    ("/PartyIdentification/ID/@schemeID", &["SEPA"]),
+    (
+        "/SpecifiedTaxRegistration/ID/@schemeID",
+        &["VA", "VAT", "FC"],
+    ),
+    ("/SpecifiedProcuringProject/Name", &["Project reference"]),
+    ("/DateTimeString/@format", &["102"]),
+    ("/DateString/@format", &["102"]),
+];
+
+/// Where a syntax states a value of the invoice more than once: with each
+/// payment, each rate of the VAT, and both prices.
+const REPEATED: [&str; 5] = [
+    "/PaymentMeans/",
+    "PaymentMeans/",
+    "/ApplicableTradeTax/TaxPointDate/",
+    "/ApplicableTradeTax/DueDateTypeCode",
+    "TradePrice/BasisQuantity",
+];
+
+/// Asserts that nothing of a document is lost without a word: each value is
+/// named as untaken at its place, or is a word the syntax fixes there, or
+/// stands in the draft, as often as in the document.
 fn assert_accounted_for(name: &str, xml: &str, read: &ReadInvoice) {
-    let mut taken: BTreeSet<String> = read.specification.iter().cloned().collect();
+    let values = values(xml);
+    let mut taken: BTreeMap<String, usize> = BTreeMap::new();
+    let mut take = |text: &str| *taken.entry(counted(text)).or_default() += 1;
+    read.specification.iter().for_each(|text| take(text));
     for entry in &read.draft.entries {
-        taken.insert(entry.text.clone());
-        // A day of CII, and the code of a VAT point.
-        taken.insert(entry.text.replace('-', ""));
-        if entry.term == bt::VALUE_ADDED_TAX_POINT_DATE_CODE {
-            taken.extend(["5", "29", "72"].map(str::to_owned));
-        }
+        take(&entry.text);
         if let Some(scheme) = &entry.scheme {
-            taken.insert(scheme.identifier.clone());
-            taken.extend(scheme.version.clone());
+            take(&scheme.identifier);
+            scheme.version.iter().for_each(|version| take(version));
         }
     }
-    let numbers: BTreeSet<Decimal> = taken
-        .iter()
-        .filter_map(|text| Decimal::from_str_exact(text).ok())
-        .collect();
     let untaken: BTreeMap<&str, &Untaken> = read
         .untaken
         .iter()
         .map(|untaken| (untaken.place.as_str(), untaken))
         .collect();
     assert_eq!(untaken.len(), read.untaken.len(), "{name}: a place twice");
-    let values = values(xml);
-    for (place, value) in &values {
-        let of_note = || {
-            place.contains("/Note[")
-                && value.starts_with('#')
-                && value
-                    .split('#')
-                    .all(|part| part.trim().is_empty() || taken.contains(part.trim()))
-        };
-        let of_file = || {
-            read.untaken.iter().any(|untaken| {
-                untaken.term == Some(bt::ATTACHED_DOCUMENT) && place.starts_with(&untaken.place)
-            })
-        };
-        let accounted = untaken.contains_key(place.as_str())
-            || taken.contains(value)
-            || Decimal::from_str_exact(value).is_ok_and(|number| numbers.contains(&number))
-            || FIXED.contains(&value.as_str())
-            || (place.contains(FIXED_PLACE) && place.contains("/TaxScheme["))
-            || of_note()
-            || of_file();
-        assert!(accounted, "{name}: {place} = {value}");
-    }
-    // What is named as untaken is there, and nothing else is.
     for untaken in &read.untaken {
         let value = values.get(&untaken.place);
         assert!(
@@ -287,7 +295,95 @@ fn assert_accounted_for(name: &str, xml: &str, read: &ReadInvoice) {
             "{name}: {untaken:?}"
         );
     }
+
+    // The currencies of the invoice and of its accounting.
+    let currency = |ends: &[&str]| {
+        values
+            .iter()
+            .find(|(place, _)| ends.iter().any(|end| place.ends_with(end)))
+            .map(|(_, value)| value.clone())
+    };
+    let of_invoice = currency(&["/DocumentCurrencyCode[1]", "/InvoiceCurrencyCode[1]"]);
+    let of_accounting = currency(&["/TaxCurrencyCode[1]"]);
+
+    let mut stated: BTreeMap<String, usize> = BTreeMap::new();
+    for (place, value) in &values {
+        let of_file = read.untaken.iter().any(|untaken| {
+            untaken.term.is_some() && place.starts_with(&format!("{}/@", untaken.place))
+        });
+        if untaken.contains_key(place.as_str()) || of_file {
+            continue;
+        }
+        let names: String = place
+            .split('[')
+            .map(|part| part.split_once(']').map_or(part, |(_, after)| after))
+            .collect();
+        if names.ends_with("/@currencyID") {
+            let of_total = names.ends_with("/TaxTotal/TaxAmount/@currencyID")
+                || names.ends_with("/TaxTotalAmount/@currencyID");
+            assert!(
+                Some(value) == of_invoice.as_ref()
+                    || (of_total && Some(value) == of_accounting.as_ref()),
+                "{name}: {place} = {value}"
+            );
+            continue;
+        }
+        let fixed = FIXED.iter().any(|(end, words)| {
+            names.ends_with(end) && words.iter().any(|word| word.eq_ignore_ascii_case(value))
+        });
+        if fixed {
+            continue;
+        }
+        let mut parts = vec![value.as_str()];
+        if names.ends_with("Invoice/Note") || names.ends_with("CreditNote/Note") {
+            let coded = value
+                .strip_prefix('#')
+                .and_then(|rest| rest.split_once('#'))
+                .filter(|(code, _)| code.chars().count() == 3);
+            if let Some((code, text)) = coded {
+                parts = vec![code, text.trim()];
+            }
+        }
+        if names.ends_with("/DueDateTypeCode") {
+            parts = parts
+                .into_iter()
+                .map(|code| match code {
+                    "5" => "3",
+                    "29" => "35",
+                    "72" => "432",
+                    other => other,
+                })
+                .collect();
+        }
+        for part in parts.into_iter().filter(|part| !part.is_empty()) {
+            let part = counted(part);
+            let known = taken.get(&part).copied().unwrap_or_default();
+            assert!(known > 0, "{name}: {place} = {value}");
+            if !REPEATED.iter().any(|repeated| names.contains(repeated)) {
+                let stated = stated.entry(part).or_default();
+                *stated += 1;
+                assert!(*stated <= known, "{name}: {place} = {value} once more");
+            }
+        }
+    }
 }
+
+/// What the names of the documents have that test one rule.
+const PARTS: &str = "/unit-";
+
+/// The whole invoices of the corpus whose draft becomes none, though they keep
+/// the rules: in the first four a line has a negative quantity and a positive
+/// amount or the other way round, in the others the gross and the net price are
+/// for another quantity each, and the standard knows one.
+const NOT_MADE: [&str; 7] = [
+    "en16931/examples-ubl/guide-example1.xml",
+    "en16931/examples-ubl/ubl-tc434-example1.xml",
+    "en16931/examples-ubl/ubl-tc434-example10.xml",
+    "en16931/examples-cii/CII_example1.xml",
+    "en16931/examples-cii/CII_business_example_01.xml",
+    "en16931/examples-cii/CII_example2.xml",
+    "en16931/examples-cii/CII_example5.xml",
+];
 
 /// What came of the documents of the corpus.
 #[derive(Default)]
@@ -298,11 +394,16 @@ struct Outcome {
     again: usize,
     /// What was not the same afterwards.
     changed: Vec<String>,
+    /// The documents not read.
+    unread: Vec<String>,
+    /// Those whose draft is no invoice yet.
+    unmade: Vec<String>,
 }
 
 impl Outcome {
     fn add(&mut self, case: &corpus::Case) {
         let Ok(read) = read_invoice(&case.xml, ORIGIN) else {
+            self.unread.push(case.name.clone());
             return;
         };
         self.documents += 1;
@@ -314,8 +415,12 @@ impl Outcome {
             let place = lines.place(&untaken.place);
             assert!(place.is_some_and(|place| place.exact), "{untaken:?}");
         }
+        let Some(invoice) = made(&read) else {
+            self.unmade.push(case.name.clone());
+            return;
+        };
         // What a syntax cannot express is the writer's to say.
-        let Some(Ok(written)) = made(&read).map(|invoice| write(&invoice, read.document)) else {
+        let Ok(written) = write(&invoice, read.document) else {
             return;
         };
         self.again += 1;
@@ -372,6 +477,20 @@ fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<
         .flat_map(|outcome| &outcome.changed)
         .collect();
     assert!(changed.is_empty(), "{changed:#?}");
+    let unread: Vec<&String> = outcomes
+        .iter()
+        .flat_map(|outcome| &outcome.unread)
+        .collect();
+    assert!(unread.is_empty(), "{unread:?}");
+    // The documents that test one rule are parts of an invoice; the others are
+    // whole ones, and each that becomes none is known.
+    let unmade: BTreeSet<&str> = outcomes
+        .iter()
+        .flat_map(|outcome| &outcome.unmade)
+        .map(String::as_str)
+        .filter(|name| !name.contains(PARTS))
+        .collect();
+    assert_eq!(unmade, BTreeSet::from(NOT_MADE));
     assert!(
         outcomes
             .iter()
@@ -470,14 +589,20 @@ fn values_are_taken_as_they_are_written() {
             "<cbc:Note>#AAI# Text</cbc:Note><cbc:Note>#1 of 2</cbc:Note>",
             &["21 1.0: AAI", "22 1.0: Text", "22 1.1: #1 of 2"],
         ),
-        // An allowance that does not say in the words of the table whether it
-        // is one is no allowance.
+        // An allowance in the other words of XML for true and false, and one
+        // that does not say whether it is one.
         (
-            "<cac:AllowanceCharge><cbc:ChargeIndicator>0</cbc:ChargeIndicator>\
-             <cbc:Amount>5</cbc:Amount></cac:AllowanceCharge>",
+            "<cac:AllowanceCharge><cbc:ChargeIndicator> 0 </cbc:ChargeIndicator>\
+             <cbc:Amount>5</cbc:Amount></cac:AllowanceCharge>\
+             <cac:AllowanceCharge><cbc:ChargeIndicator>1</cbc:ChargeIndicator>\
+             <cbc:Amount>6</cbc:Amount></cac:AllowanceCharge>\
+             <cac:AllowanceCharge><cbc:ChargeIndicator>no</cbc:ChargeIndicator>\
+             <cbc:Amount>7</cbc:Amount></cac:AllowanceCharge>",
             &[
-                "- /Invoice[1]/AllowanceCharge[1]/ChargeIndicator[1] = 0",
-                "- /Invoice[1]/AllowanceCharge[1]/Amount[1] = 5",
+                "92 20.0: 5",
+                "99 21.0: 6",
+                "- /Invoice[1]/AllowanceCharge[3]/ChargeIndicator[1] = no",
+                "- /Invoice[1]/AllowanceCharge[3]/Amount[1] = 7",
             ],
         ),
         // A reference to an object is no supporting document; a file is named.
@@ -513,6 +638,249 @@ fn values_are_taken_as_they_are_written() {
     ];
     for (content, expected) in table {
         assert_eq!(shown(&ubl(content)), expected, "{content}");
+    }
+}
+
+/// What a value is told by, written in another way than usual or missing.
+#[test]
+fn words_that_tell_a_value_are_read_however_they_are_written() {
+    let seller = |id: &str, scheme: &str| {
+        format!(
+            "<cac:AccountingSupplierParty><cac:Party><cac:PartyTaxScheme>\
+             <cbc:CompanyID>{id}</cbc:CompanyID><cac:TaxScheme><cbc:ID>{scheme}</cbc:ID>\
+             </cac:TaxScheme></cac:PartyTaxScheme></cac:Party></cac:AccountingSupplierParty>"
+        )
+    };
+    let table: [(String, &[&str]); 9] = [
+        (seller("DE1", "VAT"), &["31: DE1"]),
+        (seller("DE1", "\n vat "), &["31: DE1"]),
+        (seller("12/3", "FC"), &["32: 12/3"]),
+        // Another tax is not one of the words of the syntax.
+        (
+            seller("12/3", "GST"),
+            &[
+                "32: 12/3",
+                "- /Invoice[1]/AccountingSupplierParty[1]/Party[1]/PartyTaxScheme[1]\
+                 /TaxScheme[1]/ID[1] = GST",
+            ],
+        ),
+        (
+            "<cbc:Note>\n  #AAI#Text</cbc:Note>".to_owned(),
+            &["21 1.0: AAI", "22 1.0: Text"],
+        ),
+        // A code has three letters.
+        (
+            "<cbc:Note>#1 of 2, see order #4711</cbc:Note>".to_owned(),
+            &["22 1.0: #1 of 2, see order #4711"],
+        ),
+        (
+            "<cac:AdditionalDocumentReference><cbc:ID>Z-1</cbc:ID>\
+             <cbc:DocumentTypeCode> 130 </cbc:DocumentTypeCode>\
+             </cac:AdditionalDocumentReference>"
+                .to_owned(),
+            &["18: Z-1"],
+        ),
+        (
+            "<cac:LegalMonetaryTotal><cbc:PayableAmount>+64.</cbc:PayableAmount>\
+             </cac:LegalMonetaryTotal><cbc:IssueDate>2026-11-21Z</cbc:IssueDate>"
+                .to_owned(),
+            &["2: 2026-11-21", "115: 64"],
+        ),
+        // A price has a discount, no charge: with it goes what tells the two.
+        (
+            "<cac:InvoiceLine><cac:Price><cbc:PriceAmount>5</cbc:PriceAmount>\
+             <cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator>\
+             <cbc:Amount>1</cbc:Amount></cac:AllowanceCharge></cac:Price></cac:InvoiceLine>"
+                .to_owned(),
+            &[
+                "146 25.0: 5",
+                "- /Invoice[1]/InvoiceLine[1]/Price[1]/AllowanceCharge[1]\
+                 /ChargeIndicator[1] = true",
+                "- /Invoice[1]/InvoiceLine[1]/Price[1]/AllowanceCharge[1]/Amount[1] = 1",
+            ],
+        ),
+    ];
+    for (content, expected) in table {
+        assert_eq!(shown(&ubl(&content)), expected, "{content}");
+    }
+}
+
+/// A total of the VAT in the accounting currency has no breakdown, and no other
+/// amount is in that currency.
+#[test]
+fn an_amount_in_another_currency_is_told() {
+    let read = |accounting: &str| {
+        let row = |amount: &str, currency: &str| {
+            format!(
+                "<cac:TaxTotal><cbc:TaxAmount currencyID='{currency}'>{amount}</cbc:TaxAmount>\
+                 <cac:TaxSubtotal><cbc:TaxAmount currencyID='{currency}'>{amount}</cbc:TaxAmount>\
+                 </cac:TaxSubtotal></cac:TaxTotal>"
+            )
+        };
+        shown(&ubl(&format!(
+            "<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>\
+             <cbc:TaxCurrencyCode>{accounting}</cbc:TaxCurrencyCode>{}{}\
+             <cac:LegalMonetaryTotal><cbc:PayableAmount currencyID='USD'>119</cbc:PayableAmount>\
+             </cac:LegalMonetaryTotal>",
+            row("19", "EUR"),
+            row("20", accounting)
+        )))
+    };
+    let row = "- /Invoice[1]/TaxTotal[2]/TaxSubtotal[1]/TaxAmount[1]";
+    let due = "- /Invoice[1]/LegalMonetaryTotal[1]/PayableAmount[1]/@currencyID = USD";
+    assert_eq!(
+        read("USD"),
+        [
+            "5: EUR",
+            "6: USD",
+            "110: 19",
+            "111: 20",
+            "115: 119",
+            "117 23.0: 19",
+            &format!("{row}/@currencyID = USD"),
+            &format!("{row} = 20"),
+            due,
+        ]
+    );
+    // The same currency twice: both totals are of the invoice, and differ.
+    assert_eq!(
+        read("EUR"),
+        [
+            "5: EUR",
+            "6: EUR",
+            "110: 19",
+            "110: 20",
+            "115: 119",
+            "117 23.0: 19",
+            "117 23.1: 20",
+            due,
+        ]
+    );
+}
+
+/// A credit note, whose kinds of documents need not be numbers.
+#[test]
+fn a_credit_note_is_read_beside_an_unknown_kind_of_document() {
+    let reference = |id: &str, kind: &str| {
+        format!(
+            "<cac:AdditionalDocumentReference><cbc:ID>{id}</cbc:ID>{kind}\
+             </cac:AdditionalDocumentReference>"
+        )
+    };
+    let kind = |code: &str| format!("<cbc:DocumentTypeCode>{code}</cbc:DocumentTypeCode>");
+    let read = read(&format!(
+        "<CreditNote xmlns='urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2' \
+         xmlns:cac='urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2' \
+         xmlns:cbc='urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2'>\
+         {}{}{}{}</CreditNote>",
+        reference("P-1", &kind("50")),
+        reference("D-1", &kind("ABC")),
+        reference("D-2", ""),
+        reference(
+            "D-3",
+            "<cac:Attachment><cbc:EmbeddedDocumentBinaryObject>YQ==\
+             </cbc:EmbeddedDocumentBinaryObject></cac:Attachment>"
+        ),
+    ));
+    assert_eq!(
+        shown(&read),
+        [
+            "11: P-1",
+            "122 24.0: D-1",
+            "122 24.1: D-2",
+            "122 24.2: D-3",
+            "- /CreditNote[1]/AdditionalDocumentReference[2]/DocumentTypeCode[1] = ABC",
+            // Neither a name nor a kind: named by its element.
+            "- 125 /CreditNote[1]/AdditionalDocumentReference[4]/Attachment[1]\
+             /EmbeddedDocumentBinaryObject[1] = EmbeddedDocumentBinaryObject",
+        ]
+    );
+}
+
+#[test]
+fn cii_tells_a_discount_from_a_charge_and_one_tax_from_another() {
+    let line = |indicator: &str| {
+        read(&format!(
+            "<rsm:CrossIndustryInvoice \
+             xmlns:rsm='urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100' \
+             xmlns:ram='urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100' \
+             xmlns:udt='urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100'>\
+             <rsm:SupplyChainTradeTransaction><ram:IncludedSupplyChainTradeLineItem>\
+             <ram:SpecifiedLineTradeAgreement><ram:GrossPriceProductTradePrice>\
+             <ram:AppliedTradeAllowanceCharge>{indicator}<ram:ActualAmount>1</ram:ActualAmount>\
+             </ram:AppliedTradeAllowanceCharge></ram:GrossPriceProductTradePrice>\
+             </ram:SpecifiedLineTradeAgreement></ram:IncludedSupplyChainTradeLineItem>\
+             </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"
+        ))
+    };
+    let indicator = |word: &str| {
+        format!("<ram:ChargeIndicator><udt:Indicator>{word}</udt:Indicator></ram:ChargeIndicator>")
+    };
+    assert_eq!(shown(&line("")), ["147 25.0: 1"]);
+    assert_eq!(shown(&line(&indicator("false"))), ["147 25.0: 1"]);
+    let price = "- /CrossIndustryInvoice[1]/SupplyChainTradeTransaction[1]\
+                 /IncludedSupplyChainTradeLineItem[1]/SpecifiedLineTradeAgreement[1]\
+                 /GrossPriceProductTradePrice[1]/AppliedTradeAllowanceCharge[1]";
+    for word in ["true", "1"] {
+        assert_eq!(
+            shown(&line(&indicator(word))),
+            [
+                format!("{price}/ChargeIndicator[1]/Indicator[1] = {word}"),
+                format!("{price}/ActualAmount[1] = 1"),
+            ]
+        );
+    }
+
+    let party = |scheme: &str| {
+        shown(&cii(
+            &format!(
+                "<ram:SellerTaxRepresentativeTradeParty><ram:SpecifiedTaxRegistration>\
+                 <ram:ID schemeID='{scheme}'>T-1</ram:ID></ram:SpecifiedTaxRegistration>\
+                 </ram:SellerTaxRepresentativeTradeParty>"
+            ),
+            "",
+        ))
+    };
+    assert_eq!(party("VA"), ["63: T-1"]);
+    let place = "- /CrossIndustryInvoice[1]/SupplyChainTradeTransaction[1]\
+                 /ApplicableHeaderTradeAgreement[1]/SellerTaxRepresentativeTradeParty[1]\
+                 /SpecifiedTaxRegistration[1]/ID[1]";
+    assert_eq!(
+        party("FC"),
+        [format!("{place}/@schemeID = FC"), format!("{place} = T-1")]
+    );
+}
+
+/// An invoice whose accounting is in its own currency states that currency and
+/// its total once.
+#[test]
+fn a_currency_has_one_total() {
+    let mut invoice = complete(Payment::CreditTransfer, EN16931);
+    invoice.vat_accounting_currency = Some(invoice.currency.clone());
+    invoice.totals.vat_total_in_accounting_currency = invoice.totals.vat_total;
+    for document in DOCUMENTS {
+        if document == InvoiceDocument::Ubl(UblDocument::CreditNote) {
+            invoice.type_code = Code(CREDIT_NOTE.to_owned());
+        }
+        let xml = write(&invoice, document).unwrap_or_else(|error| unreachable!("{error}"));
+        let read = read(&xml);
+        let totals: Vec<u16> = read
+            .draft
+            .entries
+            .iter()
+            .map(|entry| entry.term)
+            .filter(|term| {
+                [
+                    bt::VAT_ACCOUNTING_CURRENCY_CODE,
+                    bt::INVOICE_TOTAL_VAT_AMOUNT,
+                    bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY,
+                ]
+                .contains(term)
+            })
+            .collect();
+        assert_eq!(totals, [bt::INVOICE_TOTAL_VAT_AMOUNT], "{document:?}");
+        let findings = support::findings(xml.as_bytes(), Profile::En16931);
+        assert!(findings.is_empty(), "{findings:?}");
     }
 }
 

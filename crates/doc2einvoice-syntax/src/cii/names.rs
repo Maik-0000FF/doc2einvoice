@@ -19,7 +19,7 @@ pub(super) const XMLNS_UDT: &str = "xmlns:udt";
 pub(super) const XMLNS_QDT: &str = "xmlns:qdt";
 
 // Document structure.
-pub(super) const CROSS_INDUSTRY_INVOICE: &str = "rsm:CrossIndustryInvoice";
+pub(crate) const CROSS_INDUSTRY_INVOICE: &str = "rsm:CrossIndustryInvoice";
 pub(super) const EXCHANGED_DOCUMENT_CONTEXT: &str = "rsm:ExchangedDocumentContext";
 pub(super) const EXCHANGED_DOCUMENT: &str = "rsm:ExchangedDocument";
 pub(super) const SUPPLY_CHAIN_TRADE_TRANSACTION: &str = "rsm:SupplyChainTradeTransaction";
@@ -131,7 +131,7 @@ pub(super) const RECEIVABLE_ACCOUNTING_ACCOUNT: &str =
     "ram:ReceivableSpecifiedTradeAccountingAccount";
 pub(super) const RECEIVING_ADVICE_REFERENCED_DOCUMENT: &str =
     "ram:ReceivingAdviceReferencedDocument";
-pub(super) const REFERENCE_TYPE_CODE: &str = "ram:ReferenceTypeCode";
+pub(crate) const REFERENCE_TYPE_CODE: &str = "ram:ReferenceTypeCode";
 pub(super) const ROUNDING_AMOUNT: &str = "ram:RoundingAmount";
 pub(super) const SELLER_ASSIGNED_ID: &str = "ram:SellerAssignedID";
 pub(super) const SELLER_ORDER_REFERENCED_DOCUMENT: &str = "ram:SellerOrderReferencedDocument";

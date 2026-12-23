@@ -18,8 +18,8 @@ pub(super) const XMLNS_CAC: &str = "xmlns:cac";
 pub(super) const XMLNS_CBC: &str = "xmlns:cbc";
 
 // Root elements.
-pub(super) const INVOICE: &str = "Invoice";
-pub(super) const CREDIT_NOTE: &str = "CreditNote";
+pub(crate) const INVOICE: &str = "Invoice";
+pub(crate) const CREDIT_NOTE: &str = "CreditNote";
 
 // Attributes.
 pub(super) const NAME: &str = "name";
@@ -151,7 +151,7 @@ pub(super) const TAX_TOTAL: &str = "cac:TaxTotal";
 // Fixed values.
 /// The tax scheme of a local tax registration (BT-32), as the published
 /// examples of EN 16931 and XRechnung write it.
-pub(super) const LOCAL_TAX_SCHEME: &str = "FC";
+pub(crate) const LOCAL_TAX_SCHEME: &str = "FC";
 /// The identification scheme of the SEPA creditor identifier (BT-90).
 pub(crate) const SEPA_SCHEME: &str = "SEPA";
 /// The document type code (UNTDID 1001) of a project reference in a credit
@@ -160,3 +160,5 @@ pub(crate) const PROJECT_TYPE: &str = "50";
 /// Separates the subject code of a note (BT-21) from its text, as in
 /// `#AAI#Text`.
 pub(crate) const NOTE_SUBJECT_DELIMITER: &str = "#";
+/// How many letters every code of a subject has (UNTDID 4451).
+pub(crate) const NOTE_SUBJECT_LENGTH: usize = 3;

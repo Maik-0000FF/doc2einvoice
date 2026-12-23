@@ -76,8 +76,10 @@ SPDX-License-Identifier = "Apache-2.0"
 
 # The path of each business term in UBL and CII, extracted from the mapping
 # stylesheets of the XRechnung visualisation published by KoSIT (version
-# 2026-08-31) and joined into full paths; changed from the original by that
-# extraction.
+# 2026-08-31) and joined into full paths. Changed from the original by that
+# extraction, and in what a path takes: the code of a kind of document is
+# compared as a text, the discount of a price in CII is no charge, and the VAT
+# identifier of the tax representative in CII is one by its scheme.
 [[annotations]]
 path = "crates/doc2einvoice-syntax/data/bindings.tsv"
 precedence = "override"
