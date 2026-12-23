@@ -46,6 +46,9 @@ pub enum Gap {
     /// The invoice and its accounting are in one currency, and their VAT totals
     /// (BT-110, BT-111) differ: a currency has one total.
     VatTotalsDiffer,
+    /// The invoice and its accounting are in one currency, and the VAT total is
+    /// given for the accounting (BT-111) alone, not for the invoice (BT-110).
+    AccountingTotalAlone,
     /// More than one preceding invoice (BG-3) is given; CII holds one.
     SeveralPrecedingInvoices,
     /// The price discount (BT-147) is given without the gross price

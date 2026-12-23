@@ -16,4 +16,12 @@ needed: string, } | { "reason": "lacks",
 /**
  * That value.
  */
-needed: string, } | { "reason": "cardNetwork" } | { "reason": "severalPrecedingInvoices" } | { "reason": "noteLikeSubject" } | { "reason": "noteSubject" } | { "reason": "vatTotals" };
+needed: string, } | { "reason": "cardNetwork" } | { "reason": "severalPrecedingInvoices" } | { "reason": "noteLikeSubject" } | { "reason": "noteSubject" } | { "reason": "vatTotals", 
+/**
+ * The total of the invoice.
+ */
+total: string, 
+/**
+ * The total for its accounting.
+ */
+accounting: string, };

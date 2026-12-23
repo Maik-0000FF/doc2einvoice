@@ -378,6 +378,14 @@ const NOT_MADE: [&str; 7] = [
     "en16931/examples-cii/CII_example5.xml",
 ];
 
+/// The whole invoices of the corpus in UBL that are paid by card: UBL asks for
+/// the network of the card, which no business term holds.
+const PAID_BY_CARD: [&str; 3] = [
+    "xrechnung/instances/standard/03.02a-INVOICE_ubl.xml",
+    "xrechnung/instances/standard/03.03a-INVOICE_ubl.xml",
+    "xrechnung/instances/technical-cases/cius/01.03_comprehensive_test_ubl.xml",
+];
+
 /// What came of the documents of the corpus.
 #[derive(Default)]
 struct Outcome {
@@ -653,7 +661,7 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
     };
     let terms =
         |text: &str| format!("<cac:PaymentTerms><cbc:Note>{text}</cbc:Note></cac:PaymentTerms>");
-    let table: [(String, &[&str]); 13] = [
+    let table: [(String, &[&str]); 15] = [
         // The rules ask for the line break behind the line of a discount, and
         // for none behind another.
         (
@@ -666,6 +674,16 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
         ),
         (terms("Los #\n"), &["20: Los #"]),
         (terms("#\n"), &["20: #"]),
+        // In no other field.
+        ("<cbc:ID>#1#\n</cbc:ID>".to_owned(), &["1: #1#"]),
+        // The identifier of a creditor, however its scheme is written.
+        (
+            "<cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification>\
+             <cbc:ID schemeID='sepa'>DE98</cbc:ID></cac:PartyIdentification></cac:Party>\
+             </cac:AccountingSupplierParty>"
+                .to_owned(),
+            &["90: DE98"],
+        ),
         (seller("DE1", "VAT"), &["31: DE1"]),
         (seller("DE1", "\n vat "), &["31: DE1"]),
         (seller("12/3", "FC"), &["32: 12/3"]),
@@ -911,7 +929,14 @@ fn a_currency_has_one_total() {
         let of_accounting = invoice.totals.vat_total_in_accounting_currency;
         for (total, expected) in [
             (Some(support::amount("95.00")), Gap::VatTotalsDiffer),
-            (None, Gap::VatTotalMissing),
+            (
+                None,
+                match document.syntax() {
+                    // UBL asks for the total of every invoice.
+                    Syntax::Ubl => Gap::VatTotalMissing,
+                    Syntax::Cii => Gap::AccountingTotalAlone,
+                },
+            ),
         ] {
             let mut invoice = invoice.clone();
             invoice.totals.vat_total = total;
@@ -938,10 +963,11 @@ fn what_keeps_the_rules_does_so_when_written_again() -> Result<(), corpus::Fault
         cases.extend(corpus::cases(syntax)?);
     }
     cases.retain(|case| !case.name.contains(PARTS));
-    let broken = in_shares(&cases, |cases| {
+    let outcomes = in_shares(&cases, |cases| {
         let mut validator = Validator::new();
         let mut kept = 0;
         let mut broken = Vec::new();
+        let mut refused = Vec::new();
         for case in cases {
             let Ok(read) = read_invoice(&case.xml, ORIGIN) else {
                 continue;
@@ -952,9 +978,20 @@ fn what_keeps_the_rules_does_so_when_written_again() -> Result<(), corpus::Fault
                     .validate(xml, profile)
                     .is_ok_and(|report| report.satisfies_rules())
             };
-            let Some(Ok(written)) = made(&read).map(|invoice| write(&invoice, read.document))
-            else {
+            // One that is no invoice yet is named by the test above.
+            let Some(invoice) = made(&read) else {
                 continue;
+            };
+            let written = match write(&invoice, read.document) {
+                Ok(written) => written,
+                Err(WriteError::NotExpressible {
+                    gap: Gap::CardNetworkMissing,
+                    ..
+                }) => {
+                    refused.push(case.name.clone());
+                    continue;
+                }
+                Err(error) => unreachable!("{}: {error}", case.name),
             };
             if keeps(&case.xml) {
                 kept += 1;
@@ -963,11 +1000,17 @@ fn what_keeps_the_rules_does_so_when_written_again() -> Result<(), corpus::Fault
                 }
             }
         }
-        (kept, broken)
+        (kept, broken, refused)
     });
-    assert!(broken.iter().map(|(kept, _)| kept).sum::<usize>() > 0);
-    let broken: Vec<&String> = broken.iter().flat_map(|(_, broken)| broken).collect();
+    assert!(outcomes.iter().map(|(kept, ..)| kept).sum::<usize>() > 0);
+    let broken: Vec<&String> = outcomes.iter().flat_map(|(_, broken, _)| broken).collect();
     assert!(broken.is_empty(), "{broken:#?}");
+    let refused: BTreeSet<&str> = outcomes
+        .iter()
+        .flat_map(|(.., refused)| refused)
+        .map(String::as_str)
+        .collect();
+    assert_eq!(refused, BTreeSet::from(PAID_BY_CARD));
     Ok(())
 }
 

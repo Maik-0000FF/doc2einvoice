@@ -146,7 +146,7 @@ pub(super) const SPECIFIED_LINE_TRADE_SETTLEMENT: &str = "ram:SpecifiedLineTrade
 pub(super) const SPECIFIED_PROCURING_PROJECT: &str = "ram:SpecifiedProcuringProject";
 pub(super) const SPECIFIED_TAX_REGISTRATION: &str = "ram:SpecifiedTaxRegistration";
 pub(super) const SPECIFIED_TRADE_ALLOWANCE_CHARGE: &str = "ram:SpecifiedTradeAllowanceCharge";
-pub(super) const SPECIFIED_TRADE_PAYMENT_TERMS: &str = "ram:SpecifiedTradePaymentTerms";
+pub(crate) const SPECIFIED_TRADE_PAYMENT_TERMS: &str = "ram:SpecifiedTradePaymentTerms";
 pub(super) const SPECIFIED_TRADE_PRODUCT: &str = "ram:SpecifiedTradeProduct";
 pub(super) const SPECIFIED_TRADE_SETTLEMENT_HEADER_MONETARY_SUMMATION: &str =
     "ram:SpecifiedTradeSettlementHeaderMonetarySummation";

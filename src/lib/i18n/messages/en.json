@@ -158,7 +158,7 @@
   "export.gap.severalPrecedingInvoices": "{format} can hold only one preceding invoice.",
   "export.gap.noteLikeSubject": "A note begins with text between two “#”, which would be read as its subject in {format}.",
   "export.gap.noteSubject": "The subject of a note is not a code of three characters, which {format} requires.",
-  "export.gap.vatTotals": "The invoice states two different VAT amounts in the same currency. {format} can hold only one per currency.",
+  "export.gap.vatTotals": "“{total}” and “{accounting}” differ, though both are in the same currency. {format} can hold only one total per currency.",
   "export.gap.tryOther": "Choose {other} or change the draft.",
   "export.gap.changeDraft": "Change the draft.",
   "export.notice.title": "Before the first export",

@@ -241,15 +241,23 @@ fn ubl_refuses_what_it_cannot_express() {
         refused(Gap::NoteTextLikeSubject)
     );
 
-    let mut invoice = minimal();
-    invoice.notes.push(InvoiceNote {
-        subject_code: Some(Code("AAAI".to_owned())),
-        text: "Text".to_owned(),
-    });
-    assert_eq!(
-        ubl(&invoice, UblDocument::Invoice),
-        refused(Gap::NoteSubjectNoCode)
-    );
+    for (subject, text, gap) in [
+        ("AAAI", "Text", Gap::NoteSubjectNoCode),
+        ("A#B", "Text", Gap::NoteSubjectNoCode),
+        // A blank subject is none.
+        (" ", "#AAI#Text", Gap::NoteTextLikeSubject),
+    ] {
+        let mut invoice = minimal();
+        invoice.notes.push(InvoiceNote {
+            subject_code: Some(Code(subject.to_owned())),
+            text: text.to_owned(),
+        });
+        assert_eq!(
+            ubl(&invoice, UblDocument::Invoice),
+            refused(gap),
+            "{subject}"
+        );
+    }
 
     let mut invoice = credit_note(EN16931);
     invoice.payment_instructions = None;

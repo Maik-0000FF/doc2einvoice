@@ -6,7 +6,8 @@
 //!
 //! Where a value stands is told by the [`bindings`](crate::bindings), the same
 //! table the written documents are held to. A value is taken as the document
-//! writes it, without the white space around it: a sum that is wrong or a day
+//! writes it, without the white space around it but for one line break of the
+//! payment terms ([`ends_with_terms_line`]): a sum that is wrong or a day
 //! that does not exist is for the user to see, not for the reader to mend. Only
 //! the form changes where a draft writes the same value otherwise ([`day`],
 //! [`number`], and the code for the VAT point of CII).
@@ -289,7 +290,12 @@ type Rewritten = HashMap<Node, String>;
 /// | white space around a value or an         | none                            |
 /// | attribute                                |                                 |
 /// | a line break behind a last line as       | the line break                  |
-/// | `#SKONTO#TAGE=14#PROZENT=2.00#`          |                                 |
+/// | `#SKONTO#TAGE=14#PROZENT=2.00#` in the   |                                 |
+/// | payment terms (BT-20)                    |                                 |
+/// | `sepa` as the scheme of an identifier of | `SEPA`: the rules tell the two  |
+/// | a party in UBL                           | apart in some places and not in |
+/// |                                          | others, and no other scheme has |
+/// |                                          | that name                       |
 /// | `vat`, `Vat` as the scheme or type of a  | `VAT`: the rules do not tell    |
 /// | tax                                      | them apart                      |
 /// | `1`, `0` as a charge indicator           | `true`, `false`: the same value |
@@ -305,6 +311,18 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
             if let Some(attribute) = xot.attribute_node_mut(node) {
                 let value = attribute.value().trim_matches(WHITE_SPACE).to_owned();
                 attribute.set_value(value);
+            }
+            let Some(written) = value_of(xot, node) else {
+                continue;
+            };
+            if name_of(xot, node).0 == SCHEME_ID
+                && is_of_a_party(xot, element)
+                && written != ubl_names::SEPA_SCHEME
+                && written.eq_ignore_ascii_case(ubl_names::SEPA_SCHEME)
+                && let Some(attribute) = xot.attribute_node_mut(node)
+            {
+                attribute.set_value(ubl_names::SEPA_SCHEME);
+                rewritten.insert(node, written);
             }
         }
         let texts: Vec<Node> = xot
@@ -323,7 +341,7 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
         if let Some(read) = read {
             rewritten.insert(element, value.to_owned());
             set_text(xot, *first, read);
-        } else if ends_with_terms_line(&written, value) {
+        } else if in_payment_terms(xot, element) && ends_with_terms_line(&written, value) {
             set_text(xot, *first, &format!("{value}\n"));
         } else {
             set_text(xot, *first, value);
@@ -335,14 +353,47 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
     rewritten
 }
 
+/// The local name of the element around one.
+fn name_around(xot: &Xot, element: Node) -> &str {
+    xot.parent(element)
+        .map_or("", |around| name_of(xot, around).0)
+}
+
+/// Whether an element is the identifier of a party in UBL.
+fn is_of_a_party(xot: &Xot, element: Node) -> bool {
+    name_around(xot, element) == local(ubl_names::PARTY_IDENTIFICATION)
+}
+
+/// Whether an element is one of those that state the terms of the payment.
+fn in_payment_terms(xot: &Xot, element: Node) -> bool {
+    [
+        ubl_names::PAYMENT_TERMS,
+        cii_names::SPECIFIED_TRADE_PAYMENT_TERMS,
+    ]
+    .map(local)
+    .contains(&name_around(xot, element))
+}
+
 /// Whether a text ends with a line of its own between two marks that a line
 /// break follows; `value` is the text without the white space around it.
+///
+/// | Written                                   | Ends so                       |
+/// |-------------------------------------------|-------------------------------|
+/// | `#SKONTO#TAGE=14#PROZENT=2.00#`, a break  | yes                           |
+/// | the same with spaces before the break     | yes                           |
+/// | the same behind other lines               | yes                           |
+/// | the same without a break                  | no: the document breaks the   |
+/// |                                           | rule, and is taken as it is   |
+/// | such a line, then another one             | no                            |
+/// | `Los #`, a break                          | no: not between two marks     |
+/// | `#`, a break                              | no: one mark                  |
+/// | `##`, a break                             | no: nothing between them      |
 fn ends_with_terms_line(written: &str, value: &str) -> bool {
     let last = value.lines().next_back().unwrap_or_default().trim_start();
     let behind = written.trim_start_matches(WHITE_SPACE).get(value.len()..);
-    last.len() > 1
-        && last.starts_with(TERMS_LINE_MARK)
-        && last.ends_with(TERMS_LINE_MARK)
+    last.strip_prefix(TERMS_LINE_MARK)
+        .and_then(|rest| rest.strip_suffix(TERMS_LINE_MARK))
+        .is_some_and(|between| !between.is_empty())
         && behind.is_some_and(|behind| behind.contains('\n'))
 }
 
@@ -355,9 +406,7 @@ fn set_text(xot: &mut Xot, node: Node, text: &str) {
 /// The word one is read as, where it is another; see `made_comparable`.
 fn read_as(xot: &Xot, element: Node, written: &str) -> Option<&'static str> {
     let name = name_of(xot, element).0;
-    let around = xot
-        .parent(element)
-        .map_or("", |around| name_of(xot, around).0);
+    let around = name_around(xot, element);
     let charge = local(ubl_names::CHARGE_INDICATOR);
     let of_tax = (name == local(ubl_names::ID) && around == local(ubl_names::TAX_SCHEME))
         || (name == local(cii_names::TYPE_CODE) && around.ends_with(CII_TAX));
@@ -1094,7 +1143,9 @@ mod tests {
     use xee_xpath::Queries;
     use xee_xpath::context::StaticContextBuilder;
 
-    use super::{InvoiceDocument, day, is_time_zone, number, same_value};
+    use super::{
+        InvoiceDocument, WHITE_SPACE, day, ends_with_terms_line, is_time_zone, number, same_value,
+    };
     use crate::bindings::{PREFIXES, bindings};
     use crate::error::Syntax;
     use crate::ubl::UblDocument;
@@ -1119,6 +1170,27 @@ mod tests {
         // UBL has no day without its marks.
         assert_eq!(day("20261121", Syntax::Ubl), "20261121");
         assert_eq!(day("2026-11-21Z", Syntax::Ubl), "2026-11-21");
+    }
+
+    // The table of ends_with_terms_line, row by row.
+    #[test]
+    fn a_line_of_the_payment_terms_ends_with_a_break() {
+        let discount = "#SKONTO#TAGE=14#PROZENT=2.00#";
+        for (written, ends) in [
+            (format!("{discount}\n"), true),
+            (format!("\n {discount}  \n "), true),
+            (format!("30 Tage\n{discount}\n"), true),
+            (discount.to_owned(), false),
+            (format!("{discount}  "), false),
+            (format!("{discount}\n30 Tage\n"), false),
+            ("Los #\n".to_owned(), false),
+            ("#\n".to_owned(), false),
+            ("##\n".to_owned(), false),
+            ("\n".to_owned(), false),
+        ] {
+            let value = written.trim_matches(WHITE_SPACE);
+            assert_eq!(ends_with_terms_line(&written, value), ends, "{written:?}");
+        }
     }
 
     // The table of is_time_zone, row by row.

@@ -85,7 +85,7 @@ pub(crate) fn accounting_currency(invoice: &Invoice) -> Option<&CurrencyCode> {
 /// | given       | another than the invoice's | any                | nothing     |
 /// | given       | that of the invoice        | the same amount    | nothing: it is written once |
 /// | given       | that of the invoice        | another amount     | the totals differ |
-/// | given       | that of the invoice        | none               | the VAT total |
+/// | given       | that of the invoice        | none               | it stands alone |
 pub(crate) fn vat_total_gap(invoice: &Invoice) -> Option<Gap> {
     let in_it = invoice.totals.vat_total_in_accounting_currency?;
     if invoice.vat_accounting_currency.is_none() {
@@ -97,7 +97,7 @@ pub(crate) fn vat_total_gap(invoice: &Invoice) -> Option<Gap> {
     match invoice.totals.vat_total {
         Some(total) if total == in_it => None,
         Some(_) => Some(Gap::VatTotalsDiffer),
-        None => Some(Gap::VatTotalMissing),
+        None => Some(Gap::AccountingTotalAlone),
     }
 }
 

@@ -11,7 +11,7 @@ pub(crate) mod names;
 use std::io;
 
 use doc2einvoice_model::{
-    Amount, Buyer, Contact, DocumentAdjustment, Invoice, InvoiceLine, ItemInformation,
+    Amount, Buyer, Contact, DocumentAdjustment, Invoice, InvoiceLine, InvoiceNote, ItemInformation,
     LineAdjustment, OptionalSchemeIdentifier, Payee, PaymentInstructions, Percentage, Period,
     PostalAddress, PriceDetails, Seller, SupportingDocument, TaxRepresentative, VatBreakdown,
     VatCategory, VatPoint,
@@ -121,16 +121,16 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
     if invoice
         .notes
         .iter()
-        .any(|note| note.subject_code.is_none() && reads_like_subject(&note.text))
+        .any(|note| subject_of(note).is_none() && reads_like_subject(&note.text))
     {
         return Some(Gap::NoteTextLikeSubject);
     }
-    // Written, a code of another length would be read as part of the text.
+    // Written, any other code would be read as part of the text.
     if invoice
         .notes
         .iter()
-        .filter_map(|note| given(note.subject_code.as_ref().map(|code| code.0.as_str())))
-        .any(|code| code.chars().count() != n::NOTE_SUBJECT_LENGTH)
+        .filter_map(subject_of)
+        .any(|code| !is_subject(code))
     {
         return Some(Gap::NoteSubjectNoCode);
     }
@@ -160,7 +160,25 @@ fn reads_like_subject(text: &str) -> bool {
 pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
     note.strip_prefix(n::NOTE_SUBJECT_DELIMITER)
         .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
-        .filter(|(subject, _)| subject.chars().count() == n::NOTE_SUBJECT_LENGTH)
+        .filter(|(subject, _)| is_subject(subject))
+}
+
+/// Whether a code of a subject is told from the text behind it: by its length,
+/// and as it has none of the marks around it.
+///
+/// | Code          | Told |
+/// |---------------|------|
+/// | `AAI`         | yes  |
+/// | `AI`, `AAAI`  | no   |
+/// | `A#B`         | no   |
+fn is_subject(code: &str) -> bool {
+    code.chars().count() == n::NOTE_SUBJECT_LENGTH && !code.contains(n::NOTE_SUBJECT_DELIMITER)
+}
+
+/// The subject of a note, where it has one that is not blank: a blank one is
+/// none, and is not written.
+fn subject_of(note: &InvoiceNote) -> Option<&str> {
+    given(note.subject_code.as_ref().map(|code| code.0.as_str()))
 }
 
 /// The attribute that names the scheme of an identifier, if it has one.
@@ -329,11 +347,9 @@ impl UblWriter<'_> {
 
     fn notes(&self, xml: &mut Xml) -> io::Result<()> {
         for note in &self.invoice.notes {
-            // A blank subject is none, and must not leave its delimiters
-            // behind. A note without a text is refused before anything is
-            // written (`shared::blank_required_value`).
-            let subject = note.subject_code.as_ref().map(|code| code.0.as_str());
-            let text = match given(subject) {
+            // A note without a text is refused before anything is written
+            // (`shared::blank_required_value`).
+            let text = match subject_of(note) {
                 Some(code) => format!(
                     "{d}{code}{d}{text}",
                     d = n::NOTE_SUBJECT_DELIMITER,

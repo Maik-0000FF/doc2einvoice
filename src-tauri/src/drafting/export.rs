@@ -106,8 +106,13 @@ pub enum GapView {
     NoteLikeSubject,
     /// The subject of a note is no code of three letters.
     NoteSubject,
-    /// Two VAT totals in one currency differ.
-    VatTotals,
+    /// Two VAT totals differ though they are in one currency.
+    VatTotals {
+        /// The total of the invoice.
+        total: String,
+        /// The total for its accounting.
+        accounting: String,
+    },
 }
 
 /// The identifier of a term, such as `BT-14`.
@@ -145,7 +150,14 @@ impl From<Gap> for GapView {
             Gap::DiscountWithoutGrossPrice => needs(bt::ITEM_PRICE_DISCOUNT, bt::ITEM_GROSS_PRICE),
             Gap::NoteTextLikeSubject => Self::NoteLikeSubject,
             Gap::NoteSubjectNoCode => Self::NoteSubject,
-            Gap::VatTotalsDiffer => Self::VatTotals,
+            Gap::VatTotalsDiffer => Self::VatTotals {
+                total: term(bt::INVOICE_TOTAL_VAT_AMOUNT),
+                accounting: term(bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY),
+            },
+            Gap::AccountingTotalAlone => needs(
+                bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY,
+                bt::INVOICE_TOTAL_VAT_AMOUNT,
+            ),
             Gap::BlankRequiredValue(needed) => Self::Lacks {
                 needed: needed.to_owned(),
             },

@@ -1299,10 +1299,15 @@ mod tests {
     /// How many of the values in a hundred a draft holds, in turn: sparse ones,
     /// where a value is often the last of its group, and full ones.
     const DENSITIES: [u64; 4] = [5, 15, 40, 80];
+    /// How many times the codes of the conditions begin at another one, each
+    /// time with every density.
+    const CODES_IN_TURN: usize = 3;
 
-    /// A value of every term at every occurrence the drafts use, the terms a
-    /// condition looks at once with each code it names.
-    fn every_value() -> Vec<Entry> {
+    /// A value of every term at every occurrence the drafts use. The codes a
+    /// condition looks at are dealt out to the occurrences in turn, beginning
+    /// with the one at `first`: a term that stands once has another one with
+    /// each, so that two terms also state the same code.
+    fn every_value(first: usize) -> Vec<Entry> {
         let codes = condition_codes();
         let mut entries = Vec::new();
         for term in &TERMS {
@@ -1322,7 +1327,7 @@ mod tests {
             }
             let texts = codes.get(&term.number).cloned().unwrap_or(vec![ANY_VALUE]);
             for (index, within) in withins.into_iter().enumerate() {
-                let text = texts[index % texts.len()];
+                let text = texts[(first + index) % texts.len()];
                 entries.push(coded(term.number, text, within));
             }
         }
@@ -1350,10 +1355,32 @@ mod tests {
     /// The drafts made of values of every term, each with the number it is
     /// picked by.
     fn drafts_of_every_term() -> impl Iterator<Item = (u64, Vec<Entry>)> {
-        let pool = every_value();
+        let pools: Vec<Vec<Entry>> = (0..CODES_IN_TURN).map(every_value).collect();
         (0..DRAFTS)
             .zip(DENSITIES.into_iter().cycle())
-            .map(move |(seed, percent)| (seed, some_of(&pool, seed, percent)))
+            .zip(
+                (0..CODES_IN_TURN)
+                    .flat_map(|first| [first; DENSITIES.len()])
+                    .cycle(),
+            )
+            .map(move |((seed, percent), first)| (seed, some_of(&pools[first], seed, percent)))
+    }
+
+    /// Among those drafts the currency of the accounting is that of the
+    /// invoice, and another one.
+    #[test]
+    fn the_drafts_have_equal_and_different_currencies() {
+        let equal: BTreeSet<bool> = drafts_of_every_term()
+            .filter_map(|(_, entries)| {
+                let text = |term| {
+                    let entry = entries.iter().find(|entry| entry.term == term)?;
+                    Some(entry.text.clone())
+                };
+                let accounting = text(bt::VAT_ACCOUNTING_CURRENCY_CODE)?;
+                Some(accounting == text(bt::INVOICE_CURRENCY_CODE)?)
+            })
+            .collect();
+        assert_eq!(equal, BTreeSet::from([false, true]));
     }
 
     /// The quick judgement answers as the slow one, for every place of many
