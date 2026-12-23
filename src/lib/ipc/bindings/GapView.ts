@@ -16,4 +16,4 @@ needed: string, } | { "reason": "lacks",
 /**
  * That value.
  */
-needed: string, } | { "reason": "cardNetwork" } | { "reason": "severalPrecedingInvoices" } | { "reason": "noteLikeSubject" };
+needed: string, } | { "reason": "cardNetwork" } | { "reason": "severalPrecedingInvoices" } | { "reason": "noteLikeSubject" } | { "reason": "noteSubject" } | { "reason": "vatTotals" };

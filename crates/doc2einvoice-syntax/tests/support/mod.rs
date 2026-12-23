@@ -660,6 +660,9 @@ pub const NAMED_CATEGORIES: [(u16, VatCategory, &str); 4] = [
     (151, VatCategory::ReverseCharge, "AE"),
 ];
 
+/// The subject of the note of the invoices that name their terms (BT-21): a code
+/// of three letters cannot name itself.
+pub const NAMED_SUBJECT: &str = "AAI";
 /// The kind of the invoice that names its terms (BT-3): a commercial
 /// invoice.
 pub const NAMED_TYPE: &str = "380";
@@ -943,7 +946,7 @@ pub fn named_invoice(kind: NamedPayment) -> Invoice {
         buyer_accounting_reference: Some(named::text(19)),
         payment_terms: Some(named::text(20)),
         notes: vec![InvoiceNote {
-            subject_code: Some(Code(named::text(21))),
+            subject_code: Some(Code(NAMED_SUBJECT.to_owned())),
             text: named::text(22),
         }],
         process_control: ProcessControl {

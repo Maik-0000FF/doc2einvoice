@@ -94,10 +94,8 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
     if invoice.totals.vat_total.is_none() {
         return Some(Gap::VatTotalMissing);
     }
-    if invoice.totals.vat_total_in_accounting_currency.is_some()
-        && invoice.vat_accounting_currency.is_none()
-    {
-        return Some(Gap::AccountingCurrencyMissing);
+    if let Some(gap) = shared::vat_total_gap(invoice) {
+        return Some(gap);
     }
     if lines().any(|line| line.price.gross_price.is_some() && line.price.discount.is_none()) {
         return Some(Gap::GrossPriceWithoutDiscount);
@@ -127,21 +125,32 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
     {
         return Some(Gap::NoteTextLikeSubject);
     }
+    // Written, a code of another length would be read as part of the text.
+    if invoice
+        .notes
+        .iter()
+        .filter_map(|note| given(note.subject_code.as_ref().map(|code| code.0.as_str())))
+        .any(|code| code.chars().count() != n::NOTE_SUBJECT_LENGTH)
+    {
+        return Some(Gap::NoteSubjectNoCode);
+    }
     None
 }
 
 /// Whether `text` begins as a note with a subject is written, `#Subject#`:
 /// a receiver would read a subject from it.
 ///
-/// | Text                | Reads like a subject |
-/// |---------------------|----------------------|
-/// | `#AAI#Text`         | yes                  |
-/// | `#3#`               | no, a code has three letters |
-/// | `#1 of 2, see #4711` | no, the same        |
-/// | `#3 Teillieferung`  | no, no second `#`    |
-/// | `##Text`            | no, nothing between  |
-/// | `Text #AAI#`        | no, not at the start |
-/// | `#`                 | no                   |
+/// A code has three letters.
+///
+/// | Text                 | Reads like a subject |
+/// |----------------------|----------------------|
+/// | `#AAI#Text`          | yes                  |
+/// | `#3#`                | no, one letter       |
+/// | `#1 of 2, see #4711` | no, too many         |
+/// | `#3 Teillieferung`   | no, no second `#`    |
+/// | `##Text`             | no, nothing between  |
+/// | `Text #AAI#`         | no, not at the start |
+/// | `#`                  | no                   |
 fn reads_like_subject(text: &str) -> bool {
     subject_and_text(text).is_some()
 }
@@ -510,10 +519,12 @@ impl UblWriter<'_> {
     }
 
     /// The payment instructions (BG-16): one `PaymentMeans` for each account
-    /// to transfer to, or a single one if there is none.
+    /// to transfer to, or a single one if there is none. The text of the means
+    /// (BT-82) is written with the first: an invoice has one (UBL-SR-46).
     fn payment_means(&self, xml: &mut Xml, payment: &PaymentInstructions) -> io::Result<()> {
-        let code_attributes = optional_attribute(n::NAME, payment.means_text.as_deref());
         for shared::PaymentMeans { account, first } in shared::payment_means(payment) {
+            let means_text = payment.means_text.as_deref().filter(|_| first);
+            let code_attributes = optional_attribute(n::NAME, means_text);
             xml.element(n::PAYMENT_MEANS, &[], |xml| {
                 xml.text(
                     n::PAYMENT_MEANS_CODE,

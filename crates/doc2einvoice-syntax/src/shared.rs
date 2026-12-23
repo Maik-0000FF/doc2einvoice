@@ -9,6 +9,7 @@ use doc2einvoice_model::{
 };
 use iban::{Iban, IbanLike};
 
+use crate::error::Gap;
 use crate::names::{LIST_ID, LIST_VERSION_ID};
 use crate::xml::{Attribute, optional_attribute};
 
@@ -75,10 +76,36 @@ pub(crate) fn accounting_currency(invoice: &Invoice) -> Option<&CurrencyCode> {
         .filter(|currency| **currency != invoice.currency)
 }
 
+/// What the VAT total in the accounting currency (BT-111) lacks to be written.
+///
+/// | Total in it | Accounting currency (BT-6) | VAT total (BT-110) | Result      |
+/// |-------------|----------------------------|--------------------|-------------|
+/// | none        | any                        | any                | nothing     |
+/// | given       | none                       | any                | the currency |
+/// | given       | another than the invoice's | any                | nothing     |
+/// | given       | that of the invoice        | the same amount    | nothing: it is written once |
+/// | given       | that of the invoice        | another amount     | the totals differ |
+/// | given       | that of the invoice        | none               | the VAT total |
+pub(crate) fn vat_total_gap(invoice: &Invoice) -> Option<Gap> {
+    let in_it = invoice.totals.vat_total_in_accounting_currency?;
+    if invoice.vat_accounting_currency.is_none() {
+        return Some(Gap::AccountingCurrencyMissing);
+    }
+    if accounting_currency(invoice).is_some() {
+        return None;
+    }
+    match invoice.totals.vat_total {
+        Some(total) if total == in_it => None,
+        Some(_) => Some(Gap::VatTotalsDiffer),
+        None => Some(Gap::VatTotalMissing),
+    }
+}
+
 /// The VAT totals with the currency each is stated in: the total in the
 /// invoice currency (BT-110), and the total in the VAT accounting currency
 /// (BT-111) where both it and its currency (BT-6) are given, and that is
-/// another one ([`accounting_currency`]).
+/// another one ([`accounting_currency`]). That nothing is left out this way is
+/// seen to before ([`vat_total_gap`]).
 ///
 /// | Invoice currency | Accounting currency | Total in it | Written          |
 /// |------------------|---------------------|-------------|------------------|

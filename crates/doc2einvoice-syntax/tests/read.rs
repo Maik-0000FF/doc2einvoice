@@ -16,10 +16,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{Code, Draft, Invoice, InvoiceProfile, Origin, bt, invoice_from_draft};
 use doc2einvoice_syntax::{
-    InvoiceDocument, ReadError, ReadInvoice, Syntax, UblDocument, Untaken, WriteError,
+    Gap, InvoiceDocument, ReadError, ReadInvoice, Syntax, UblDocument, Untaken, WriteError,
     read_invoice, write_cii, write_ubl,
 };
-use doc2einvoice_validation::{MAX_NESTING_DEPTH, Profile, XmlLines};
+use doc2einvoice_validation::{MAX_NESTING_DEPTH, Profile, Validator, XmlLines};
 use rust_decimal::Decimal;
 use support::{
     CREDIT_NOTE, EN16931, NamedPayment, Payment, complete, exempt, minimal, named_invoice,
@@ -91,7 +91,8 @@ fn an_invoice_written_and_read_is_the_same_invoice() {
                 .iter()
                 .filter(|document| document.attachment.is_some())
                 .count();
-            assert_eq!(read.untaken.len(), files, "{:?}", read.untaken);
+            // Each by its name and its kind.
+            assert_eq!(read.untaken.len(), 2 * files, "{:?}", read.untaken);
             assert_eq!(
                 made(&read),
                 Some(without_files(invoice.clone())),
@@ -121,14 +122,6 @@ fn every_term_is_read_as_itself() {
             };
             let read = read(&xml);
             terms.extend(read.draft.entries.iter().map(|entry| entry.term));
-            // Written again, each value stands where it stood before.
-            let again = made(&read)
-                .map(|invoice| write(&invoice, document).unwrap_or_else(|e| unreachable!("{e}")));
-            if let Some(again) = again {
-                let mut after = self::read(&again);
-                after.untaken = read.untaken.clone();
-                assert_eq!(after, read, "{document:?}");
-            }
         }
         let missing: Vec<u16> = doc2einvoice_model::TERMS
             .iter()
@@ -136,10 +129,9 @@ fn every_term_is_read_as_itself() {
             .filter(|term| !terms.contains(term))
             .collect();
         // The specification and an attached file are never in a draft, a card
-        // never in UBL; and what names the subject of a note here is no code
-        // of three letters, by which a note of UBL tells one.
+        // never in UBL.
         let expected: &[u16] = match document.syntax() {
-            Syntax::Ubl => &[21, 24, 87, 88, 125],
+            Syntax::Ubl => &[24, 87, 88, 125],
             Syntax::Cii => &[24, 125],
         };
         assert_eq!(missing, expected, "{document:?}");
@@ -259,8 +251,7 @@ const FIXED: [(&str, &[&str]); 11] = [
 
 /// Where a syntax states a value of the invoice more than once: with each
 /// payment, each rate of the VAT, and both prices.
-const REPEATED: [&str; 5] = [
-    "/PaymentMeans/",
+const REPEATED: [&str; 4] = [
     "PaymentMeans/",
     "/ApplicableTradeTax/TaxPointDate/",
     "/ApplicableTradeTax/DueDateTypeCode",
@@ -273,7 +264,9 @@ const REPEATED: [&str; 5] = [
 fn assert_accounted_for(name: &str, xml: &str, read: &ReadInvoice) {
     let values = values(xml);
     let mut taken: BTreeMap<String, usize> = BTreeMap::new();
-    let mut take = |text: &str| *taken.entry(counted(text)).or_default() += 1;
+    // The line break behind a discount is of the value; the values of the
+    // document are counted without it.
+    let mut take = |text: &str| *taken.entry(counted(text.trim())).or_default() += 1;
     read.specification.iter().for_each(|text| take(text));
     for entry in &read.draft.entries {
         take(&entry.text);
@@ -441,27 +434,17 @@ impl Outcome {
     }
 }
 
-#[test]
-fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<(), corpus::Fault> {
-    let mut cases = Vec::new();
-    for syntax in doc2einvoice_validation::Syntax::ALL {
-        cases.extend(corpus::cases(syntax)?);
-    }
-    // Over a thousand documents, shared out to the threads there are.
+/// What `work` makes of the documents, shared out to the threads there are.
+fn in_shares<Done: Send>(
+    cases: &[corpus::Case],
+    work: impl Fn(&[corpus::Case]) -> Done + Sync,
+) -> Vec<Done> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let share = cases.len().div_ceil(threads).max(1);
-    let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let running: Vec<_> = cases
             .chunks(share)
-            .map(|cases| {
-                scope.spawn(move || {
-                    let mut outcome = Outcome::default();
-                    for case in cases {
-                        outcome.add(case);
-                    }
-                    outcome
-                })
-            })
+            .map(|cases| scope.spawn(|| work(cases)))
             .collect();
         running
             .into_iter()
@@ -471,6 +454,21 @@ fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
             .collect()
+    })
+}
+
+#[test]
+fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<(), corpus::Fault> {
+    let mut cases = Vec::new();
+    for syntax in doc2einvoice_validation::Syntax::ALL {
+        cases.extend(corpus::cases(syntax)?);
+    }
+    let outcomes = in_shares(&cases, |cases| {
+        let mut outcome = Outcome::default();
+        for case in cases {
+            outcome.add(case);
+        }
+        outcome
     });
     let changed: Vec<&String> = outcomes
         .iter()
@@ -616,6 +614,8 @@ fn values_are_taken_as_they_are_written() {
             &[
                 "18: Z-1 (ABZ)",
                 "122 24.0: D-1",
+                "- /Invoice[1]/AdditionalDocumentReference[2]/Attachment[1]\
+                 /EmbeddedDocumentBinaryObject[1]/@mimeCode = application/pdf",
                 "- 125 /Invoice[1]/AdditionalDocumentReference[2]/Attachment[1]\
                  /EmbeddedDocumentBinaryObject[1] = d.pdf",
             ],
@@ -651,7 +651,21 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
              </cac:TaxScheme></cac:PartyTaxScheme></cac:Party></cac:AccountingSupplierParty>"
         )
     };
-    let table: [(String, &[&str]); 9] = [
+    let terms =
+        |text: &str| format!("<cac:PaymentTerms><cbc:Note>{text}</cbc:Note></cac:PaymentTerms>");
+    let table: [(String, &[&str]); 13] = [
+        // The rules ask for the line break behind the line of a discount, and
+        // for none behind another.
+        (
+            terms("\n  30 Tage\n#SKONTO#TAGE=14#PROZENT=2.00#\n  "),
+            &["20: 30 Tage\n#SKONTO#TAGE=14#PROZENT=2.00#\n"],
+        ),
+        (
+            terms("#SKONTO#TAGE=14#PROZENT=2.00#"),
+            &["20: #SKONTO#TAGE=14#PROZENT=2.00#"],
+        ),
+        (terms("Los #\n"), &["20: Los #"]),
+        (terms("#\n"), &["20: #"]),
         (seller("DE1", "VAT"), &["31: DE1"]),
         (seller("DE1", "\n vat "), &["31: DE1"]),
         (seller("12/3", "FC"), &["32: 12/3"]),
@@ -842,6 +856,17 @@ fn cii_tells_a_discount_from_a_charge_and_one_tax_from_another() {
         ))
     };
     assert_eq!(party("VA"), ["63: T-1"]);
+    for scheme in ["VA", "VAT"] {
+        let seller = cii(
+            &format!(
+                "<ram:SellerTradeParty><ram:SpecifiedTaxRegistration>\
+                 <ram:ID schemeID='{scheme}'>DE1</ram:ID></ram:SpecifiedTaxRegistration>\
+                 </ram:SellerTradeParty>"
+            ),
+            "",
+        );
+        assert_eq!(shown(&seller), ["31: DE1"], "{scheme}");
+    }
     let place = "- /CrossIndustryInvoice[1]/SupplyChainTradeTransaction[1]\
                  /ApplicableHeaderTradeAgreement[1]/SellerTaxRepresentativeTradeParty[1]\
                  /SpecifiedTaxRegistration[1]/ID[1]";
@@ -881,7 +906,69 @@ fn a_currency_has_one_total() {
         assert_eq!(totals, [bt::INVOICE_TOTAL_VAT_AMOUNT], "{document:?}");
         let findings = support::findings(xml.as_bytes(), Profile::En16931);
         assert!(findings.is_empty(), "{findings:?}");
+
+        // Two totals in it that differ, or the second alone, are not written.
+        let of_accounting = invoice.totals.vat_total_in_accounting_currency;
+        for (total, expected) in [
+            (Some(support::amount("95.00")), Gap::VatTotalsDiffer),
+            (None, Gap::VatTotalMissing),
+        ] {
+            let mut invoice = invoice.clone();
+            invoice.totals.vat_total = total;
+            assert_eq!(
+                invoice.totals.vat_total_in_accounting_currency,
+                of_accounting
+            );
+            assert!(
+                matches!(
+                    write(&invoice, document),
+                    Err(WriteError::NotExpressible { gap, .. }) if gap == expected
+                ),
+                "{document:?} {expected:?}"
+            );
+        }
     }
+}
+
+/// A whole invoice that keeps the rules keeps them once read and written again.
+#[test]
+fn what_keeps_the_rules_does_so_when_written_again() -> Result<(), corpus::Fault> {
+    let mut cases = Vec::new();
+    for syntax in doc2einvoice_validation::Syntax::ALL {
+        cases.extend(corpus::cases(syntax)?);
+    }
+    cases.retain(|case| !case.name.contains(PARTS));
+    let broken = in_shares(&cases, |cases| {
+        let mut validator = Validator::new();
+        let mut kept = 0;
+        let mut broken = Vec::new();
+        for case in cases {
+            let Ok(read) = read_invoice(&case.xml, ORIGIN) else {
+                continue;
+            };
+            let profile = Profile::suggested_for(read.specification.as_deref());
+            let mut keeps = |xml: &str| {
+                validator
+                    .validate(xml, profile)
+                    .is_ok_and(|report| report.satisfies_rules())
+            };
+            let Some(Ok(written)) = made(&read).map(|invoice| write(&invoice, read.document))
+            else {
+                continue;
+            };
+            if keeps(&case.xml) {
+                kept += 1;
+                if !keeps(&written) {
+                    broken.push(case.name.clone());
+                }
+            }
+        }
+        (kept, broken)
+    });
+    assert!(broken.iter().map(|(kept, _)| kept).sum::<usize>() > 0);
+    let broken: Vec<&String> = broken.iter().flat_map(|(_, broken)| broken).collect();
+    assert!(broken.is_empty(), "{broken:#?}");
+    Ok(())
 }
 
 #[test]

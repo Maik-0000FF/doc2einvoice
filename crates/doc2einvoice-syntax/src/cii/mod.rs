@@ -88,10 +88,8 @@ fn gap(invoice: &Invoice) -> Option<Gap> {
     if invoice.preceding_invoices.len() > 1 {
         return Some(Gap::SeveralPrecedingInvoices);
     }
-    if invoice.totals.vat_total_in_accounting_currency.is_some()
-        && invoice.vat_accounting_currency.is_none()
-    {
-        return Some(Gap::AccountingCurrencyMissing);
+    if let Some(gap) = shared::vat_total_gap(invoice) {
+        return Some(gap);
     }
     if lines()
         .any(|line| line.price.base_quantity_unit.is_some() && line.price.base_quantity.is_none())
@@ -307,8 +305,8 @@ impl CiiWriter<'_> {
         if let Some(payment) = payment {
             payment_means(xml, payment)?;
         }
-        for breakdown in invoice.vat_breakdown.iter() {
-            self.vat_breakdown(xml, breakdown)?;
+        for (index, breakdown) in invoice.vat_breakdown.iter().enumerate() {
+            self.vat_breakdown(xml, breakdown, index == 0)?;
         }
         if let Some(period) = invoice
             .delivery
@@ -344,9 +342,15 @@ impl CiiWriter<'_> {
         accounting_account(xml, invoice.buyer_accounting_reference.as_deref())
     }
 
-    /// A VAT breakdown (BG-23), with the VAT point date (BT-7) or its code
-    /// (BT-8), which CII repeats in every breakdown.
-    fn vat_breakdown(&self, xml: &mut Xml, breakdown: &VatBreakdown) -> io::Result<()> {
+    /// A VAT breakdown (BG-23), the first with the VAT point date (BT-7) or its
+    /// code (BT-8): CII has them in a breakdown, and an invoice has one
+    /// (CII-SR-461, CII-SR-462).
+    fn vat_breakdown(
+        &self,
+        xml: &mut Xml,
+        breakdown: &VatBreakdown,
+        first: bool,
+    ) -> io::Result<()> {
         xml.element(n::APPLICABLE_TRADE_TAX, &[], |xml| {
             amount(xml, n::CALCULATED_AMOUNT, breakdown.tax_amount)?;
             xml.text(n::TYPE_CODE, &[], n::VAT_TYPE)?;
@@ -360,7 +364,7 @@ impl CiiWriter<'_> {
                     .as_ref()
                     .map(|code| code.0.as_str()),
             )?;
-            match &self.invoice.vat_point {
+            match self.invoice.vat_point.as_ref().filter(|_| first) {
                 Some(VatPoint::Date(point)) => {
                     date(xml, n::TAX_POINT_DATE, n::DATE_STRING, *point)?;
                 }

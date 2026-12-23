@@ -51,6 +51,19 @@ const WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 /// The namespace of the attributes that tell a program where a schema lies.
 const SCHEMA_INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
+/// What the lines of the payment terms (BT-20) begin and end with that state a
+/// discount for paying early, as in `#SKONTO#TAGE=14#PROZENT=2.00#`. The rules
+/// ask for a line break behind each of them, the last one too (BR-DE-18), so
+/// that one is not white space around the value.
+const TERMS_LINE_MARK: char = '#';
+
+/// The other words of XML for a truth value.
+const TRUE_AS_NUMBER: &str = "1";
+const FALSE_AS_NUMBER: &str = "0";
+
+/// The ends of the names of the elements in CII that state a tax.
+const CII_TAX: &str = "TradeTax";
+
 /// What parts the prefix of a name from the local name.
 const PREFIX_END: char = ':';
 
@@ -275,6 +288,8 @@ type Rewritten = HashMap<Node, String>;
 /// |------------------------------------------|---------------------------------|
 /// | white space around a value or an         | none                            |
 /// | attribute                                |                                 |
+/// | a line break behind a last line as       | the line break                  |
+/// | `#SKONTO#TAGE=14#PROZENT=2.00#`          |                                 |
 /// | `vat`, `Vat` as the scheme or type of a  | `VAT`: the rules do not tell    |
 /// | tax                                      | them apart                      |
 /// | `1`, `0` as a charge indicator           | `true`, `false`: the same value |
@@ -303,19 +318,32 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
             .iter()
             .filter_map(|text| xot.text_str(*text))
             .collect();
-        let written = written.trim_matches(WHITE_SPACE);
-        let read = read_as(xot, element, written);
+        let value = written.trim_matches(WHITE_SPACE);
+        let read = read_as(xot, element, value);
         if let Some(read) = read {
-            rewritten.insert(element, written.to_owned());
+            rewritten.insert(element, value.to_owned());
             set_text(xot, *first, read);
+        } else if ends_with_terms_line(&written, value) {
+            set_text(xot, *first, &format!("{value}\n"));
         } else {
-            set_text(xot, *first, written);
+            set_text(xot, *first, value);
         }
         for other in others {
             set_text(xot, *other, "");
         }
     }
     rewritten
+}
+
+/// Whether a text ends with a line of its own between two marks that a line
+/// break follows; `value` is the text without the white space around it.
+fn ends_with_terms_line(written: &str, value: &str) -> bool {
+    let last = value.lines().next_back().unwrap_or_default().trim_start();
+    let behind = written.trim_start_matches(WHITE_SPACE).get(value.len()..);
+    last.len() > 1
+        && last.starts_with(TERMS_LINE_MARK)
+        && last.ends_with(TERMS_LINE_MARK)
+        && behind.is_some_and(|behind| behind.contains('\n'))
 }
 
 fn set_text(xot: &mut Xot, node: Node, text: &str) {
@@ -330,17 +358,15 @@ fn read_as(xot: &Xot, element: Node, written: &str) -> Option<&'static str> {
     let around = xot
         .parent(element)
         .map_or("", |around| name_of(xot, around).0);
-    let of_tax = match name {
-        "ID" => around == "TaxScheme",
-        "TypeCode" => around.ends_with("TradeTax"),
-        _ => false,
-    };
-    let of_charge = name == "ChargeIndicator" || around == "ChargeIndicator";
+    let charge = local(ubl_names::CHARGE_INDICATOR);
+    let of_tax = (name == local(ubl_names::ID) && around == local(ubl_names::TAX_SCHEME))
+        || (name == local(cii_names::TYPE_CODE) && around.ends_with(CII_TAX));
+    let of_charge = name == charge || around == charge;
     let read = if of_tax && written.eq_ignore_ascii_case(VAT) {
         VAT
-    } else if of_charge && written == "1" {
+    } else if of_charge && written == TRUE_AS_NUMBER {
         TRUE
-    } else if of_charge && written == "0" {
+    } else if of_charge && written == FALSE_AS_NUMBER {
         FALSE
     } else {
         return None;
@@ -462,9 +488,9 @@ impl Selected {
         context.namespaces(PREFIXES);
         let queries = Queries::new(context);
         let item = Item::Node(top);
-        // A path that cannot be evaluated on this document, as one that
-        // compares a code that is no number with one, selects nothing: what
-        // stands there is then named as untaken.
+        // Every path of the table is one, which a test sees to. Should one not
+        // be evaluated on a document all the same, it selects nothing, and
+        // what stands there is named as untaken.
         let mut nodes = |path: &str| -> Vec<Node> {
             queries
                 .sequence(path)
@@ -688,13 +714,16 @@ impl Reader<'_> {
     /// Notes an attached file by its name, its kind where it has none, or else
     /// the name of its element.
     fn attach(&mut self, node: Node) {
-        let [kind, name] = [MIME_CODE, FILENAME].map(|name| self.attribute(node, name));
-        for (attribute, _) in [&kind, &name].into_iter().flatten() {
-            self.claimed.insert(*attribute);
-        }
-        let named = name
-            .or(kind)
-            .map_or_else(|| name_of(self.xot, node).0.to_owned(), |(_, value)| value);
+        let named = self
+            .attribute(node, FILENAME)
+            .or_else(|| self.attribute(node, MIME_CODE))
+            .map_or_else(
+                || name_of(self.xot, node).0.to_owned(),
+                |(attribute, value)| {
+                    self.claimed.insert(attribute);
+                    value
+                },
+            );
         self.attached.insert(node, named);
     }
 
@@ -713,7 +742,7 @@ impl Reader<'_> {
     /// | any other              | any               | as written                |
     fn text(&self, term: &Term, written: String) -> Option<String> {
         if term.form == ValueForm::Date {
-            return Some(day(&written));
+            return Some(day(&written, self.document.syntax()));
         }
         if is_number(term.form) {
             return Some(number(&written));
@@ -950,13 +979,15 @@ fn value_of(xot: &Xot, node: Node) -> Option<String> {
 ///
 /// | Written              | Read as                                          |
 /// |----------------------|--------------------------------------------------|
-/// | `20261121`           | `2026-11-21`, as CII writes a day                |
+/// | `20261121` in CII    | `2026-11-21`                                     |
+/// | `20261121` in UBL    | as it is: no day there                           |
 /// | `2026-11-21Z`,       | `2026-11-21`: the standard knows a day without a |
 /// | `2026-11-21+01:00`   | time zone                                        |
 /// | `2026-11-21`         | as it is                                         |
 /// | `20261399`           | as it is: no such day                            |
-/// | `2026-11-21x`        | as it is                                         |
-fn day(written: &str) -> String {
+/// | `2026-11-21x`,       | as it is: no time zone                           |
+/// | `2026-11-21+99:99`   |                                                  |
+fn day(written: &str, syntax: Syntax) -> String {
     let in_form = |text: &str, form: &str| {
         NaiveDate::parse_from_str(text, form)
             .ok()
@@ -966,7 +997,9 @@ fn day(written: &str) -> String {
         let (day, zone) = written.split_at_checked(DAY_LENGTH)?;
         is_time_zone(zone).then_some(day)
     };
-    in_form(written, CII_DATE_PATTERN)
+    (syntax == Syntax::Cii)
+        .then(|| in_form(written, CII_DATE_PATTERN))
+        .flatten()
         .or_else(|| in_form(without_zone()?, DATE_FORMAT))
         .map_or_else(
             || written.to_owned(),
@@ -977,18 +1010,36 @@ fn day(written: &str) -> String {
 /// How long a day is as a draft writes it.
 const DAY_LENGTH: usize = "2026-11-21".len();
 
-/// Whether a text is a time zone as XML writes one after a day: `Z`, or the
-/// hours and minutes to it.
+/// The furthest a time zone is off, and the minutes of an hour.
+const ZONE_HOURS: u32 = 14;
+const MINUTES: u32 = 60;
+
+/// Whether a text is a time zone as XML writes one after a day.
+///
+/// | Text               | A time zone                |
+/// |--------------------|----------------------------|
+/// | `Z`                | yes                        |
+/// | `+01:00`, `-05:30` | yes                        |
+/// | `+14:00`           | yes, the furthest          |
+/// | `+14:01`, `+15:00` | no                         |
+/// | `+01:60`           | no                         |
+/// | `+1:00`, `01:00`   | no                         |
+/// | `z`, empty         | no                         |
 fn is_time_zone(text: &str) -> bool {
     text == "Z"
         || text
             .strip_prefix(['+', '-'])
             .and_then(|zone| zone.split_once(':'))
+            .and_then(|(hours, minutes)| two_digits(hours).zip(two_digits(minutes)))
             .is_some_and(|(hours, minutes)| {
-                [hours, minutes]
-                    .iter()
-                    .all(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()))
+                minutes < MINUTES && (hours, minutes) <= (ZONE_HOURS, 0)
             })
+}
+
+fn two_digits(text: &str) -> Option<u32> {
+    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 /// A number as a draft writes it, digit for digit; what XML does not take as a
@@ -1039,9 +1090,14 @@ fn same_value(form: ValueForm, one: &str, other: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::ValueForm;
+    use doc2einvoice_model::{ValueForm, group_number};
+    use xee_xpath::Queries;
+    use xee_xpath::context::StaticContextBuilder;
 
-    use super::{day, number, same_value};
+    use super::{InvoiceDocument, day, is_time_zone, number, same_value};
+    use crate::bindings::{PREFIXES, bindings};
+    use crate::error::Syntax;
+    use crate::ubl::UblDocument;
 
     #[test]
     fn a_day_is_written_as_in_a_draft() {
@@ -1058,7 +1114,45 @@ mod tests {
             ("+20261121", "+20261121"),
             ("ä", "ä"),
         ] {
-            assert_eq!(day(written), expected);
+            assert_eq!(day(written, Syntax::Cii), expected);
+        }
+        // UBL has no day without its marks.
+        assert_eq!(day("20261121", Syntax::Ubl), "20261121");
+        assert_eq!(day("2026-11-21Z", Syntax::Ubl), "2026-11-21");
+    }
+
+    // The table of is_time_zone, row by row.
+    #[test]
+    fn a_time_zone_is_one_there_is() {
+        for zone in ["Z", "+01:00", "-05:30", "+14:00"] {
+            assert!(is_time_zone(zone), "{zone}");
+        }
+        for text in [
+            "+14:01", "+15:00", "+99:99", "+01:60", "+1:00", "01:00", "+aa:00", "z", "",
+        ] {
+            assert!(!is_time_zone(text), "{text}");
+        }
+    }
+
+    /// Each place of the table is a path, in every document.
+    #[test]
+    fn every_place_is_a_path() {
+        let mut context = StaticContextBuilder::default();
+        context.namespaces(PREFIXES);
+        let queries = Queries::new(context);
+        for document in [
+            InvoiceDocument::Ubl(UblDocument::Invoice),
+            InvoiceDocument::Ubl(UblDocument::CreditNote),
+            InvoiceDocument::Cii,
+        ] {
+            for binding in bindings() {
+                let path = document.path(&binding);
+                let path = group_number(binding.id).map_or_else(
+                    || path.to_owned(),
+                    |group| document.occurrences(group, path),
+                );
+                assert!(queries.sequence(&path).is_ok(), "{}: {path}", binding.id);
+            }
         }
     }
 

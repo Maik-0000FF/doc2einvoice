@@ -241,6 +241,16 @@ fn ubl_refuses_what_it_cannot_express() {
         refused(Gap::NoteTextLikeSubject)
     );
 
+    let mut invoice = minimal();
+    invoice.notes.push(InvoiceNote {
+        subject_code: Some(Code("AAAI".to_owned())),
+        text: "Text".to_owned(),
+    });
+    assert_eq!(
+        ubl(&invoice, UblDocument::Invoice),
+        refused(Gap::NoteSubjectNoCode)
+    );
+
     let mut invoice = credit_note(EN16931);
     invoice.payment_instructions = None;
     assert_eq!(

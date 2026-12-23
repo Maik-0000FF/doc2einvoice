@@ -56,6 +56,8 @@ const GAPS: readonly GapView[] = [
   { reason: 'cardNetwork' },
   { reason: 'severalPrecedingInvoices' },
   { reason: 'noteLikeSubject' },
+  { reason: 'noteSubject' },
+  { reason: 'vatTotals' },
 ];
 
 const FAILURES: readonly ExportFailure[] = [

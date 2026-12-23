@@ -518,7 +518,9 @@ fn conditions_itself(term: u16, profile: Profile) -> bool {
         .any(|condition| match condition {
             Condition::Coded { terms, .. } => terms.contains(&term),
             Condition::CodedOther { term: named, .. } | Condition::Given(named) => named == term,
-            Condition::Differ(one, other) => one == term || other == term,
+            Condition::Differ(one, other) | Condition::CodedApart(one, other) => {
+                one == term || other == term
+            }
         })
 }
 
@@ -673,6 +675,9 @@ fn contexts_of(
 /// | differ                            | of its first term is an amount |
 /// |                                   | other than one of its second   |
 /// |                                   | term beside it                 |
+/// | coded apart                       | of its first term states a     |
+/// |                                   | code no value of its second    |
+/// |                                   | term beside it states          |
 ///
 /// Codes are compared as the rules compare them: without the space around
 /// them, in capitals. Amounts are compared by their value: 100 is 100.00. A
@@ -698,6 +703,13 @@ fn met_at(condition: Condition, entries: &[Entry]) -> Vec<Vec<Occurrence>> {
                             .filter_map(|other| amount_value(&other.text))
                             .any(|other| other != amount)
                     })
+            }
+            Condition::CodedApart(term, beside) => {
+                entry.term == term
+                    && !entries
+                        .iter()
+                        .filter(|other| other.term == beside && other.within == entry.within)
+                        .any(|other| code(other) == code(entry))
             }
         })
         .map(|entry| entry.within.clone())
@@ -1021,6 +1033,19 @@ mod tests {
         assert!(places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY));
         let places = of_invoice(&demanded_places(&[], Profile::En16931));
         assert!(!places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY));
+        // In the currency of the invoice it is the total of the invoice.
+        for (currency, demanded) in [("SEK", true), ("eur ", false)] {
+            let entries = [
+                coded(bt::INVOICE_CURRENCY_CODE, currency, Vec::new()),
+                coded(bt::VAT_ACCOUNTING_CURRENCY_CODE, "EUR", Vec::new()),
+            ];
+            let places = of_invoice(&demanded_places(&entries, Profile::En16931));
+            assert_eq!(
+                places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY),
+                demanded,
+                "{currency}"
+            );
+        }
     }
 
     /// The totals without and with VAT, and whether the VAT total is demanded.
@@ -1249,6 +1274,11 @@ mod tests {
                     let [first, second] = DIFFERENT_AMOUNTS;
                     codes.entry(one).or_default().push(first);
                     codes.entry(other).or_default().push(second);
+                }
+                Some(Condition::CodedApart(one, other)) => {
+                    codes.entry(one).or_default().push(OTHER_CODE);
+                    codes.entry(one).or_default().push(ANY_VALUE);
+                    codes.entry(other).or_default().push(ANY_VALUE);
                 }
                 None => {}
             }
@@ -1538,7 +1568,9 @@ mod tests {
                 Condition::CodedOther { term: named, .. } | Condition::Given(named) => {
                     named == term
                 }
-                Condition::Differ(one, other) => one == term || other == term,
+                Condition::Differ(one, other) | Condition::CodedApart(one, other) => {
+                    one == term || other == term
+                }
             })
     }
 

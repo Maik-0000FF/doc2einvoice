@@ -104,6 +104,10 @@ pub enum GapView {
     SeveralPrecedingInvoices,
     /// A note without a subject begins as one with a subject is written.
     NoteLikeSubject,
+    /// The subject of a note is no code of three letters.
+    NoteSubject,
+    /// Two VAT totals in one currency differ.
+    VatTotals,
 }
 
 /// The identifier of a term, such as `BT-14`.
@@ -140,6 +144,8 @@ impl From<Gap> for GapView {
             Gap::SeveralPrecedingInvoices => Self::SeveralPrecedingInvoices,
             Gap::DiscountWithoutGrossPrice => needs(bt::ITEM_PRICE_DISCOUNT, bt::ITEM_GROSS_PRICE),
             Gap::NoteTextLikeSubject => Self::NoteLikeSubject,
+            Gap::NoteSubjectNoCode => Self::NoteSubject,
+            Gap::VatTotalsDiffer => Self::VatTotals,
             Gap::BlankRequiredValue(needed) => Self::Lacks {
                 needed: needed.to_owned(),
             },
