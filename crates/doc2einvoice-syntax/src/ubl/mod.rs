@@ -6,7 +6,7 @@
 //! Each business term goes to the UBL element that holds it, in the order the
 //! XML Schema of UBL 2.1 prescribes.
 
-mod names;
+pub(crate) mod names;
 
 use std::io;
 
@@ -142,9 +142,15 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
 /// | `Text #AAI#`        | no, not at the start |
 /// | `#`                 | no                   |
 fn reads_like_subject(text: &str) -> bool {
-    text.strip_prefix(n::NOTE_SUBJECT_DELIMITER)
-        .and_then(|rest| rest.find(n::NOTE_SUBJECT_DELIMITER))
-        .is_some_and(|end| end > 0)
+    subject_and_text(text).is_some()
+}
+
+/// The subject a note begins with, as `reads_like_subject` tells one, and the
+/// text after it.
+pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
+    note.strip_prefix(n::NOTE_SUBJECT_DELIMITER)
+        .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
+        .filter(|(subject, _)| !subject.is_empty())
 }
 
 /// The attribute that names the scheme of an identifier, if it has one.

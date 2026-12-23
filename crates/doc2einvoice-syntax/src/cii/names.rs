@@ -170,15 +170,15 @@ pub(super) const VALUE: &str = "ram:Value";
 
 // Fixed values.
 /// The scheme of a VAT identifier in a tax registration.
-pub(super) const VAT_REGISTRATION: &str = "VA";
+pub(crate) const VAT_REGISTRATION: &str = "VA";
 /// The scheme of a local tax registration (BT-32).
-pub(super) const LOCAL_TAX_REGISTRATION: &str = "FC";
+pub(crate) const LOCAL_TAX_REGISTRATION: &str = "FC";
 /// The document type codes (UNTDID 1001) of the additional referenced
 /// documents: a tender or lot (BT-17), an invoiced object (BT-18) and a
 /// supporting document (BG-24).
-pub(super) const TENDER_TYPE: &str = "50";
-pub(super) const SUPPORTING_DOCUMENT_TYPE: &str = "916";
+pub(crate) const TENDER_TYPE: &str = "50";
+pub(crate) const SUPPORTING_DOCUMENT_TYPE: &str = "916";
 /// The name CII requires beside the identifier of a project (BT-11), which
 /// no business term holds; written as the published examples of EN 16931 and
 /// XRechnung write it.
-pub(super) const PROJECT_NAME: &str = "Project reference";
+pub(crate) const PROJECT_NAME: &str = "Project reference";

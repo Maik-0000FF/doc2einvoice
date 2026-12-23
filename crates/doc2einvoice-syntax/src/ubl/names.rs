@@ -153,10 +153,10 @@ pub(super) const TAX_TOTAL: &str = "cac:TaxTotal";
 /// examples of EN 16931 and XRechnung write it.
 pub(super) const LOCAL_TAX_SCHEME: &str = "FC";
 /// The identification scheme of the SEPA creditor identifier (BT-90).
-pub(super) const SEPA_SCHEME: &str = "SEPA";
+pub(crate) const SEPA_SCHEME: &str = "SEPA";
 /// The document type code (UNTDID 1001) of a project reference in a credit
 /// note (BT-11), which has no project reference element.
-pub(super) const PROJECT_TYPE: &str = "50";
+pub(crate) const PROJECT_TYPE: &str = "50";
 /// Separates the subject code of a note (BT-21) from its text, as in
 /// `#AAI#Text`.
-pub(super) const NOTE_SUBJECT_DELIMITER: &str = "#";
+pub(crate) const NOTE_SUBJECT_DELIMITER: &str = "#";

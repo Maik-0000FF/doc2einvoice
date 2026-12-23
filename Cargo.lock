@@ -1121,9 +1121,13 @@ dependencies = [
  "doc2einvoice-validation",
  "iban_validate",
  "quick-xml 0.42.0",
+ "roxmltree",
  "rust_decimal",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "xee-xpath",
+ "xot",
 ]
 
 [[package]]

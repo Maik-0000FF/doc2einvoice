@@ -6,7 +6,7 @@
 //! Each business term goes to the CII element that holds it, in the order the
 //! XML Schema of CII D16B prescribes.
 
-mod names;
+pub(crate) mod names;
 
 use std::io;
 
@@ -68,6 +68,15 @@ fn vat_point_code(code: &str) -> &str {
         .iter()
         .find(|(standard, _)| *standard == code)
         .map_or(code, |(_, written)| written)
+}
+
+/// The code of the standard for one CII writes for the VAT point: the other
+/// way round. A code that is none of those CII writes stays as it is.
+pub(crate) fn standard_vat_point_code(written: &str) -> &str {
+    VAT_POINT_CODES
+        .iter()
+        .find(|(_, code)| *code == written)
+        .map_or(written, |(standard, _)| standard)
 }
 
 /// The first thing CII needs that `invoice` does not have, if any.

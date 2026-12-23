@@ -14,7 +14,7 @@ use rust_decimal::Decimal;
 const UBL_DATE_PATTERN: &str = "%Y-%m-%d";
 
 /// A date as CII writes it, in the date format named by [`CII_DATE_FORMAT`].
-const CII_DATE_PATTERN: &str = "%Y%m%d";
+pub(crate) const CII_DATE_PATTERN: &str = "%Y%m%d";
 
 /// The code of UNTDID 2379 for a date written as CCYYMMDD.
 pub(crate) const CII_DATE_FORMAT: &str = "102";
