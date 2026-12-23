@@ -929,6 +929,11 @@ describe('the check of an e-invoice', () => {
   });
 
   describe('embedded in a PDF', () => {
+    const locale = i18n.locale;
+    afterEach(() => {
+      i18n.locale = locale;
+    });
+
     const pages = (): HTMLElement | null => document.querySelector('.pdf-view__scroller');
     const choice = (text: string): HTMLElement | undefined =>
       [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
@@ -940,7 +945,12 @@ describe('the check of an e-invoice', () => {
     const boxOf = (element: Element | null): DOMRect =>
       element?.getBoundingClientRect() ?? new DOMRect();
 
-    async function openEmbedded(width: number, height = 800): Promise<void> {
+    /** A window with room for both views one below the other, and one with none. */
+    const NARROW = 900;
+    const HIGH = 800;
+    const LOW = 420;
+
+    async function openEmbedded(width: number, height = HIGH): Promise<void> {
       await page.viewport(width, height);
       const check = { ...checkOf('march.pdf', 2), embedded: true };
       toOpen.push({ kind: 'checked', id: 2, check });
@@ -977,6 +987,35 @@ describe('the check of an e-invoice', () => {
       expect(boxOf(pages()).right).toBeLessThanOrEqual(WIDE);
     });
 
+    it('stands both as before within the margin, also once hidden or without room', async () => {
+      const across = (): boolean => boxOf(tree()).right <= boxOf(pages()).left;
+      const view = (): Element | null => document.querySelector('.split-views');
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE, 560);
+      expect(across()).toBe(true);
+      // Now a little wider than high: at first both would stand one below the
+      // other.
+      await page.viewport(WIDE, 740);
+      await expect.poll(() => boxOf(view()).height).toBeGreaterThan(500);
+      const ratio = boxOf(view()).width / boxOf(view()).height;
+      expect(ratio).toBeGreaterThan(1);
+      expect(ratio).toBeLessThan(1.2);
+      await settled();
+      expect(across()).toBe(true);
+      await userEvent.keyboard('{Control>}b{/Control}');
+      await settled();
+      expect(view()).toBeNull();
+      await userEvent.keyboard('{Control>}b{/Control}');
+      await expect.poll(() => seen(pages())).toBe(true);
+      expect(across()).toBe(true);
+      // Without room for both, and with it again.
+      await page.viewport(SLIM, 300);
+      await expect.poll(() => seen(pages())).toBe(false);
+      await page.viewport(WIDE, 740);
+      await expect.poll(() => seen(pages())).toBe(true);
+      expect(across()).toBe(true);
+    });
+
     it('keeps where the line between both was set, for each way of its own', async () => {
       settings.show({ checkView: 'both', checkSplitHeightShare: 700, checkSplitWidthShare: 600 });
       await openEmbedded(WIDE);
@@ -990,16 +1029,15 @@ describe('the check of an e-invoice', () => {
 
     it('keeps the choice of both where they do not fit, and says why it waits', async () => {
       // Room for both only one below the other, and then for neither way.
-      const width = 900;
-      await openEmbedded(width);
+      await openEmbedded(NARROW);
       await press(both());
-      await page.viewport(width, 420);
+      await page.viewport(NARROW, LOW);
       await expect.poll(() => both()?.getAttribute('aria-disabled')).toBe('true');
       expect(chosen()).toBe(i18n.t('xml.title'));
       expect(document.body.textContent).toContain(i18n.t('check.document.bothNoRoom'));
       await press(both());
       expect(pages()).toBeNull();
-      await page.viewport(width, 800);
+      await page.viewport(NARROW, HIGH);
       await expect.poll(chosen).toBe(i18n.t('check.document.both'));
       expect(seen(pages())).toBe(true);
     });
@@ -1012,12 +1050,11 @@ describe('the check of an e-invoice', () => {
         () => document.querySelector<HTMLElement>('.split-views [role="separator"]'),
       ],
     ] as const)('keeps the focus in the document where %s had it', async (_, held) => {
-      const width = 900;
       settings.show({ checkView: 'both' });
-      await openEmbedded(width);
+      await openEmbedded(NARROW);
       held()?.focus();
       expect(document.activeElement).toBe(held());
-      await page.viewport(width, 420);
+      await page.viewport(NARROW, LOW);
       await expect.poll(() => both()?.getAttribute('aria-disabled')).toBe('true');
       await settled();
       expect(document.activeElement).not.toBe(document.body);
@@ -1028,7 +1065,6 @@ describe('the check of an e-invoice', () => {
     it.each(['en', 'de'] as const)(
       'has room for its switch at the least width (%s)',
       async (language) => {
-        const before = i18n.locale;
         i18n.locale = language;
         settings.show({ checkWidthShare: 100 });
         await openEmbedded(WIDE);
@@ -1038,7 +1074,6 @@ describe('the check of an e-invoice', () => {
         expect(back).not.toBeNull();
         expect(boxOf(both() ?? null).right).toBeLessThanOrEqual(boxOf(back).left);
         expect(head?.scrollWidth).toBeLessThanOrEqual(head?.clientWidth ?? 0);
-        i18n.locale = before;
       },
     );
 

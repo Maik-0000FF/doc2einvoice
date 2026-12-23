@@ -7,8 +7,8 @@ import schemes from './bindings/schemes.json';
 
 /**
  * The address the window loads a page of a draft or a check from, drawn
- * `width` pixels wide. The scheme is the one the core answers on; the platform decides how
- * it is written (`page://localhost/...` on Linux and macOS,
+ * `width` pixels wide. The scheme is the one the core answers on; the platform
+ * decides how it is written (`page://localhost/...` on Linux and macOS,
  * `http://page.localhost/...` on Windows), and Tauri's own function knows
  * both.
  */

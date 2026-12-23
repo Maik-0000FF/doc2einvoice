@@ -119,3 +119,18 @@ it('does not choose a segment that is unavailable, and says why', () => {
   expect(checked()).toEqual(['Dark']);
   expect(document.activeElement).toBe(radios()[2]);
 });
+
+it('keeps the focus on a segment that becomes unavailable, and can be left by the keys', () => {
+  value = 'light';
+  flushSync();
+  const light = radios()[1];
+  light?.focus();
+  options = WAITING;
+  value = 'system';
+  flushSync();
+  expect(radios()[1]).toBe(light);
+  expect(document.activeElement).toBe(light);
+  light?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  flushSync();
+  expect(document.activeElement).toBe(radios()[2]);
+});

@@ -7,7 +7,8 @@
 //
 // | In the call                             | The command                      |
 // | --------------------------------------- | -------------------------------- |
-// | its name                                | is one the core has              |
+// | its name                                | is one the core has, and hands   |
+// |                                         | to the window (`lib.rs`)         |
 // | an argument                             | is taken by it, under that name  |
 // | an argument left out                    | may be left out (`Option`)       |
 
@@ -49,9 +50,14 @@ function partsOf(list: string): string[] {
   return parts.map((part) => part.trim()).filter((part) => part !== '');
 }
 
+const CORE = read('../../../src-tauri/src/commands.rs');
+const SOURCES = readdirSync(new URL('.', import.meta.url))
+  .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+  .map((file) => ({ file, text: read(file) }));
+
 const commands = new Map<string, Argument[]>(
   [
-    ...read('../../../src-tauri/src/commands.rs').matchAll(
+    ...CORE.matchAll(
       /#\[tauri::command\][\s\S]*?\npub (?:async )?fn (\w+)\(([\s\S]*?)\)(?: ->[^{]*)? \{/gu,
     ),
   ].map(([, name = '', list = '']) => [
@@ -66,37 +72,37 @@ const commands = new Map<string, Argument[]>(
   ]),
 );
 
-const calls = readdirSync(new URL('.', import.meta.url))
-  .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
-  .flatMap((file) => {
-    const text = read(file);
-    const names = new Map(
-      [...text.matchAll(/const (\w+_COMMAND) = '(\w+)'/gu)].map(([, key = '', name = '']) => [
-        key,
-        name,
-      ]),
-    );
-    return [...text.matchAll(/\binvoke(?:<[^(]*>)?\(\s*(\w+)(?:,\s*\{([\s\S]*?)\})?,?\s*\)/gu)].map(
-      ([, key = '', sent = '']) => ({
-        command: names.get(key) ?? `${file}: ${key}`,
-        sent: partsOf(sent).flatMap((part) =>
-          part.startsWith('...')
-            ? Object.keys(SPREADS[part.slice(3)] ?? { [part]: true })
-            : [/^\w+/u.exec(part)?.[0] ?? part],
-        ),
-      }),
-    );
-  });
+const calls = SOURCES.flatMap(({ file, text }) => {
+  const names = new Map(
+    [...text.matchAll(/const (\w+_COMMAND) = '(\w+)'/gu)].map(([, key = '', name = '']) => [
+      key,
+      name,
+    ]),
+  );
+  return [...text.matchAll(/\binvoke(?:<[^(]*>)?\(\s*(\w+)(?:,\s*\{([\s\S]*?)\})?,?\s*\)/gu)].map(
+    ([, key = '', sent = '']) => ({
+      command: names.get(key) ?? `${file}: ${key}`,
+      sent: partsOf(sent).flatMap((part) =>
+        part.startsWith('...')
+          ? Object.keys(SPREADS[part.slice(3)] ?? { [part]: true })
+          : [/^\w+/u.exec(part)?.[0] ?? part],
+      ),
+    }),
+  );
+});
 
 describe('the calls of the core', () => {
   it('are all found, as the commands are', () => {
-    const written = readdirSync(new URL('.', import.meta.url))
-      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
-      .reduce((count, file) => count + [...read(file).matchAll(/\binvoke[<(]/gu)].length, 0);
-    expect(calls).toHaveLength(written);
-    expect(commands.size).toBe(
-      [...read('../../../src-tauri/src/commands.rs').matchAll(/^#\[tauri::command\]/gmu)].length,
-    );
+    const written = SOURCES.flatMap(({ text }) => [...text.matchAll(/\binvoke[<(]/gu)]);
+    expect(calls).toHaveLength(written.length);
+    expect(commands.size).toBe([...CORE.matchAll(/^#\[tauri::command\]/gmu)].length);
+  });
+
+  it('find every command handed to the window', () => {
+    const [, list = ''] =
+      /generate_handler!\[([\s\S]*?)\]/u.exec(read('../../../src-tauri/src/lib.rs')) ?? [];
+    const handed = [...list.matchAll(/commands::(\w+)/gu)].map(([, name]) => name);
+    expect(handed.toSorted()).toEqual([...commands.keys()].toSorted());
   });
 
   it.each(calls)('$command is sent what it takes', ({ command, sent }) => {

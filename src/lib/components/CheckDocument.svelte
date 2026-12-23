@@ -66,6 +66,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pane,
     dockTools,
     stood = $bindable(),
+    bothStood = $bindable(),
   }: {
     /** The identifier the core holds the check by. */
     id: number;
@@ -83,6 +84,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     dockTools: Snippet<[DockedPane]>;
     /** How the view of the pages stood, to put it up so again. */
     stood?: ViewStand | undefined;
+    /** How both views stood beside each other last, to stand so again. */
+    bothStood?: SplitAxis | undefined;
   } = $props();
 
   const say = i18n.t.bind(i18n);
@@ -114,8 +117,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let chosen = $state<CheckView>(untrack(() => settings.shown.checkView));
   let single = $state<SingleView>(untrack(() => (chosen === 'pdf' ? 'pdf' : 'xml')));
 
-  // How both stood until now, which holds them within the margin of `splitOf`.
-  let stoodBefore: SplitAxis | undefined;
+  // How both stood until now, which holds them within the margin of `splitOf`:
+  // also past a time without room for both, or with the document hidden.
+  let stoodBefore = untrack(() => bothStood);
   const split = $derived.by(() => {
     if (root === undefined) {
       return 'down';
@@ -134,8 +138,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       read(GUTTER),
       stoodBefore,
     );
-    stoodBefore = now;
+    stoodBefore = now ?? stoodBefore;
     return now;
+  });
+  $effect(() => {
+    if (split !== undefined) {
+      bothStood = split;
+    }
   });
   const view = $derived(embedded ? shownView(chosen, single, split) : 'xml');
   const axis = $derived(split ?? 'down');

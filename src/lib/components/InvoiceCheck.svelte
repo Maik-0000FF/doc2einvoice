@@ -72,6 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import PaneHead from './base/PaneHead.svelte';
   import { viewActionOfKey, type ViewStand } from './base/pdf-view.ts';
   import { scrollArea } from './base/scroll-area.ts';
+  import type { SplitAxis } from './base/split.ts';
   import CheckDocument from './CheckDocument.svelte';
   import CheckResult from './CheckResult.svelte';
 
@@ -132,8 +133,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusXml: () => Promise<void>;
     leadsBack: (target: EventTarget | null) => boolean;
   }>();
-  // How the pages of the PDF stood, for when the document is shown again.
+  // How the pages of the PDF stood, and how both views did beside each other,
+  // for when the document is shown again.
   let pagesStood = $state.raw<ViewStand>();
+  let bothStood = $state<SplitAxis>();
 
   // The XML, asked for once it is shown: a check looked at for its verdict
   // alone costs nothing more.
@@ -390,6 +393,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {pane}
     {dockTools}
     bind:stood={pagesStood}
+    bind:bothStood
   />
 {/snippet}
 

@@ -282,7 +282,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function closeSearch(): void {
     finding = false;
     query = '';
-    scroller?.focus();
+    focus();
   }
 
   // A new text looked for starts at its first hit.
