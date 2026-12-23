@@ -515,6 +515,9 @@ pub enum Condition {
     Given(u16),
     /// Both terms are given as amounts, and the two differ.
     Differ(u16, u16),
+    /// A code of the first term is given, and the second does not state the
+    /// same one.
+    CodedApart(u16, u16),
 }
 
 /// Where the rules of a VAT category look for it, by the number their
@@ -589,7 +592,9 @@ const BASE_AND_PERCENTAGE: [(u16, u16); 4] = [
 /// |                                          | (`CATEGORY_SCOPES`)                |
 /// | a rule of a VAT category ending in 01    | none: it demands a VAT breakdown   |
 /// | BR-48                                    | a breakdown of a category but O    |
-/// | BR-53                                    | an accounting currency (BT-6)      |
+/// | BR-53                                    | an accounting currency (BT-6) that |
+/// |                                          | is not that of the invoice (BT-5): |
+/// |                                          | the same one is written once       |
 /// | BR-CO-15                                 | the totals without VAT (BT-109)    |
 /// |                                          | and with it (BT-112) differ: equal |
 /// |                                          | ones add up without a VAT total    |
@@ -628,7 +633,10 @@ pub fn condition_of(duty: &Duty) -> Option<Condition> {
             term: bt::VAT_CATEGORY_CODE,
             codes: NOT_SUBJECT_TO_VAT,
         }),
-        "BR-53" => Some(Condition::Given(bt::VAT_ACCOUNTING_CURRENCY_CODE)),
+        "BR-53" => Some(Condition::CodedApart(
+            bt::VAT_ACCOUNTING_CURRENCY_CODE,
+            bt::INVOICE_CURRENCY_CODE,
+        )),
         "BR-CO-15" => Some(Condition::Differ(
             bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
             bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,

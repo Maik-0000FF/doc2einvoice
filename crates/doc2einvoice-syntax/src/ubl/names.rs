@@ -18,8 +18,8 @@ pub(super) const XMLNS_CAC: &str = "xmlns:cac";
 pub(super) const XMLNS_CBC: &str = "xmlns:cbc";
 
 // Root elements.
-pub(super) const INVOICE: &str = "Invoice";
-pub(super) const CREDIT_NOTE: &str = "CreditNote";
+pub(crate) const INVOICE: &str = "Invoice";
+pub(crate) const CREDIT_NOTE: &str = "CreditNote";
 
 // Attributes.
 pub(super) const NAME: &str = "name";
@@ -35,7 +35,7 @@ pub(super) const AMOUNT: &str = "cbc:Amount";
 pub(super) const BASE_AMOUNT: &str = "cbc:BaseAmount";
 pub(super) const BASE_QUANTITY: &str = "cbc:BaseQuantity";
 pub(super) const BUYER_REFERENCE: &str = "cbc:BuyerReference";
-pub(super) const CHARGE_INDICATOR: &str = "cbc:ChargeIndicator";
+pub(crate) const CHARGE_INDICATOR: &str = "cbc:ChargeIndicator";
 pub(super) const CHARGE_TOTAL_AMOUNT: &str = "cbc:ChargeTotalAmount";
 pub(super) const CITY_NAME: &str = "cbc:CityName";
 pub(super) const COMPANY_ID: &str = "cbc:CompanyID";
@@ -54,7 +54,7 @@ pub(super) const ELECTRONIC_MAIL: &str = "cbc:ElectronicMail";
 pub(super) const EMBEDDED_DOCUMENT_BINARY_OBJECT: &str = "cbc:EmbeddedDocumentBinaryObject";
 pub(super) const END_DATE: &str = "cbc:EndDate";
 pub(super) const ENDPOINT_ID: &str = "cbc:EndpointID";
-pub(super) const ID: &str = "cbc:ID";
+pub(crate) const ID: &str = "cbc:ID";
 pub(super) const IDENTIFICATION_CODE: &str = "cbc:IdentificationCode";
 pub(super) const INVOICE_TYPE_CODE: &str = "cbc:InvoiceTypeCode";
 pub(super) const INVOICED_QUANTITY: &str = "cbc:InvoicedQuantity";
@@ -65,7 +65,7 @@ pub(super) const LINE_EXTENSION_AMOUNT: &str = "cbc:LineExtensionAmount";
 pub(super) const LINE_ID: &str = "cbc:LineID";
 pub(super) const MULTIPLIER_FACTOR_NUMERIC: &str = "cbc:MultiplierFactorNumeric";
 pub(super) const NAME_ELEMENT: &str = "cbc:Name";
-pub(super) const NOTE: &str = "cbc:Note";
+pub(crate) const NOTE: &str = "cbc:Note";
 pub(super) const PAYABLE_AMOUNT: &str = "cbc:PayableAmount";
 pub(super) const PAYABLE_ROUNDING_AMOUNT: &str = "cbc:PayableRoundingAmount";
 pub(super) const PAYMENT_DUE_DATE: &str = "cbc:PaymentDueDate";
@@ -94,7 +94,7 @@ pub(super) const VALUE: &str = "cbc:Value";
 
 // Aggregate components.
 pub(super) const ACCOUNTING_CUSTOMER_PARTY: &str = "cac:AccountingCustomerParty";
-pub(super) const ACCOUNTING_SUPPLIER_PARTY: &str = "cac:AccountingSupplierParty";
+pub(crate) const ACCOUNTING_SUPPLIER_PARTY: &str = "cac:AccountingSupplierParty";
 pub(super) const ADDITIONAL_DOCUMENT_REFERENCE: &str = "cac:AdditionalDocumentReference";
 pub(super) const ADDITIONAL_ITEM_PROPERTY: &str = "cac:AdditionalItemProperty";
 pub(super) const ADDRESS: &str = "cac:Address";
@@ -126,16 +126,16 @@ pub(super) const ORDER_REFERENCE: &str = "cac:OrderReference";
 pub(super) const ORIGIN_COUNTRY: &str = "cac:OriginCountry";
 pub(super) const ORIGINATOR_DOCUMENT_REFERENCE: &str = "cac:OriginatorDocumentReference";
 pub(super) const PARTY: &str = "cac:Party";
-pub(super) const PARTY_IDENTIFICATION: &str = "cac:PartyIdentification";
+pub(crate) const PARTY_IDENTIFICATION: &str = "cac:PartyIdentification";
 pub(super) const PARTY_LEGAL_ENTITY: &str = "cac:PartyLegalEntity";
 pub(super) const PARTY_NAME: &str = "cac:PartyName";
 pub(super) const PARTY_TAX_SCHEME: &str = "cac:PartyTaxScheme";
 pub(super) const PAYEE_FINANCIAL_ACCOUNT: &str = "cac:PayeeFinancialAccount";
-pub(super) const PAYEE_PARTY: &str = "cac:PayeeParty";
+pub(crate) const PAYEE_PARTY: &str = "cac:PayeeParty";
 pub(super) const PAYER_FINANCIAL_ACCOUNT: &str = "cac:PayerFinancialAccount";
 pub(super) const PAYMENT_MANDATE: &str = "cac:PaymentMandate";
 pub(super) const PAYMENT_MEANS: &str = "cac:PaymentMeans";
-pub(super) const PAYMENT_TERMS: &str = "cac:PaymentTerms";
+pub(crate) const PAYMENT_TERMS: &str = "cac:PaymentTerms";
 pub(super) const POSTAL_ADDRESS: &str = "cac:PostalAddress";
 pub(super) const PRICE: &str = "cac:Price";
 pub(super) const PROJECT_REFERENCE: &str = "cac:ProjectReference";
@@ -144,19 +144,21 @@ pub(super) const SELLERS_ITEM_IDENTIFICATION: &str = "cac:SellersItemIdentificat
 pub(super) const STANDARD_ITEM_IDENTIFICATION: &str = "cac:StandardItemIdentification";
 pub(super) const TAX_CATEGORY: &str = "cac:TaxCategory";
 pub(super) const TAX_REPRESENTATIVE_PARTY: &str = "cac:TaxRepresentativeParty";
-pub(super) const TAX_SCHEME: &str = "cac:TaxScheme";
+pub(crate) const TAX_SCHEME: &str = "cac:TaxScheme";
 pub(super) const TAX_SUBTOTAL: &str = "cac:TaxSubtotal";
 pub(super) const TAX_TOTAL: &str = "cac:TaxTotal";
 
 // Fixed values.
 /// The tax scheme of a local tax registration (BT-32), as the published
 /// examples of EN 16931 and XRechnung write it.
-pub(super) const LOCAL_TAX_SCHEME: &str = "FC";
+pub(crate) const LOCAL_TAX_SCHEME: &str = "FC";
 /// The identification scheme of the SEPA creditor identifier (BT-90).
-pub(super) const SEPA_SCHEME: &str = "SEPA";
+pub(crate) const SEPA_SCHEME: &str = "SEPA";
 /// The document type code (UNTDID 1001) of a project reference in a credit
 /// note (BT-11), which has no project reference element.
-pub(super) const PROJECT_TYPE: &str = "50";
+pub(crate) const PROJECT_TYPE: &str = "50";
 /// Separates the subject code of a note (BT-21) from its text, as in
 /// `#AAI#Text`.
-pub(super) const NOTE_SUBJECT_DELIMITER: &str = "#";
+pub(crate) const NOTE_SUBJECT_DELIMITER: &str = "#";
+/// How many letters every code of a subject has (UNTDID 4451).
+pub(crate) const NOTE_SUBJECT_LENGTH: usize = 3;

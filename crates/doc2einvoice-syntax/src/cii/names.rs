@@ -19,7 +19,7 @@ pub(super) const XMLNS_UDT: &str = "xmlns:udt";
 pub(super) const XMLNS_QDT: &str = "xmlns:qdt";
 
 // Document structure.
-pub(super) const CROSS_INDUSTRY_INVOICE: &str = "rsm:CrossIndustryInvoice";
+pub(crate) const CROSS_INDUSTRY_INVOICE: &str = "rsm:CrossIndustryInvoice";
 pub(super) const EXCHANGED_DOCUMENT_CONTEXT: &str = "rsm:ExchangedDocumentContext";
 pub(super) const EXCHANGED_DOCUMENT: &str = "rsm:ExchangedDocument";
 pub(super) const SUPPLY_CHAIN_TRADE_TRANSACTION: &str = "rsm:SupplyChainTradeTransaction";
@@ -77,7 +77,7 @@ pub(super) const COUNTRY_ID: &str = "ram:CountryID";
 pub(super) const COUNTRY_SUB_DIVISION_NAME: &str = "ram:CountrySubDivisionName";
 pub(super) const CREDITOR_REFERENCE_ID: &str = "ram:CreditorReferenceID";
 pub(super) const DEFINED_TRADE_CONTACT: &str = "ram:DefinedTradeContact";
-pub(super) const DESCRIPTION: &str = "ram:Description";
+pub(crate) const DESCRIPTION: &str = "ram:Description";
 pub(super) const DESIGNATED_PRODUCT_CLASSIFICATION: &str = "ram:DesignatedProductClassification";
 pub(super) const DESPATCH_ADVICE_REFERENCED_DOCUMENT: &str = "ram:DespatchAdviceReferencedDocument";
 pub(super) const DIRECT_DEBIT_MANDATE_ID: &str = "ram:DirectDebitMandateID";
@@ -131,7 +131,7 @@ pub(super) const RECEIVABLE_ACCOUNTING_ACCOUNT: &str =
     "ram:ReceivableSpecifiedTradeAccountingAccount";
 pub(super) const RECEIVING_ADVICE_REFERENCED_DOCUMENT: &str =
     "ram:ReceivingAdviceReferencedDocument";
-pub(super) const REFERENCE_TYPE_CODE: &str = "ram:ReferenceTypeCode";
+pub(crate) const REFERENCE_TYPE_CODE: &str = "ram:ReferenceTypeCode";
 pub(super) const ROUNDING_AMOUNT: &str = "ram:RoundingAmount";
 pub(super) const SELLER_ASSIGNED_ID: &str = "ram:SellerAssignedID";
 pub(super) const SELLER_ORDER_REFERENCED_DOCUMENT: &str = "ram:SellerOrderReferencedDocument";
@@ -146,7 +146,7 @@ pub(super) const SPECIFIED_LINE_TRADE_SETTLEMENT: &str = "ram:SpecifiedLineTrade
 pub(super) const SPECIFIED_PROCURING_PROJECT: &str = "ram:SpecifiedProcuringProject";
 pub(super) const SPECIFIED_TAX_REGISTRATION: &str = "ram:SpecifiedTaxRegistration";
 pub(super) const SPECIFIED_TRADE_ALLOWANCE_CHARGE: &str = "ram:SpecifiedTradeAllowanceCharge";
-pub(super) const SPECIFIED_TRADE_PAYMENT_TERMS: &str = "ram:SpecifiedTradePaymentTerms";
+pub(crate) const SPECIFIED_TRADE_PAYMENT_TERMS: &str = "ram:SpecifiedTradePaymentTerms";
 pub(super) const SPECIFIED_TRADE_PRODUCT: &str = "ram:SpecifiedTradeProduct";
 pub(super) const SPECIFIED_TRADE_SETTLEMENT_HEADER_MONETARY_SUMMATION: &str =
     "ram:SpecifiedTradeSettlementHeaderMonetarySummation";
@@ -163,22 +163,22 @@ pub(super) const TAX_TOTAL_AMOUNT: &str = "ram:TaxTotalAmount";
 pub(super) const TELEPHONE_UNIVERSAL_COMMUNICATION: &str = "ram:TelephoneUniversalCommunication";
 pub(super) const TOTAL_PREPAID_AMOUNT: &str = "ram:TotalPrepaidAmount";
 pub(super) const TRADING_BUSINESS_NAME: &str = "ram:TradingBusinessName";
-pub(super) const TYPE_CODE: &str = "ram:TypeCode";
+pub(crate) const TYPE_CODE: &str = "ram:TypeCode";
 pub(super) const URI_ID: &str = "ram:URIID";
 pub(super) const URI_UNIVERSAL_COMMUNICATION: &str = "ram:URIUniversalCommunication";
 pub(super) const VALUE: &str = "ram:Value";
 
 // Fixed values.
 /// The scheme of a VAT identifier in a tax registration.
-pub(super) const VAT_REGISTRATION: &str = "VA";
+pub(crate) const VAT_REGISTRATION: &str = "VA";
 /// The scheme of a local tax registration (BT-32).
-pub(super) const LOCAL_TAX_REGISTRATION: &str = "FC";
+pub(crate) const LOCAL_TAX_REGISTRATION: &str = "FC";
 /// The document type codes (UNTDID 1001) of the additional referenced
 /// documents: a tender or lot (BT-17), an invoiced object (BT-18) and a
 /// supporting document (BG-24).
-pub(super) const TENDER_TYPE: &str = "50";
-pub(super) const SUPPORTING_DOCUMENT_TYPE: &str = "916";
+pub(crate) const TENDER_TYPE: &str = "50";
+pub(crate) const SUPPORTING_DOCUMENT_TYPE: &str = "916";
 /// The name CII requires beside the identifier of a project (BT-11), which
 /// no business term holds; written as the published examples of EN 16931 and
 /// XRechnung write it.
-pub(super) const PROJECT_NAME: &str = "Project reference";
+pub(crate) const PROJECT_NAME: &str = "Project reference";

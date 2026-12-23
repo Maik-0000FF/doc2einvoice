@@ -5,10 +5,11 @@
 //! it in their own elements.
 
 use doc2einvoice_model::{
-    Amount, CreditTransfer, Invoice, ItemClassification, PaymentInstructions,
+    Amount, CreditTransfer, CurrencyCode, Invoice, ItemClassification, PaymentInstructions,
 };
 use iban::{Iban, IbanLike};
 
+use crate::error::Gap;
 use crate::names::{LIST_ID, LIST_VERSION_ID};
 use crate::xml::{Attribute, optional_attribute};
 
@@ -65,9 +66,53 @@ pub(crate) fn payment_means(payment: &PaymentInstructions) -> Vec<PaymentMeans<'
         .collect()
 }
 
+/// The currency the VAT is accounted in (BT-6), where it is another than that of
+/// the invoice: the same one again is refused by the rules (BR-53 of CII,
+/// PEPPOL-EN16931-R005 of XRechnung), and says nothing the invoice does not.
+pub(crate) fn accounting_currency(invoice: &Invoice) -> Option<&CurrencyCode> {
+    invoice
+        .vat_accounting_currency
+        .as_ref()
+        .filter(|currency| **currency != invoice.currency)
+}
+
+/// What the VAT total in the accounting currency (BT-111) lacks to be written.
+///
+/// | Total in it | Accounting currency (BT-6) | VAT total (BT-110) | Result      |
+/// |-------------|----------------------------|--------------------|-------------|
+/// | none        | any                        | any                | nothing     |
+/// | given       | none                       | any                | the currency |
+/// | given       | another than the invoice's | any                | nothing     |
+/// | given       | that of the invoice        | the same amount    | nothing: it is written once |
+/// | given       | that of the invoice        | another amount     | the totals differ |
+/// | given       | that of the invoice        | none               | it stands alone |
+pub(crate) fn vat_total_gap(invoice: &Invoice) -> Option<Gap> {
+    let in_it = invoice.totals.vat_total_in_accounting_currency?;
+    if invoice.vat_accounting_currency.is_none() {
+        return Some(Gap::AccountingCurrencyMissing);
+    }
+    if accounting_currency(invoice).is_some() {
+        return None;
+    }
+    match invoice.totals.vat_total {
+        Some(total) if total == in_it => None,
+        Some(_) => Some(Gap::VatTotalsDiffer),
+        None => Some(Gap::AccountingTotalAlone),
+    }
+}
+
 /// The VAT totals with the currency each is stated in: the total in the
 /// invoice currency (BT-110), and the total in the VAT accounting currency
-/// (BT-111) where both it and its currency (BT-6) are given.
+/// (BT-111) where both it and its currency (BT-6) are given, and that is
+/// another one ([`accounting_currency`]). That nothing is left out this way is
+/// seen to before ([`vat_total_gap`]).
+///
+/// | Invoice currency | Accounting currency | Total in it | Written          |
+/// |------------------|---------------------|-------------|------------------|
+/// | EUR              | none                | any         | the one in EUR   |
+/// | EUR              | SEK                 | none        | the one in EUR   |
+/// | EUR              | SEK                 | given       | both             |
+/// | EUR              | EUR                 | given       | the one in EUR   |
 pub(crate) fn vat_totals(invoice: &Invoice) -> Vec<(Amount, &str)> {
     let totals = &invoice.totals;
     let in_invoice_currency = totals
@@ -75,7 +120,7 @@ pub(crate) fn vat_totals(invoice: &Invoice) -> Vec<(Amount, &str)> {
         .map(|total| (total, invoice.currency.as_str()));
     let in_accounting_currency = totals
         .vat_total_in_accounting_currency
-        .zip(invoice.vat_accounting_currency.as_ref())
+        .zip(accounting_currency(invoice))
         .map(|(total, currency)| (total, currency.as_str()));
     in_invoice_currency
         .into_iter()

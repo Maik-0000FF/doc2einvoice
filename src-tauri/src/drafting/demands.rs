@@ -518,7 +518,9 @@ fn conditions_itself(term: u16, profile: Profile) -> bool {
         .any(|condition| match condition {
             Condition::Coded { terms, .. } => terms.contains(&term),
             Condition::CodedOther { term: named, .. } | Condition::Given(named) => named == term,
-            Condition::Differ(one, other) => one == term || other == term,
+            Condition::Differ(one, other) | Condition::CodedApart(one, other) => {
+                one == term || other == term
+            }
         })
 }
 
@@ -673,6 +675,9 @@ fn contexts_of(
 /// | differ                            | of its first term is an amount |
 /// |                                   | other than one of its second   |
 /// |                                   | term beside it                 |
+/// | coded apart                       | of its first term states a     |
+/// |                                   | code no value of its second    |
+/// |                                   | term beside it states          |
 ///
 /// Codes are compared as the rules compare them: without the space around
 /// them, in capitals. Amounts are compared by their value: 100 is 100.00. A
@@ -698,6 +703,13 @@ fn met_at(condition: Condition, entries: &[Entry]) -> Vec<Vec<Occurrence>> {
                             .filter_map(|other| amount_value(&other.text))
                             .any(|other| other != amount)
                     })
+            }
+            Condition::CodedApart(term, beside) => {
+                entry.term == term
+                    && !entries
+                        .iter()
+                        .filter(|other| other.term == beside && other.within == entry.within)
+                        .any(|other| code(other) == code(entry))
             }
         })
         .map(|entry| entry.within.clone())
@@ -1021,6 +1033,19 @@ mod tests {
         assert!(places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY));
         let places = of_invoice(&demanded_places(&[], Profile::En16931));
         assert!(!places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY));
+        // In the currency of the invoice it is the total of the invoice.
+        for (currency, demanded) in [("SEK", true), ("eur ", false)] {
+            let entries = [
+                coded(bt::INVOICE_CURRENCY_CODE, currency, Vec::new()),
+                coded(bt::VAT_ACCOUNTING_CURRENCY_CODE, "EUR", Vec::new()),
+            ];
+            let places = of_invoice(&demanded_places(&entries, Profile::En16931));
+            assert_eq!(
+                places.contains(&bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY),
+                demanded,
+                "{currency}"
+            );
+        }
     }
 
     /// The totals without and with VAT, and whether the VAT total is demanded.
@@ -1248,10 +1273,20 @@ mod tests {
                 Some(Condition::Differ(one, other)) => {
                     let [first, second] = DIFFERENT_AMOUNTS;
                     codes.entry(one).or_default().push(first);
-                    codes.entry(other).or_default().push(second);
+                    codes.entry(other).or_default().extend([second, first]);
+                }
+                Some(Condition::CodedApart(one, other)) => {
+                    codes.entry(one).or_default().push(OTHER_CODE);
+                    codes.entry(one).or_default().push(ANY_VALUE);
+                    codes.entry(other).or_default().push(ANY_VALUE);
                 }
                 None => {}
             }
+        }
+        // Several rules name the same code.
+        for met in codes.values_mut() {
+            let mut seen = BTreeSet::new();
+            met.retain(|code| seen.insert(*code));
         }
         codes
     }
@@ -1264,15 +1299,15 @@ mod tests {
     const DIFFERENT_AMOUNTS: [&str; 2] = ["100.00", "119.00"];
     /// How many occurrences of each repeatable group the drafts below use.
     const OCCURRENCES: usize = 2;
-    /// How many drafts are made of the values below.
-    const DRAFTS: u64 = 24;
     /// How many of the values in a hundred a draft holds, in turn: sparse ones,
     /// where a value is often the last of its group, and full ones.
     const DENSITIES: [u64; 4] = [5, 15, 40, 80];
 
-    /// A value of every term at every occurrence the drafts use, the terms a
-    /// condition looks at once with each code it names.
-    fn every_value() -> Vec<Entry> {
+    /// A value of every term at every occurrence the drafts use. The codes a
+    /// condition looks at are dealt out to the occurrences in turn, beginning
+    /// with the one at `first`: a term that stands once has another one with
+    /// each, so that two terms also state the same code.
+    fn every_value(first: usize) -> Vec<Entry> {
         let codes = condition_codes();
         let mut entries = Vec::new();
         for term in &TERMS {
@@ -1292,7 +1327,7 @@ mod tests {
             }
             let texts = codes.get(&term.number).cloned().unwrap_or(vec![ANY_VALUE]);
             for (index, within) in withins.into_iter().enumerate() {
-                let text = texts[index % texts.len()];
+                let text = texts[(first + index) % texts.len()];
                 entries.push(coded(term.number, text, within));
             }
         }
@@ -1319,11 +1354,46 @@ mod tests {
 
     /// The drafts made of values of every term, each with the number it is
     /// picked by.
+    ///
+    /// Each code of a condition has its turn at every occurrence, with every
+    /// density.
     fn drafts_of_every_term() -> impl Iterator<Item = (u64, Vec<Entry>)> {
-        let pool = every_value();
-        (0..DRAFTS)
-            .zip(DENSITIES.into_iter().cycle())
-            .map(move |(seed, percent)| (seed, some_of(&pool, seed, percent)))
+        let turns = condition_codes().values().map(Vec::len).max().unwrap_or(1);
+        (0..turns)
+            .flat_map(|first| DENSITIES.map(|percent| (first, percent)))
+            .zip(0..)
+            .map(|((first, percent), seed)| (seed, some_of(&every_value(first), seed, percent)))
+    }
+
+    /// Among those drafts are both answers to the conditions that compare two
+    /// terms, and every code of a means of payment a rule asks for.
+    #[test]
+    fn the_drafts_meet_each_condition_and_fail_it() {
+        let drafts: Vec<Vec<Entry>> = drafts_of_every_term().map(|(_, entries)| entries).collect();
+        let text = |entries: &[Entry], term: u16| {
+            let entry = entries.iter().find(|entry| entry.term == term)?;
+            Some(entry.text.clone())
+        };
+        for (one, other) in [
+            (bt::VAT_ACCOUNTING_CURRENCY_CODE, bt::INVOICE_CURRENCY_CODE),
+            (
+                bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            ),
+        ] {
+            let equal: BTreeSet<bool> = drafts
+                .iter()
+                .filter_map(|entries| Some(text(entries, one)? == text(entries, other)?))
+                .collect();
+            assert_eq!(equal, BTreeSet::from([false, true]), "BT-{one}, BT-{other}");
+        }
+        let means: BTreeSet<String> = drafts
+            .iter()
+            .filter_map(|entries| text(entries, bt::PAYMENT_MEANS_TYPE_CODE))
+            .collect();
+        for code in &condition_codes()[&bt::PAYMENT_MEANS_TYPE_CODE] {
+            assert!(means.contains(*code), "{code}");
+        }
     }
 
     /// The quick judgement answers as the slow one, for every place of many
@@ -1538,7 +1608,9 @@ mod tests {
                 Condition::CodedOther { term: named, .. } | Condition::Given(named) => {
                     named == term
                 }
-                Condition::Differ(one, other) => one == term || other == term,
+                Condition::Differ(one, other) | Condition::CodedApart(one, other) => {
+                    one == term || other == term
+                }
             })
     }
 

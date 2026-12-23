@@ -76,8 +76,11 @@ SPDX-License-Identifier = "Apache-2.0"
 
 # The path of each business term in UBL and CII, extracted from the mapping
 # stylesheets of the XRechnung visualisation published by KoSIT (version
-# 2026-08-31) and joined into full paths; changed from the original by that
-# extraction.
+# 2026-08-31) and joined into full paths. Changed from the original by that
+# extraction, and in what a path takes: the code of a kind of document is
+# compared as a text, the discount of a price in CII is no charge, and the VAT
+# identifiers of the seller and of the tax representative in CII are told by
+# their scheme as that of the buyer is.
 [[annotations]]
 path = "crates/doc2einvoice-syntax/data/bindings.tsv"
 precedence = "override"
@@ -88,8 +91,9 @@ SPDX-License-Identifier = "Apache-2.0"
 # XRechnung visualisation published by KoSIT (version 2026-10-13,
 # src/xsl/l10n/de.xml). Changed from the original: a label that names a term
 # only within its group, such as "Name" or "PLZ", carries the group, a few
-# labels are written out or made exact, and the names of BT-128, BT-160 and
-# BT-161, which the original lacks, are added.
+# labels are written out or made exact, BT-111 names its currency as BT-6 does,
+# and the names of BT-128, BT-160 and BT-161, which the original lacks, are
+# added.
 [[annotations]]
 path = "src/lib/i18n/terms/de.json"
 precedence = "override"

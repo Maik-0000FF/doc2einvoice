@@ -6,12 +6,12 @@
 //! Each business term goes to the UBL element that holds it, in the order the
 //! XML Schema of UBL 2.1 prescribes.
 
-mod names;
+pub(crate) mod names;
 
 use std::io;
 
 use doc2einvoice_model::{
-    Amount, Buyer, Contact, DocumentAdjustment, Invoice, InvoiceLine, ItemInformation,
+    Amount, Buyer, Contact, DocumentAdjustment, Invoice, InvoiceLine, InvoiceNote, ItemInformation,
     LineAdjustment, OptionalSchemeIdentifier, Payee, PaymentInstructions, Percentage, Period,
     PostalAddress, PriceDetails, Seller, SupportingDocument, TaxRepresentative, VatBreakdown,
     VatCategory, VatPoint,
@@ -94,10 +94,8 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
     if invoice.totals.vat_total.is_none() {
         return Some(Gap::VatTotalMissing);
     }
-    if invoice.totals.vat_total_in_accounting_currency.is_some()
-        && invoice.vat_accounting_currency.is_none()
-    {
-        return Some(Gap::AccountingCurrencyMissing);
+    if let Some(gap) = shared::vat_total_gap(invoice) {
+        return Some(gap);
     }
     if lines().any(|line| line.price.gross_price.is_some() && line.price.discount.is_none()) {
         return Some(Gap::GrossPriceWithoutDiscount);
@@ -123,9 +121,18 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
     if invoice
         .notes
         .iter()
-        .any(|note| note.subject_code.is_none() && reads_like_subject(&note.text))
+        .any(|note| subject_of(note).is_none() && reads_like_subject(&note.text))
     {
         return Some(Gap::NoteTextLikeSubject);
+    }
+    // Written, any other code would be read as part of the text.
+    if invoice
+        .notes
+        .iter()
+        .filter_map(subject_of)
+        .any(|code| !is_subject(code))
+    {
+        return Some(Gap::NoteSubjectNoCode);
     }
     None
 }
@@ -133,18 +140,50 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
 /// Whether `text` begins as a note with a subject is written, `#Subject#`:
 /// a receiver would read a subject from it.
 ///
-/// | Text                | Reads like a subject |
-/// |---------------------|----------------------|
-/// | `#AAI#Text`         | yes                  |
-/// | `#3#`               | yes                  |
-/// | `#3 Teillieferung`  | no, no second `#`    |
-/// | `##Text`            | no, nothing between  |
-/// | `Text #AAI#`        | no, not at the start |
-/// | `#`                 | no                   |
+/// A code has three letters.
+///
+/// | Text                 | Reads like a subject |
+/// |----------------------|----------------------|
+/// | `#AAI#Text`          | yes                  |
+/// | the same behind spaces | yes: a receiver may leave them out |
+/// | the same behind a no-break space | no: it is part of the text |
+/// | `#3#`                | no, one letter       |
+/// | `#1 of 2, see #4711` | no, too many         |
+/// | `#3 Teillieferung`   | no, no second `#`    |
+/// | `##Text`             | no, nothing between  |
+/// | `Text #AAI#`         | no, not at the start |
+/// | `#`                  | no                   |
 fn reads_like_subject(text: &str) -> bool {
-    text.strip_prefix(n::NOTE_SUBJECT_DELIMITER)
-        .and_then(|rest| rest.find(n::NOTE_SUBJECT_DELIMITER))
-        .is_some_and(|end| end > 0)
+    subject_and_text(text).is_some()
+}
+
+/// The subject a note begins with and the text after it: a code between its
+/// marks is one by its length, as the rules tell it (BR-CL-08).
+pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
+    note.trim_start_matches(format::WHITE_SPACE)
+        .strip_prefix(n::NOTE_SUBJECT_DELIMITER)
+        .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
+        .filter(|(subject, _)| is_subject(subject))
+}
+
+/// Whether a code of a subject is told from the text behind it: by its length,
+/// and as it has no space and none of the marks around it.
+///
+/// | Code          | Told |
+/// |---------------|------|
+/// | `AAI`         | yes  |
+/// | `AI`, `AAAI`  | no   |
+/// | `A#B`, `A B`, three spaces | no |
+fn is_subject(code: &str) -> bool {
+    code.chars().count() == n::NOTE_SUBJECT_LENGTH
+        && !code.contains(n::NOTE_SUBJECT_DELIMITER)
+        && !code.contains(char::is_whitespace)
+}
+
+/// The subject of a note, where it has one that is not blank: a blank one is
+/// none, and is not written.
+fn subject_of(note: &InvoiceNote) -> Option<&str> {
+    given(note.subject_code.as_ref().map(|code| code.0.as_str()))
 }
 
 /// The attribute that names the scheme of an identifier, if it has one.
@@ -186,7 +225,7 @@ impl UblWriter<'_> {
             self.tax_point_date(xml)?;
         }
         xml.text(n::DOCUMENT_CURRENCY_CODE, &[], self.currency)?;
-        if let Some(currency) = &invoice.vat_accounting_currency {
+        if let Some(currency) = shared::accounting_currency(invoice) {
             xml.text(n::TAX_CURRENCY_CODE, &[], currency.as_str())?;
         }
         xml.optional_text(
@@ -313,11 +352,9 @@ impl UblWriter<'_> {
 
     fn notes(&self, xml: &mut Xml) -> io::Result<()> {
         for note in &self.invoice.notes {
-            // A blank subject is none, and must not leave its delimiters
-            // behind. A note without a text is refused before anything is
-            // written (`shared::blank_required_value`).
-            let subject = note.subject_code.as_ref().map(|code| code.0.as_str());
-            let text = match given(subject) {
+            // A note without a text is refused before anything is written
+            // (`shared::blank_required_value`).
+            let text = match subject_of(note) {
                 Some(code) => format!(
                     "{d}{code}{d}{text}",
                     d = n::NOTE_SUBJECT_DELIMITER,
@@ -503,10 +540,12 @@ impl UblWriter<'_> {
     }
 
     /// The payment instructions (BG-16): one `PaymentMeans` for each account
-    /// to transfer to, or a single one if there is none.
+    /// to transfer to, or a single one if there is none. The text of the means
+    /// (BT-82) is written with the first: an invoice has one (UBL-SR-46).
     fn payment_means(&self, xml: &mut Xml, payment: &PaymentInstructions) -> io::Result<()> {
-        let code_attributes = optional_attribute(n::NAME, payment.means_text.as_deref());
         for shared::PaymentMeans { account, first } in shared::payment_means(payment) {
+            let means_text = payment.means_text.as_deref().filter(|_| first);
+            let code_attributes = optional_attribute(n::NAME, means_text);
             xml.element(n::PAYMENT_MEANS, &[], |xml| {
                 xml.text(
                     n::PAYMENT_MEANS_CODE,
@@ -984,7 +1023,12 @@ mod tests {
     fn notes_read_like_a_subject_as_their_table_says() {
         for (text, subject) in [
             ("#AAI#Text", true),
-            ("#3#", true),
+            ("  #AAI#Text", true),
+            ("\u{a0}#AAI#Text", false),
+            ("#   #Text", false),
+            ("#A B#Text", false),
+            ("#3#", false),
+            ("#1 of 2, see #4711", false),
             ("#3 Teillieferung", false),
             ("##Text", false),
             ("Text #AAI#", false),

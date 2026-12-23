@@ -104,6 +104,23 @@ pub enum GapView {
     SeveralPrecedingInvoices,
     /// A note without a subject begins as one with a subject is written.
     NoteLikeSubject,
+    /// The subject of a note is no code of three characters.
+    NoteSubject,
+    /// Two VAT totals differ though they are in one currency.
+    VatTotals {
+        /// The total of the invoice.
+        total: String,
+        /// The total for its accounting.
+        accounting: String,
+    },
+    /// The VAT total is given for the accounting alone, though that is in the
+    /// currency of the invoice.
+    VatTotalAlone {
+        /// The total of the invoice, which is not given.
+        total: String,
+        /// The total for its accounting.
+        accounting: String,
+    },
 }
 
 /// The identifier of a term, such as `BT-14`.
@@ -140,6 +157,15 @@ impl From<Gap> for GapView {
             Gap::SeveralPrecedingInvoices => Self::SeveralPrecedingInvoices,
             Gap::DiscountWithoutGrossPrice => needs(bt::ITEM_PRICE_DISCOUNT, bt::ITEM_GROSS_PRICE),
             Gap::NoteTextLikeSubject => Self::NoteLikeSubject,
+            Gap::NoteSubjectNoCode => Self::NoteSubject,
+            Gap::VatTotalsDiffer => Self::VatTotals {
+                total: term(bt::INVOICE_TOTAL_VAT_AMOUNT),
+                accounting: term(bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY),
+            },
+            Gap::AccountingTotalAlone => Self::VatTotalAlone {
+                total: term(bt::INVOICE_TOTAL_VAT_AMOUNT),
+                accounting: term(bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY),
+            },
             Gap::BlankRequiredValue(needed) => Self::Lacks {
                 needed: needed.to_owned(),
             },
@@ -629,10 +655,14 @@ mod tests {
             Gap::AccountingCurrencyMissing,
             Gap::DiscountWithoutGrossPrice,
             Gap::BlankRequiredValue("BT-27"),
+            Gap::VatTotalsDiffer,
+            Gap::AccountingTotalAlone,
         ] {
             let named = match GapView::from(gap) {
                 GapView::Needs { given, needed } => vec![given, needed],
                 GapView::Lacks { needed } => vec![needed],
+                GapView::VatTotals { total, accounting }
+                | GapView::VatTotalAlone { total, accounting } => vec![total, accounting],
                 _ => Vec::new(),
             };
             assert!(!named.is_empty(), "{gap:?}");

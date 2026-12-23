@@ -3,7 +3,7 @@
 
 [package]
 name = "doc2einvoice-syntax"
-description = "Writing an invoice of the EN 16931 model as UBL 2.1 or as UN/CEFACT Cross Industry Invoice D16B."
+description = "Writing an invoice of the EN 16931 model as UBL 2.1 or as UN/CEFACT Cross Industry Invoice D16B, and reading one of either."
 version.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -19,10 +19,14 @@ iban_validate.workspace = true
 quick-xml.workspace = true
 rust_decimal.workspace = true
 thiserror.workspace = true
+xee-xpath.workspace = true
+xot.workspace = true
 
 [dev-dependencies]
 doc2einvoice-validation.workspace = true
-xee-xpath.workspace = true
+roxmltree.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
