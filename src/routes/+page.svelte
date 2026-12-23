@@ -589,8 +589,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       running: false,
     },
     // What stands beside the work: the PDF beside a draft, and by the same
-    // button and key the document beside the result of a check. Under the start page
-    // neither is seen, so nothing is shown or hidden there.
+    // button and key the document beside the result of a check. Under the
+    // start page neither is seen, so nothing is shown or hidden there.
     togglePdf:
       activeCheck === undefined
         ? {

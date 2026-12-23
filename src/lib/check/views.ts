@@ -19,26 +19,40 @@ export interface SplitLeast {
 }
 
 /**
+ * How much wider than high the room is before both stand side by side. In a
+ * window as large as at first it is about as wide as high: a few pixels would
+ * turn them over, and moving the gutter would do so again and again.
+ */
+const WIDE_FROM = 1.2;
+
+/**
  * How both views stand in the room there is: along its longer side, so that
  * neither becomes a narrow strip, and the other way where only that one fits.
  *
  * | Room                                  | Both stand                        |
  * | ------------------------------------- | --------------------------------- |
- * | wider than high, room for both across | side by side                      |
- * | wider than high, room only down       | one below the other               |
+ * | `WIDE_FROM` times as wide as high, or | side by side                      |
+ * | wider, room for both across           |                                   |
+ * | wider than high, but less so          | as they stood before; at first    |
+ * |                                       | one below the other               |
+ * | wide, room only down                  | one below the other               |
  * | as high as wide, or higher            | one below the other               |
  * | the same, room only across            | side by side                      |
  * | room for neither way                  | not: only one of them is shown    |
  * | nothing laid out yet                  | one below the other: nothing      |
  * |                                       | gives way before there is a size  |
+ *
+ * @param before how both stood until now
  */
 export function splitOf(
   width: number,
   height: number,
   least: Readonly<Record<SplitAxis, SplitLeast>>,
   gutter: number,
+  before?: SplitAxis,
 ): SplitAxis | undefined {
-  const ways: readonly SplitAxis[] = width > height ? ['across', 'down'] : ['down', 'across'];
+  const wide = before === 'across' ? width > height : width >= height * WIDE_FROM && width > 0;
+  const ways: readonly SplitAxis[] = wide ? ['across', 'down'] : ['down', 'across'];
   const length = { across: width, down: height };
   return ways.find((way) => paneFits(length[way], least[way].xml, gutter, least[way].pdf));
 }

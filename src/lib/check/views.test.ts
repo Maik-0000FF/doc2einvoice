@@ -22,6 +22,16 @@ it.each([
   expect(splitOf(width, height, LEAST, GUTTER)).toBe(way);
 });
 
+it('turns both over only with some room to spare, and back only past the middle', () => {
+  const turned = (width: number, before?: 'across' | 'down'): string | undefined =>
+    splitOf(width, 600, LEAST, GUTTER, before);
+  expect(turned(610)).toBe('down');
+  expect(turned(719, 'down')).toBe('down');
+  expect(turned(720, 'down')).toBe('across');
+  expect(turned(610, 'across')).toBe('across');
+  expect(turned(600, 'across')).toBe('down');
+});
+
 it('splits across where the room is higher than wide, but too low for both', () => {
   const low = { ...LEAST, down: { xml: 400, pdf: 400 } };
   expect(splitOf(600, 700, low, GUTTER)).toBe('across');

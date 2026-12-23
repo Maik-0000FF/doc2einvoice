@@ -79,8 +79,8 @@ paneFolded: PaneFolded,
  */
 checkPlace: PdfPlace, 
 /**
- * The share of the document in the width of a check, in thousandths, while it
- * stands beside the result.
+ * The share of the document in the width of a check, in thousandths, while
+ * it stands beside the result.
  */
 checkWidthShare: number, 
 /**

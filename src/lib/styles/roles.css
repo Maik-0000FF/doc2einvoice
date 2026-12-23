@@ -775,7 +775,7 @@
   --xml-pane-min-width: 240px;
   --xml-pane-min-height: 160px;
   /* With the switch of its views beside its name and its tools. */
-  --document-pane-min-width: 340px;
+  --document-pane-min-width: 380px;
 
   /* ---- XmlView.svelte ---- */
 

@@ -21,6 +21,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | searched (`openSearch`)                  | the view with the focus, or   |
   // |                                          | the only one; else the XML    |
   // | the pages cannot be shown                | a note in their place         |
+  // | what has the focus goes, as the pages    | the focus on the view that is |
+  // | where both no longer fit                 | left                          |
   //
   // The XML stays while the pages alone are seen, unseen and out of reach, so
   // that it keeps its place, what is folded and what was searched for. The
@@ -112,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let chosen = $state<CheckView>(untrack(() => settings.shown.checkView));
   let single = $state<SingleView>(untrack(() => (chosen === 'pdf' ? 'pdf' : 'xml')));
 
+  // How both stood until now, which holds them within the margin of `splitOf`.
+  let stoodBefore: SplitAxis | undefined;
   const split = $derived.by(() => {
     if (root === undefined) {
       return 'down';
@@ -123,7 +127,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       xml: read(LEAST[way].xml),
       pdf: read(LEAST[way].pdf),
     });
-    return splitOf(width, height, { across: least('across'), down: least('down') }, read(GUTTER));
+    const now = splitOf(
+      width,
+      height,
+      { across: least('across'), down: least('down') },
+      read(GUTTER),
+      stoodBefore,
+    );
+    stoodBefore = now;
+    return now;
   });
   const view = $derived(embedded ? shownView(chosen, single, split) : 'xml');
   const axis = $derived(split ?? 'down');
@@ -143,7 +155,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     openSearch: () => Promise<void>;
     focus: () => void;
   } | null>();
-  let pdfView = $state<{ openSearch: () => Promise<void> } | null>();
+  let pdfView = $state<{ openSearch: () => Promise<void>; focus: () => void } | null>();
 
   // The pages of the PDF, asked for once they are to be seen; null where they
   // cannot be shown.
@@ -161,6 +173,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (view !== 'xml') {
       untrack(() => void askPages());
     }
+  });
+
+  // The focus in a view, or on the line between both, does not fall to the
+  // page as that goes. One moved elsewhere meanwhile is left alone.
+  $effect.pre(() => {
+    const next = view;
+    untrack(() => {
+      const pane = root;
+      if (pane?.contains(document.activeElement) === true) {
+        void tick().then(() => {
+          const now = document.activeElement;
+          const lost = now === null || now === document.body || now.closest('[inert]') !== null;
+          if (!lost) {
+            return;
+          }
+          const left = next === 'pdf' ? pdfView : xmlView;
+          if (left !== undefined && left !== null) {
+            left.focus();
+          } else {
+            pane.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+          }
+        });
+      }
+    });
   });
 
   /** Shows the XML, in place of the pages where they are seen alone. */
@@ -265,7 +301,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if !embedded}
     {@render title(viewTools)}
   {:else if viewTools !== undefined}
-    <div class="document__tools">{@render viewTools()}</div>
+    <div class="document__tools pane-head">{@render viewTools()}</div>
   {/if}
   {#if missed !== undefined}
     <div class="document__note">

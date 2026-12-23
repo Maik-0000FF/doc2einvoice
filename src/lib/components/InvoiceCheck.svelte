@@ -111,13 +111,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const FOLD_OF_SETTING: Readonly<Record<CheckFolded, DockFold>> = {
     none: 'none',
     result: 'main',
-    document: 'aside',
+    xml: 'aside',
   };
   const SETTING_OF_FOLD: Readonly<Record<DockFold, CheckFolded>> = {
     none: 'none',
     main: 'result',
-    aside: 'document',
+    aside: 'xml',
   };
+
   // What cannot be kept stays shown, and is kept with the next change.
   function keepArrangement(change: Partial<Settings>): void {
     settings.keepNow(change).catch(() => undefined);

@@ -13,6 +13,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | pointed at                                      | its hint says why    |
   // | clicked                                         | nothing              |
   // | next by the keys                                | passed over          |
+  // | becomes so with the focus on it                 | keeps the focus: it  |
+  // |                                                 | is the same element  |
   import { tabKey } from './tabs.ts';
   import Tooltip from './Tooltip.svelte';
 
@@ -85,15 +87,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {onkeydown}
 >
   {#each options as option, at (option.value)}
-    {#if option.unavailable === undefined}
-      {@render segment(option, at)}
-    {:else}
-      <Tooltip text={option.unavailable}>
-        {#snippet children(describedBy: string)}
-          {@render segment(option, at, describedBy)}
-        {/snippet}
-      </Tooltip>
-    {/if}
+    <Tooltip text={option.unavailable ?? ''} quiet={option.unavailable === undefined}>
+      {#snippet children(describedBy: string)}
+        {@render segment(option, at, option.unavailable === undefined ? undefined : describedBy)}
+      {/snippet}
+    </Tooltip>
   {/each}
 </div>
 

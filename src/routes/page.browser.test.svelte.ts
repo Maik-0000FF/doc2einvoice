@@ -1004,6 +1004,44 @@ describe('the check of an e-invoice', () => {
       expect(seen(pages())).toBe(true);
     });
 
+    it.each([
+      ['the pages', () => pages()],
+      ['the switch', () => both()],
+      [
+        'the line between',
+        () => document.querySelector<HTMLElement>('.split-views [role="separator"]'),
+      ],
+    ] as const)('keeps the focus in the document where %s had it', async (_, held) => {
+      const width = 900;
+      settings.show({ checkView: 'both' });
+      await openEmbedded(width);
+      held()?.focus();
+      expect(document.activeElement).toBe(held());
+      await page.viewport(width, 420);
+      await expect.poll(() => both()?.getAttribute('aria-disabled')).toBe('true');
+      await settled();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.closest('.document, .split-views')).not.toBeNull();
+      expect(document.activeElement?.closest('[inert]')).toBeNull();
+    });
+
+    it.each(['en', 'de'] as const)(
+      'has room for its switch at the least width (%s)',
+      async (language) => {
+        const before = i18n.locale;
+        i18n.locale = language;
+        settings.show({ checkWidthShare: 100 });
+        await openEmbedded(WIDE);
+        await press(place());
+        const head = document.querySelector('.document .pane-title');
+        const back = document.querySelector(`.document [aria-label="${i18n.t('check.xml.back')}"]`);
+        expect(back).not.toBeNull();
+        expect(boxOf(both() ?? null).right).toBeLessThanOrEqual(boxOf(back).left);
+        expect(head?.scrollWidth).toBeLessThanOrEqual(head?.clientWidth ?? 0);
+        i18n.locale = before;
+      },
+    );
+
     it('leads a finding to the XML, in place of the pages seen alone', async () => {
       settings.show({ checkView: 'pdf' });
       await openEmbedded(WIDE);

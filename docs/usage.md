@@ -373,12 +373,13 @@ tab or Ctrl+B hides the document and shows it again.
 
 An XML of more than 200 000 lines is checked, but not shown.
 
-Of an invoice embedded in a PDF the pages can be shown as well: **XML**, **PDF** or
-**Both** above the document. Both stand side by side in a wide pane and one below
-the other in a high one; the line between them moves. Where the pane is too small
-for both, one of them is shown until there is room again. A finding always leads to
-the XML. Ctrl+F searches the one with the focus, and otherwise the XML. The pages
-are there to be compared by eye: nothing is compared by the program.
+Of an invoice embedded in a PDF the pages can be shown as well: **XML**, **PDF**
+or **Both** above the document. Both stand side by side in a pane clearly wider
+than high and one below the other in any other; the line between them moves. Where
+the pane is too small for both, one of them is shown until there is room again. A
+finding always leads to the XML. Ctrl+F searches the one with the focus, or the
+only one shown, and otherwise the XML. The pages are there to be compared by eye:
+nothing is compared by the program.
 
 Of a PDF only the embedded e-invoice is checked, not whether the printed pages
 show the same. The result says so.

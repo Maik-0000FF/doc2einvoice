@@ -125,8 +125,8 @@ pub enum MarkColor {
 }
 
 /// Where the second pane stands beside the first: the PDF beside the form of
-/// a draft, the document beside the result of a check. The first takes the rest, on
-/// the other side.
+/// a draft, the document beside the result of a check. The first takes the
+/// rest, on the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -167,9 +167,9 @@ pub enum CheckFolded {
     None,
     /// The result.
     Result,
-    /// The document that was checked. Settings written before its PDF was
-    /// shown there name it by its XML.
-    #[serde(alias = "xml")]
+    /// The document that was checked; settings name it by its XML, as they
+    /// did before its PDF was shown there.
+    #[serde(rename = "xml")]
     Document,
 }
 
@@ -315,8 +315,8 @@ pub struct Settings {
     pub pane_folded: PaneFolded,
     /// Where the document stands beside the result of a check.
     pub check_place: PdfPlace,
-    /// The share of the document in the width of a check, in thousandths, while it
-    /// stands beside the result.
+    /// The share of the document in the width of a check, in thousandths, while
+    /// it stands beside the result.
     pub check_width_share: u16,
     /// The same in the height, while it stands above or below.
     pub check_height_share: u16,
