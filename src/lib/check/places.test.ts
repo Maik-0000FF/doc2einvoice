@@ -3,7 +3,7 @@
 
 import { expect, it } from 'vitest';
 
-import { placeNames } from './places.ts';
+import { namesOfPlaces, placeNames } from './places.ts';
 
 // The table of placeNames, row by row.
 it.each([
@@ -22,9 +22,35 @@ it.each([
   [['/Invoice[1]/Note[1]/node()[1]'], ['Note']],
   [['/Invoice[1]'], ['Invoice']],
   [
+    ['/Invoice[1]/ID[1]', '/Invoice[1]/Line[1]/ID[1]', '/Invoice[1]/ID[1]/@scheme'],
+    ['Invoice › ID', 'Line › ID', 'Invoice › ID'],
+  ],
+  [
+    ['/Invoice[1]/Line[3]/Name[1]', '/Invoice[1]/Line[3]/Item[1]/Name[1]'],
+    ['Line 3 › Name', 'Line 3 › Item › Name'],
+  ],
+  [
+    ['/Invoice[1]/A[1]/B[1]/ID[1]', '/Invoice[1]/C[1]/B[1]/ID[1]', '/Invoice[1]/D[1]'],
+    ['A › B › ID', 'C › B › ID', 'D'],
+  ],
+  // Two prefixes, which the names leave out: nothing more tells them apart.
+  [
+    ['/Invoice[1]/a:ID[1]', '/Invoice[1]/b:ID[1]'],
+    ['ID', 'ID'],
+  ],
+  [
     ['/', ''],
     [undefined, undefined],
   ],
 ])('names %j', (locations, names) => {
   expect(placeNames(locations)).toEqual(names);
+});
+
+it('names the places of thousands of findings at once', () => {
+  const findings = Array.from({ length: 5000 }, (_, at) => ({
+    location: `/Invoice[1]/Line[${String(at + 1)}]/ID[1]`,
+  }));
+  const names = namesOfPlaces(findings);
+  expect(names.size).toBe(findings.length);
+  expect(findings.map((finding) => names.get(finding)).at(-1)).toBe('Line 5000 › ID');
 });

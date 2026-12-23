@@ -50,7 +50,8 @@ pub struct XmlLineView {
     pub depth: usize,
     /// The line its element ends on: itself, but for one that is open.
     pub end: usize,
-    /// The tag it begins with, as far as it is shown at first.
+    /// The tag it begins with, as far as it is shown at first. A value in it
+    /// may have line breaks.
     pub head: String,
     /// How long that tag is.
     pub head_length: usize,
@@ -144,7 +145,7 @@ impl XmlOutcome {
                             depth: line.depth,
                             end: line.end,
                             head_length: units(&head),
-                            head: shortened(&head).to_owned(),
+                            head: beginning(&head).to_owned(),
                             value_length: units(value),
                             value: shortened(value).to_owned(),
                             tail: cut.tail(line).into_owned(),
@@ -203,10 +204,17 @@ fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// The beginning of a text: up to its first line break, and to
+/// The first [`SHOWN_CHARS`] of a text, or all of a shorter one.
+fn beginning(text: &str) -> &str {
+    text.char_indices()
+        .nth(SHOWN_CHARS)
+        .map_or(text, |(at, _)| &text[..at])
+}
+
+/// The beginning of a value: up to its first line break, and to
 /// [`SHOWN_CHARS`].
 ///
-/// | Text                                 | Shown at first               |
+/// | Value                                | Shown at first               |
 /// |--------------------------------------|------------------------------|
 /// | short, on one line                   | all of it                    |
 /// | exactly as long as is shown          | all of it                    |
@@ -214,12 +222,8 @@ fn units(text: &str) -> usize {
 /// | with a line break                    | what stands before it        |
 /// | empty                                | nothing                      |
 fn shortened(text: &str) -> &str {
-    let end = text
-        .char_indices()
-        .enumerate()
-        .find(|(count, (_, letter))| *count == SHOWN_CHARS || matches!(letter, '\n' | '\r'))
-        .map_or(text.len(), |(_, (at, _))| at);
-    &text[..end]
+    let text = beginning(text);
+    text.find(['\n', '\r']).map_or(text, |end| &text[..end])
 }
 
 #[cfg(test)]
@@ -248,7 +252,7 @@ mod tests {
     #[test]
     fn a_line_tells_how_long_its_parts_are() {
         let document = format!("<a><b>{}😀</b></a>", "x".repeat(SHOWN_CHARS));
-        let cut = XmlLines::of(&document);
+        let cut = XmlLines::of(document);
         let XmlOutcome::Lines { lines } = XmlOutcome::of(cut.as_ref()) else {
             unreachable!("the document is cut into lines")
         };
@@ -261,6 +265,12 @@ mod tests {
         );
         assert_eq!(lines[1].value.len(), SHOWN_CHARS);
         assert_eq!(lines[1].value_length, SHOWN_CHARS + 2);
+        // The tag of an attribute with a break in its value is not cut there.
+        let cut = XmlLines::of("<a b=\"1\n2\"/>");
+        let XmlOutcome::Lines { lines } = XmlOutcome::of(cut.as_ref()) else {
+            unreachable!("the document is cut into lines")
+        };
+        assert_eq!(lines[0].head, "<a b=\"1\n2\"/>");
         assert!(matches!(
             XmlOutcome::of(Err(&LinesError::TooMany)),
             XmlOutcome::TooMany { .. }

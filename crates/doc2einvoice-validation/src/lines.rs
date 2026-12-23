@@ -5,20 +5,21 @@
 //! depth, an element that holds only text on one line with it.
 //!
 //! The lines are cut from the document itself, so every name and every value
-//! stands in them as the document writes it. Only a line break inside a tag
-//! becomes a space, and the white space between tags gives way to the
-//! indentation.
+//! stands in them as the document writes it. Only a line break between the
+//! attributes of a tag becomes a space, and the white space between tags gives
+//! way to the indentation.
 //!
 //! A line also knows the place of its element as the findings of a check name
 //! it, the rules by local names (`/Invoice[1]/InvoiceLine[2]`), the XML Schema
-//! by names as the document writes them (`/Invoice[1]/cac:InvoiceLine[2]`). Both
-//! count among the siblings of the same name in the same namespace. So a finding leads to
-//! the line it is about ([`XmlLines::place`]), without anything reading the
-//! document a second time in a way of its own.
+//! by names as the document writes them (`/Invoice[1]/cac:InvoiceLine[2]`).
+//! Both count among the siblings of the same name in the same namespace. So a
+//! finding leads to the line it is about ([`XmlLines::place`]), without
+//! anything reading the document a second time in a way of its own.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use xmlparser::{ElementEnd, Token, Tokenizer};
 
@@ -35,6 +36,9 @@ const INDENTATION: &str = "  ";
 /// The prefix of the attributes that declare a namespace, and the one name of
 /// the attribute that declares the default one.
 const NAMESPACE_PREFIX: &str = "xmlns";
+
+/// The white space that would part a tag into several lines, or tear it apart.
+const BREAKS: [char; 3] = ['\n', '\r', '\t'];
 
 const COMMENT_START: &str = "<!--";
 const COMMENT_END: &str = "-->";
@@ -123,10 +127,11 @@ pub struct Hit {
     pub to: usize,
 }
 
-/// A document cut into lines.
+/// A document cut into lines. The text is shared with whoever holds the
+/// document: an invoice with its attachments takes megabytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XmlLines {
-    text: String,
+    text: Arc<str>,
     lines: Vec<Line>,
 }
 
@@ -150,7 +155,13 @@ impl XmlLines {
     ///
     /// Refused where [`crate::specification_identifier`] refuses it as
     /// malformed or nested too deeply, and beyond [`MAX_LINES`].
-    pub fn of(document: &str) -> Result<Self, LinesError> {
+    pub fn of(document: impl Into<Arc<str>>) -> Result<Self, LinesError> {
+        let text = document.into();
+        let lines = Self::cut(&text)?;
+        Ok(Self { text, lines })
+    }
+
+    fn cut(document: &str) -> Result<Vec<Line>, LinesError> {
         nesting::parse(document).map_err(LinesError::Document)?;
         let mut cutter = Cutter::default();
         for token in Tokenizer::from(document) {
@@ -162,10 +173,7 @@ impl XmlLines {
                 return Err(LinesError::TooMany);
             }
         }
-        Ok(Self {
-            text: document.to_owned(),
-            lines: cutter.lines,
-        })
+        Ok(cutter.lines)
     }
 
     /// The lines, in their order.
@@ -396,14 +404,42 @@ fn between(text: &str, from: usize, to: usize) -> &str {
     text.get(from..to).unwrap_or_default()
 }
 
-/// A tag on one line: a line break in it, with the white space around it,
-/// becomes a space.
+/// A tag on one line: a line break between its attributes, with the white
+/// space around it, becomes a space. A value in quotes stays as it is written.
+///
+/// | Tag                                     | On one line                    |
+/// |-----------------------------------------|--------------------------------|
+/// | `<a b="1">`, `<a  b="1">`               | as it is written               |
+/// | a break or a tab before an attribute,   | one space                      |
+/// | with any white space around it          |                                |
+/// | several spaces, a break or a tab in a   | as they are written            |
+/// | value, in quotes of either kind         |                                |
+/// | the other quote in a value              | a part of the value            |
+/// | an instruction with a single quote      | as it is written from there on |
 fn on_one_line(tag: &str) -> Cow<'_, str> {
-    if tag.contains(['\n', '\r', '\t']) {
-        Cow::Owned(tag.split_whitespace().collect::<Vec<_>>().join(" "))
-    } else {
-        Cow::Borrowed(tag)
+    if !tag.contains(BREAKS) {
+        return Cow::Borrowed(tag);
     }
+    let mut line = String::with_capacity(tag.len());
+    let mut quote = None;
+    let mut rest = tag;
+    while let Some(letter) = rest.chars().next() {
+        if quote.is_none() && letter.is_whitespace() {
+            let after = rest.trim_start();
+            let space = &rest[..rest.len() - after.len()];
+            line.push_str(if space.contains(BREAKS) { " " } else { space });
+            rest = after;
+            continue;
+        }
+        match quote {
+            Some(open) if open == letter => quote = None,
+            None if matches!(letter, '"' | '\'') => quote = Some(letter),
+            _ => {}
+        }
+        line.push(letter);
+        rest = &rest[letter.len_utf8()..];
+    }
+    Cow::Owned(line)
 }
 
 /// An element whose end is not read yet.
@@ -602,7 +638,7 @@ impl<'a> Cutter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hit, LineKind, LinesError, MAX_LINES, Place, Position, XmlLines};
+    use super::{Hit, LineKind, LinesError, MAX_LINES, Place, Position, XmlLines, on_one_line};
 
     fn cut(document: &str) -> XmlLines {
         XmlLines::of(document).unwrap_or_else(|error| unreachable!("{error:?}"))
@@ -654,6 +690,23 @@ mod tests {
             ),
         ] {
             assert_eq!(shown(document), expected, "{document}");
+        }
+    }
+
+    // The table of on_one_line, row by row.
+    #[test]
+    fn a_tag_stands_on_one_line_with_its_values_as_written() {
+        for (tag, expected) in [
+            ("<a  b=\"1\">", "<a  b=\"1\">"),
+            ("<a \r\n\t b=\"1\"\tc='2'\n>", "<a b=\"1\" c='2' >"),
+            (
+                "<a\n b=\"A  B\tC\nD\"\n c='x  y'>",
+                "<a b=\"A  B\tC\nD\" c='x  y'>",
+            ),
+            ("<a\n b=\"it's\"\n c=\"1\">", "<a b=\"it's\" c=\"1\">"),
+            ("<?p it's\n x?>", "<?p it's\n x?>"),
+        ] {
+            assert_eq!(on_one_line(tag), expected, "{tag:?}");
         }
     }
 
@@ -751,9 +804,9 @@ mod tests {
     fn what_is_not_read_is_not_cut() {
         assert!(matches!(XmlLines::of("<a>"), Err(LinesError::Document(_))));
         let many = |count: usize| format!("<a>{}</a>", "<b/>".repeat(count));
-        assert!(XmlLines::of(&many(MAX_LINES - 2)).is_ok());
+        assert!(XmlLines::of(many(MAX_LINES - 2)).is_ok());
         assert!(matches!(
-            XmlLines::of(&many(MAX_LINES - 1)),
+            XmlLines::of(many(MAX_LINES - 1)),
             Err(LinesError::TooMany)
         ));
     }

@@ -14,6 +14,7 @@ import type { XmlHits } from '#lib/ipc/bindings/XmlHits.ts';
 import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
 import type { XmlPosition } from '#lib/ipc/bindings/XmlPosition.ts';
 
+import { SEARCH_PAUSE_MS } from './xml-view.ts';
 import XmlView from './XmlView.svelte';
 
 const GROUPS = 20_000;
@@ -53,6 +54,15 @@ let component:
 let copied: [XmlPosition, XmlPosition][];
 let left: number;
 let hits: XmlHits;
+/** How the searches are answered, where not at once with `hits`. */
+let answer: ((asked: string) => Promise<XmlHits>) | undefined;
+/** What the search was asked for, in order. */
+let searched: string[];
+let copies: boolean;
+/** The tag shown whole, where one is cut. */
+let wholeTag: string | null;
+/** Settles when the value asked for is given. */
+let given: Promise<unknown>;
 
 const tree = (): HTMLElement => {
   const found = target.querySelector<HTMLElement>('[role="tree"]');
@@ -81,6 +91,13 @@ async function settled(): Promise<void> {
   await tick();
   flushSync();
 }
+/** Waits until the typing paused and what was searched for is answered. */
+async function searchedFor(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, SEARCH_PAUSE_MS));
+  await settled();
+}
+const copyNow = (): boolean =>
+  tree().dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true }));
 const command = (key: string): Promise<void> => userEvent.keyboard(`{Control>}${key}{/Control}`);
 
 async function show(lines: readonly XmlLineView[]): Promise<void> {
@@ -88,11 +105,15 @@ async function show(lines: readonly XmlLineView[]): Promise<void> {
     target,
     props: {
       lines,
-      value: () => Promise.resolve(LONG),
-      search: () => Promise.resolve(hits),
+      value: () => given.then(() => LONG),
+      tag: () => Promise.resolve(wholeTag),
+      search: (asked: string) => {
+        searched.push(asked);
+        return answer?.(asked) ?? Promise.resolve(hits);
+      },
       copy: (from: XmlPosition, to: XmlPosition) => {
         copied.push([from, to]);
-        return Promise.resolve(true);
+        return Promise.resolve(copies);
       },
       say: i18n.t.bind(i18n),
       head: createRawSnippet(() => ({ render: () => '<div>XML</div>' })),
@@ -112,6 +133,11 @@ beforeEach(async () => {
   copied = [];
   left = 0;
   hits = { count: 0, hits: [] };
+  answer = undefined;
+  searched = [];
+  copies = true;
+  wholeTag = null;
+  given = Promise.resolve();
 });
 
 afterEach(() => {
@@ -218,7 +244,9 @@ describe('an XML of many lines', () => {
     await command('f');
     await settled();
     await userEvent.keyboard('9000');
-    await settled();
+    await searchedFor();
+    // The document is searched once the typing pauses, not for each letter.
+    expect(searched).toEqual(['9000']);
     expect(inSight(rowOf('<ID>9000</ID>'))).toBe(true);
     expect(target.querySelector('[data-found="now"]')?.textContent).toBe('9000');
     expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
@@ -250,13 +278,186 @@ describe('a long value', () => {
     await show(lines);
     await component?.openSearch();
     await userEvent.keyboard('fghij');
-    await settled();
+    await searchedFor();
     const mark = target.querySelector('[data-found="now"]');
     expect(mark?.textContent).toBe('fghij');
     const box = mark?.getBoundingClientRect();
     expect(box?.right).toBeLessThanOrEqual(tree().getBoundingClientRect().right);
     expect(box?.left).toBeGreaterThanOrEqual(tree().getBoundingClientRect().left);
   });
+});
+
+describe('a search', () => {
+  const at = (group: number): XmlHits['hits'][number] => ({
+    line: 1 + group * 3 + 1,
+    from: 4,
+    to: 5,
+  });
+
+  it('says that there are more places than it leads to', async () => {
+    hits = { count: 9000, hits: [at(1), at(2)] };
+    await show(LINES);
+    await component?.openSearch();
+    await userEvent.keyboard('1');
+    await searchedFor();
+    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: '2+' }));
+  });
+
+  it('keeps what a newer search found when an older one fails', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    answer = (asked) =>
+      asked === '1'
+        ? new Promise((_, reject) => {
+            fail = reject;
+          })
+        : Promise.resolve({ count: 1, hits: [at(12)] });
+    await show(LINES);
+    await component?.openSearch();
+    await userEvent.keyboard('1');
+    await searchedFor();
+    await userEvent.keyboard('2');
+    await searchedFor();
+    fail(new Error('late'));
+    await settled();
+    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
+  });
+
+  it('stays at the hit stepped to last, though one before it opens later', async () => {
+    const long = [
+      line('open', 0, 2, '<a>'),
+      line('whole', 1, 1, '<File>', LONG.slice(0, 200), '</File>', LONG.length),
+      line('close', 0, 2, '', '', '</a>'),
+    ];
+    let give: (value: unknown) => void = () => undefined;
+    given = new Promise((resolve) => {
+      give = resolve;
+    });
+    hits = {
+      count: 2,
+      hits: [
+        { line: 1, from: 700, to: 705 },
+        { line: 2, from: 2, to: 3 },
+      ],
+    };
+    await show(long);
+    await component?.openSearch();
+    await userEvent.keyboard('a');
+    await searchedFor();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    give(undefined);
+    await settled();
+    expect(rowOf('</a>').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('opens a tag that is cut for a hit in it, and by a press on "…"', async () => {
+    const full = `<a ${Array.from({ length: 30 }, (_, part) => `name${String(part)}="value"`).join(' ')}>`;
+    wholeTag = full;
+    const cut = [
+      { ...line('open', 0, 2, full.slice(0, 200)), headLength: full.length },
+      line('whole', 1, 1, '<b>', '1', '</b>'),
+      line('close', 0, 2, '', '', '</a>'),
+    ];
+    const from = full.indexOf('name29');
+    hits = { count: 1, hits: [{ line: 0, from, to: from + 6 }] };
+    await show(cut);
+    expect(rows()).toHaveLength(3);
+    target.querySelector<HTMLButtonElement>('[data-gap="cut"]')?.click();
+    await settled();
+    expect(rows().length).toBeGreaterThan(3);
+    expect(document.activeElement).toBe(tree());
+    // Folded, the tag is cut again; the search opens it by itself.
+    await userEvent.keyboard('{ArrowLeft}');
+    await settled();
+    expect(rows()).toHaveLength(1);
+    await component?.openSearch();
+    await userEvent.keyboard('name29');
+    await searchedFor();
+    const mark = target.querySelector('[data-found="now"]');
+    expect(mark?.textContent).toBe('name29');
+  });
+});
+
+describe('the focus', () => {
+  it('is on the view after a press on a mark, also once that mark is far away', async () => {
+    await show(LINES);
+    rowOf('<Line>').querySelector<HTMLButtonElement>('.control-xml-fold')?.click();
+    await settled();
+    expect(document.activeElement).toBe(tree());
+    await userEvent.keyboard('{End}');
+    await settled();
+    expect(document.activeElement).toBe(tree());
+    expect(rowOf('</Invoice>').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('is on the view after "…", which goes with the press', async () => {
+    await show(LINES);
+    tree().focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowLeft}');
+    await settled();
+    target.querySelector<HTMLButtonElement>('[data-gap="folded"]')?.click();
+    await settled();
+    expect(document.activeElement).toBe(tree());
+  });
+});
+
+it('keeps the row a selection ends on, at the very end of a part of a value', async () => {
+  const lines = [
+    ...LINES.slice(0, 1),
+    line('whole', 1, 1, '<File>', LONG.slice(0, 200), '</File>', LONG.length),
+    ...Array.from({ length: 2000 }, (_, at) => line('whole', 1, at + 2, '<Part/>')),
+    line('close', 0, 2002, '', '', '</Invoice>'),
+  ];
+  await show(lines);
+  target.querySelector<HTMLButtonElement>('[data-gap="long"]')?.click();
+  await settled();
+  const part = rows()[2]?.querySelector('[data-from]')?.firstChild;
+  if (part === null || part === undefined) {
+    throw new Error('no part');
+  }
+  const length = part.textContent?.length ?? 0;
+  window.getSelection()?.setBaseAndExtent(part, 0, part, length);
+  await settled();
+  tree().scrollTop = tree().scrollHeight;
+  await settled();
+  expect(part.isConnected).toBe(true);
+  expect(window.getSelection()?.toString()).toHaveLength(length);
+});
+
+it('says that a text could not be copied, until the selection is gone', async () => {
+  copies = false;
+  await show(LINES);
+  tree().focus();
+  await command('a');
+  await settled();
+  copyNow();
+  await settled();
+  expect(target.querySelector('[role="alert"]')?.textContent).toContain(i18n.t('xml.copyFailed'));
+  window.getSelection()?.removeAllRanges();
+  await settled();
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('shows a line whole that lay under the bar across, and moves nothing around the view', async () => {
+  const wide = [
+    line('open', 0, 101, '<a>'),
+    ...Array.from({ length: 100 }, (_, at) => line('whole', 1, at + 1, `<b${'x'.repeat(180)}/>`)),
+    line('close', 0, 101, '', '', '</a>'),
+  ];
+  const outer = document.createElement('div');
+  outer.style.cssText = 'height: 200px; overflow: auto';
+  target.before(outer);
+  outer.append(target);
+  await show(wide);
+  const bar = target.querySelector('.scroll-bar--x');
+  for (let at = 0; at < 40; at += 1) {
+    await component?.reveal(at);
+    const row = target.querySelector(`[data-row="${String(at)}"]`)?.getBoundingClientRect();
+    expect(row?.bottom).toBeLessThanOrEqual((bar?.getBoundingClientRect().top ?? 0) + 1);
+  }
+  expect(outer.scrollTop).toBe(0);
+  document.body.append(target);
+  outer.remove();
 });
 
 it('draws every row at its place, no letters over those of the next', async () => {

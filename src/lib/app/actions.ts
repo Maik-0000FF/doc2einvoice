@@ -24,6 +24,7 @@ import Scaling from '@lucide/svelte/icons/scaling';
 import Save from '@lucide/svelte/icons/save';
 import SaveAll from '@lucide/svelte/icons/save-all';
 import Moon from '@lucide/svelte/icons/moon';
+import PanelRight from '@lucide/svelte/icons/panel-right';
 import Plus from '@lucide/svelte/icons/plus';
 import Redo from '@lucide/svelte/icons/redo-2';
 import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -542,8 +543,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabView',
     groups: [
-      // The panes of a draft beside the form: the PDF, then the history below.
-      { label: 'app.groupPdf', icon: FileText, items: ['togglePdf'], stays: 1 },
+      // The pane beside the work, the PDF of a draft or the XML of a check;
+      // then the history below.
+      { label: 'app.groupPanes', icon: PanelRight, items: ['togglePdf'], stays: 1 },
       { label: 'app.groupHistory', icon: History, items: ['historyBar'] },
       { label: 'app.groupMarks', icon: Highlighter, items: ['markFill', 'markFrame'] },
       // They are switched while working, so the group stays longest.
@@ -671,8 +673,8 @@ const DIALOG_ACTIONS: readonly AppAction[] = ['zoomOut', 'zoomReset', 'zoomIn'];
  * | Ctrl+o (Caps) | no          | available, not running   | open   |
  * | Ctrl+Shift+O  | no          | available, not running   | check  |
  * | Ctrl+Shift+o (Caps) | no    | available, not running   | check  |
- * | Ctrl+B        | no          | a draft is shown         | togglePdf |
- * | Ctrl+B        | no          | no draft                 | none   |
+ * | Ctrl+B        | no          | a draft or a check is shown | togglePdf |
+ * | Ctrl+B        | no          | neither, or the start page | none   |
  * | Ctrl+Alt+O    | no          | any                      | none   |
  * | Ctrl+Q        | no          | available (not macOS)    | quit   |
  * | Ctrl+Q        | yes         | any                      | none   |

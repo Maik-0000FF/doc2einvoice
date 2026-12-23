@@ -10,16 +10,19 @@ import {
   drawnRows,
   foldedAround,
   GAP,
+  hitsByLine,
   isUnfolded,
   moveOf,
   parentOf,
   PART_LENGTH,
   partsOf,
   piecesOf,
+  rowAgain,
   rowAt,
   rowKey,
   rowsOf,
   tagPieces,
+  wholeTag,
   widestOf,
   withHits,
 } from './xml-view.ts';
@@ -222,6 +225,101 @@ describe('finding a place', () => {
   it('measures the widest row', () => {
     expect(widestOf(LINES, rowsOf(LINES, NONE, SHORT), NONE)).toBe(2 + 3 + 3 + 1 + 4);
   });
+});
+
+// The table of wholeTag, row by row.
+describe('a long tag', () => {
+  const attribute = (name: string, length: number): string => ` ${name}="${'x'.repeat(length)}"`;
+  const TAG = `<a${attribute('b', 80)}${attribute('c', 80)}${attribute('d', 300)}>`;
+  const CUT: readonly XmlLineView[] = [
+    { ...line('open', 0, 2, TAG.slice(0, 200)), headLength: TAG.length },
+    line('whole', 1, 1, '<b>', '1', '</b>'),
+    line('close', 0, 2, '', '', '</a>'),
+  ];
+  const whole = new Map([[0, wholeTag(TAG)]]);
+  const rowsOfTag = rowsOf(CUT, NONE, SHORT, whole).filter((row) => row.line === 0);
+
+  it('stands on one row where it fits', () => {
+    expect(wholeTag('<a b="1">')).toEqual([{ from: 0, pieces: tagPieces('<a b="1">') }]);
+  });
+
+  it('keeps an attribute with its value, and loses nothing', () => {
+    const rows = wholeTag(TAG);
+    expect(rows.map((row) => text(row.pieces)).join('')).toBe(TAG);
+    expect(rows[1]).toMatchObject({ from: `<a${attribute('b', 80)} `.length });
+    expect(text(rows[1]?.pieces ?? [])).toBe(`${attribute('c', 80).trim()} `);
+    for (const row of rows) {
+      expect(text(row.pieces).length).toBeLessThanOrEqual(PART_LENGTH + 1);
+    }
+  });
+
+  it('is cut at first, and drawn on rows of its own once shown whole', () => {
+    expect(piecesOf(CUT, { kind: 'line', line: 0 }, NONE, SHORT).at(-1)).toMatchObject({
+      gap: 'cut',
+      from: TAG.length,
+    });
+    const drawn = rowsOfTag.map((row) => piecesOf(CUT, row, NONE, SHORT, whole));
+    expect(drawn.map(text).join('')).toBe(TAG);
+    let from = 0;
+    for (const piece of drawn.flat()) {
+      expect(piece).toMatchObject({ line: 0, from });
+      from += piece.text.length;
+    }
+    expect(rowAt(CUT, rowsOfTag, 0, TAG.length - 1)).toBe(rowsOfTag.length - 1);
+  });
+
+  it('has what follows it on its last row', () => {
+    const folded = new Set([0]);
+    const rows = rowsOf(CUT, folded, SHORT, whole);
+    expect(rows.every((row) => row.line === 0)).toBe(true);
+    expect(rows.map((row) => text(piecesOf(CUT, row, folded, SHORT, whole))).join('')).toBe(
+      `${TAG}${GAP}</a>`,
+    );
+  });
+
+  it('is shown whole by the key that unfolds, before it leads into the element', () => {
+    expect(moveOf(KEY.ArrowRight, CUT, [0, 1, 2], true, 0, true)).toEqual({ kind: 'tag', line: 0 });
+    expect(moveOf(KEY.ArrowRight, CUT, [0, 1, 2], true, 0)).toEqual({ kind: 'go', line: 1 });
+  });
+
+  it('makes a line without others in it one that unfolds', () => {
+    const alone = [{ ...line('whole', 0, 0, TAG.slice(0, 200)), headLength: TAG.length }];
+    expect(isUnfolded(alone, NONE, SHORT, 0)).toBe(false);
+    expect(isUnfolded(alone, NONE, SHORT, 0, whole)).toBe(true);
+  });
+
+  it('draws a line break in a value as a space, at its place', () => {
+    const broken = [line('whole', 0, 0, '<a b="1\r\n2"/>')];
+    const pieces = piecesOf(broken, { kind: 'line', line: 0 }, NONE, SHORT);
+    expect(text(pieces)).toBe('<a b="1  2"/>');
+    expect(pieces.at(-1)).toMatchObject({ from: 11 });
+  });
+});
+
+it('tells a row again where its end is the beginning of the next', () => {
+  const values = new Map([[4, LONG]]);
+  const rows = rowsOf(LINES, NONE, values);
+  const [first, second] = [rows[5], rows[6]];
+  if (first === undefined || second === undefined) {
+    throw new Error('no parts');
+  }
+  const folded = rowsOf(LINES, new Set([1]), values);
+  expect(rowAgain(rows, first)).toBe(5);
+  expect(rowAgain(rows, second)).toBe(6);
+  expect(rowAgain(folded, first)).toBe(3);
+  expect(rowAgain(rowsOf(LINES, NONE, SHORT), first)).toBeUndefined();
+});
+
+it('puts hits together by their lines', () => {
+  const hit = (at: number, from: number): { line: number; from: number; to: number } => ({
+    line: at,
+    from,
+    to: from + 1,
+  });
+  expect([...hitsByLine([hit(1, 0), hit(1, 4), hit(3, 0)])]).toEqual([
+    [1, [hit(1, 0), hit(1, 4)]],
+    [3, [hit(3, 0)]],
+  ]);
 });
 
 // The table of moveOf, row by row.

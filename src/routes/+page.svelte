@@ -1216,7 +1216,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
-            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active} toEdge>
+            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}
@@ -1241,6 +1241,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   bind:openName={tab.openName}
                   bind:xmlShown={tab.xmlShown}
                   bind:xmlRoom={tab.xmlRoom}
+                  covered={startShown || tab.id !== tabs.active}
                 />
               {/if}
             </TabPanel>

@@ -100,7 +100,9 @@ impl CheckSession {
             .get(&id)
             .map(|kept| (Arc::clone(&kept.document), Arc::clone(&kept.lines)))?;
         Some(look(
-            lines.get_or_init(|| XmlLines::of(&document.text)).as_ref(),
+            lines
+                .get_or_init(|| XmlLines::of(Arc::clone(&document.text)))
+                .as_ref(),
         ))
     }
 
@@ -145,7 +147,7 @@ mod tests {
     fn document(name: &str) -> Arc<Document> {
         Arc::new(Document {
             file_name: name.to_owned(),
-            text: String::new(),
+            text: "".into(),
             embedded: false,
         })
     }

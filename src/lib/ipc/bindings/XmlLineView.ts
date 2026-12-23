@@ -19,7 +19,8 @@ depth: number,
  */
 end: number, 
 /**
- * The tag it begins with, as far as it is shown at first.
+ * The tag it begins with, as far as it is shown at first. A value in it
+ * may have line breaks.
  */
 head: string, 
 /**

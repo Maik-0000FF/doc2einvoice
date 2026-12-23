@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // The result of checking one invoice: the verdict, what the invoice was
   // checked as and against which releases, and what it does not satisfy.
+  import { namesOfPlaces } from '#lib/check/places.ts';
   import { countBySeverity, PROFILE_KEYS, PROFILES, SYNTAX_KEYS } from '#lib/check/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
@@ -43,6 +44,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const counts = $derived(countBySeverity(check));
 
+  const placeNames = $derived(namesOfPlaces(check.schemaFindings));
+
   const profiles = $derived(
     PROFILES.map((profile) => ({ value: profile, label: i18n.t(PROFILE_KEYS[profile]) })),
   );
@@ -62,7 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet codeCell(finding: SchemaNote)}{finding.code}{/snippet}
 {#snippet locationCell(finding: SchemaNote)}
-  <PlaceCell findings={check.schemaFindings} {finding} {onplace} />
+  <PlaceCell location={finding.location} name={placeNames.get(finding)} {onplace} />
 {/snippet}
 {#snippet textCell(finding: SchemaNote)}{finding.message}{/snippet}
 

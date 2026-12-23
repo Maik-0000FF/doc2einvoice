@@ -13,6 +13,7 @@ export const CHECK_XML_COMMAND = 'check_xml';
 export const CHECK_XML_PLACE_COMMAND = 'check_xml_place';
 export const CHECK_XML_SEARCH_COMMAND = 'check_xml_search';
 export const CHECK_XML_VALUE_COMMAND = 'check_xml_value';
+export const CHECK_XML_TAG_COMMAND = 'check_xml_tag';
 export const CHECK_XML_COPY_COMMAND = 'check_xml_copy';
 
 /** The XML of the check named, line by line, long values shortened. */
@@ -36,6 +37,11 @@ export function checkXmlSearch(check: number, asked: string): Promise<XmlHits> {
 /** The whole value of a line of which the view shows the beginning. */
 export function checkXmlValue(check: number, line: number): Promise<string | null> {
   return invoke<string | null>(CHECK_XML_VALUE_COMMAND, { check, line });
+}
+
+/** The whole tag of a line of which the view shows the beginning. */
+export function checkXmlTag(check: number, line: number): Promise<string | null> {
+  return invoke<string | null>(CHECK_XML_TAG_COMMAND, { check, line });
 }
 
 /**

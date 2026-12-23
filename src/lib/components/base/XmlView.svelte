@@ -17,23 +17,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | What happens                            | Afterwards                      |
   // | --------------------------------------- | ------------------------------- |
   // | a line clicked                          | it is the one at hand           |
-  // | the mark before a line, or "…" pressed  | folded or unfolded; a long      |
-  // |                                         | value is asked for whole        |
+  // | the mark before a line, or "…" pressed  | folded or unfolded; a long tag  |
+  // |                                         | or value is asked for whole;    |
+  // |                                         | the focus on the view, as the   |
+  // |                                         | mark may leave the page         |
   // | a key (xml-view.ts `moveOf`)            | the line at hand moves, folds   |
   // | Escape                                  | handed to the owner (`onback`)  |
   // | a line to be shown (`reveal`)           | unfolded around it, at hand, in |
-  // |                                         | sight, the focus on the view    |
+  // |                                         | sight, the focus on the view; a |
+  // |                                         | line asked for before gives way |
   // | Ctrl+F, or the button                   | the row of the search opens     |
-  // | a text searched for                     | its first place in sight, found |
-  // |                                         | in folded parts too: they open  |
+  // | a text searched for                     | once the typing pauses, its     |
+  // |                                         | first place in sight, found in  |
+  // |                                         | what is folded or cut too: it   |
+  // |                                         | opens                           |
+  // | found more often than the core tells    | the count with a "+", as in     |
+  // |                                         | common editors                  |
   // | copied, by the keys or the menu         | the core copies all of what is  |
-  // |                                         | selected, whole and indented    |
+  // |                                         | selected, whole and indented; a |
+  // |                                         | note where it cannot, until it  |
+  // |                                         | can or the selection is gone    |
   // | Select All                              | from the first row to the last  |
-  import { tick, type Snippet, untrack } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
 
-  import type { XmlHit } from '#lib/ipc/bindings/XmlHit.ts';
   import type { XmlHits } from '#lib/ipc/bindings/XmlHits.ts';
   import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
   import type { XmlPosition } from '#lib/ipc/bindings/XmlPosition.ts';
@@ -43,32 +51,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import { KEY } from './keys.ts';
   import Menu from './Menu.svelte';
+  import Note from './Note.svelte';
   import { nextHit, VIEW_ACTIONS, viewActionOfKey } from './pdf-view.ts';
-  import { scrollArea } from './scroll-area.ts';
+  import { scrollArea, scrollIntoArea } from './scroll-area.ts';
   import SearchField from './SearchField.svelte';
   import { pixelsOf } from './split.ts';
   import { pageTextEntries, type TextEdit } from './text-menu.ts';
   import {
     drawnRows,
     foldedAround,
+    hitsByLine,
     hitsOf,
     INDENT,
+    isCut,
+    isLong,
     isUnfolded,
     moveOf,
     piecesOf,
+    rowAgain,
     rowAt,
     rowsOf,
+    SEARCH_PAUSE_MS,
+    type WholeTag,
+    wholeTag,
     widestOf,
     withFolded,
     withHits,
     without,
-    withValue,
+    withoutWhole,
+    withWhole,
     type XmlPiece,
+    type XmlRow,
   } from './xml-view.ts';
 
   const {
     lines,
     value,
+    tag,
     search,
     copy,
     say,
@@ -78,10 +97,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     lines: readonly XmlLineView[];
     /** Gives the whole value of a line that is shown by its beginning. */
     value: (line: number) => Promise<string | null>;
+    /** Gives the whole tag of a line that is shown by its beginning. */
+    tag: (line: number) => Promise<string | null>;
     /** Finds a text in the document. */
     search: (asked: string) => Promise<XmlHits>;
-    /** Copies the text between two places of the document. */
-    copy: (from: XmlPosition, to: XmlPosition) => Promise<unknown>;
+    /** Copies the text between two places of the document; whether that worked. */
+    copy: (from: XmlPosition, to: XmlPosition) => Promise<boolean>;
     say: Say;
     /** The title row, given the tools of the view. */
     head: Snippet<[Snippet]>;
@@ -97,13 +118,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const uid = $props.id();
 
-  // What is folded, and the long values shown whole, by their lines.
+  // What is folded, and the long values and tags shown whole, by their lines.
   let folded = $state.raw<ReadonlySet<number>>(new Set());
   let values = $state.raw<ReadonlyMap<number, string>>(new Map());
+  let tags = $state.raw<ReadonlyMap<number, WholeTag>>(new Map());
   let current = $state(0);
 
-  const rows = $derived(rowsOf(lines, folded, values));
-  const widest = $derived(widestOf(lines, rows, folded));
+  const rows = $derived(rowsOf(lines, folded, values, tags));
+  const widest = $derived(widestOf(lines, rows, folded, tags));
 
   let scroller = $state<HTMLElement>();
   let height = $state(0);
@@ -118,110 +140,196 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return Number.isNaN(read) ? 0 : read;
   });
 
-  // What is selected in the view, as places of the document.
-  let selected = $state.raw<{ readonly from: XmlPosition; readonly to: XmlPosition }>();
+  // What is selected in the view: places of the document, and the rows that
+  // hold them, which stay in the page as long.
+  let selected = $state.raw<{
+    readonly from: XmlPosition;
+    readonly to: XmlPosition;
+    readonly held: readonly XmlRow[];
+  }>();
+  // The last copying did not reach the clipboard.
+  let uncopied = $state(false);
 
   // The rows in the page: those in sight and around, the one at hand, which
   // the view names as active, and those a selection begins and ends on.
   const drawn = $derived.by(() => {
     const first = rowHeight === 0 ? 0 : Math.floor(top / rowHeight);
     const count = rowHeight === 0 ? 0 : Math.ceil(height / rowHeight);
-    const kept = [{ line: current, offset: 0 }, selected?.from, selected?.to].map((place) =>
-      place === undefined ? undefined : rowAt(lines, rows, place.line, place.offset),
-    );
-    return drawnRows(rows, first, count, AROUND, kept);
+    const held = (selected?.held ?? []).map((row) => rowAgain(rows, row));
+    return drawnRows(rows, first, count, AROUND, [rowAt(lines, rows, current), ...held]);
   });
 
-  // The search: whether its row is open, what it looks for and found, and
-  // the hit at hand.
+  // The search: whether its row is open, what it looks for, what it found and
+  // for which text, and the hit at hand.
   let finding = $state(false);
   let query = $state('');
+  let foundFor = $state('');
   let found = $state.raw<XmlHits>(NO_HITS);
   let hitAt = $state(0);
   let findField = $state<{ focus: () => void }>();
   const hitNow = $derived(found.hits[hitAt]);
-  const hitsByLine = $derived(Map.groupBy(found.hits, (hit: XmlHit) => hit.line));
+  const hitsOfLines = $derived(hitsByLine(found.hits));
+  const counted = $derived(
+    found.count > found.hits.length ? `${String(found.hits.length)}+` : found.count,
+  );
   const foundSaid = $derived(
     query === ''
       ? undefined
       : found.count === 0
         ? say('draft.pdf.foundNone')
-        : say('draft.pdf.foundAt', { at: hitAt + 1, count: found.count }),
+        : say('draft.pdf.foundAt', { at: hitAt + 1, count: counted }),
   );
 
-  const unfoldedAt = (line: number): boolean | undefined => isUnfolded(lines, folded, values, line);
+  const unfoldedAt = (line: number): boolean | undefined =>
+    isUnfolded(lines, folded, values, line, tags);
+  /** Whether the tag of a line is shown by its beginning only. */
+  function isTagCut(line: number): boolean {
+    const at = lines[line];
+    return at !== undefined && isCut(at) && !tags.has(line);
+  }
 
   const searchHint = $derived(hintOf(VIEW_ACTIONS.search, say, MAC_OS));
 
   function shownPieces(row: (typeof drawn)[number]['row']): XmlPiece[] {
-    const pieces = piecesOf(lines, row, folded, values);
-    return withHits(pieces, hitsOf(pieces, hitsByLine), hitNow);
+    const pieces = piecesOf(lines, row, folded, values, tags);
+    return withHits(pieces, hitsOf(pieces, hitsOfLines), hitNow);
   }
 
-  async function unfold(line: number): Promise<void> {
-    if (lines[line]?.kind === 'open') {
+  async function showValue(line: number): Promise<void> {
+    const whole = await value(line).catch(() => null);
+    if (whole !== null) {
+      values = withWhole(values, line, whole);
+    }
+  }
+
+  async function showTag(line: number): Promise<void> {
+    const whole = await tag(line).catch(() => null);
+    if (whole !== null) {
+      tags = withWhole(tags, line, wholeTag(whole));
+    }
+  }
+
+  function unfold(line: number): void {
+    const at = lines[line];
+    if (at?.kind === 'open') {
       folded = without(folded, [line]);
       return;
     }
-    const whole = await value(line).catch(() => null);
-    if (whole !== null) {
-      values = withValue(values, line, whole);
+    if (isTagCut(line)) {
+      void showTag(line);
+    }
+    if (at !== undefined && isLong(at) && !values.has(line)) {
+      void showValue(line);
     }
   }
 
   function fold(line: number): void {
+    tags = withoutWhole(tags, line);
     if (lines[line]?.kind === 'open') {
       folded = withFolded(folded, line);
-      return;
+    } else {
+      values = withoutWhole(values, line);
     }
-    values = new Map([...values].filter(([each]) => each !== line));
   }
 
   function toggle(line: number): void {
-    current = line;
+    takeUp(line);
     if (unfoldedAt(line) === true) {
       fold(line);
     } else {
-      void unfold(line);
+      unfold(line);
     }
   }
 
+  /** Makes a line the one at hand after a press on it. */
+  function takeUp(line: number): void {
+    current = line;
+    focus();
+  }
+
+  /** What "…" stands for is shown: the rest of a tag, a value, or what is folded. */
+  function openGap(line: number, gap: XmlPiece['gap']): void {
+    takeUp(line);
+    if (gap === 'cut') {
+      void showTag(line);
+    } else if (gap === 'long') {
+      void showValue(line);
+    } else {
+      unfold(line);
+    }
+  }
+
+  /** Puts the focus on the view, which takes the keys for the line at hand. */
+  export function focus(): void {
+    scroller?.focus({ preventScroll: true });
+  }
+
+  // The number of the last line asked to be shown.
+  let asked = 0;
+
   /**
    * Brings a place of the document into sight, unfolding what stands around
-   * it and a long value it lies in, and makes its line the one at hand.
+   * it and a long tag or value it lies in, and makes its line the one at hand.
+   * Answers whether it did: not where another place was asked for meanwhile.
    */
-  async function show(line: number, offset = 0): Promise<void> {
+  async function show(line: number, offset = 0, length = 0): Promise<boolean> {
+    asked += 1;
+    const own = asked;
     const around = foldedAround(lines, folded, line);
     if (around.length > 0) {
       folded = without(folded, around);
     }
     const at = lines[line];
     const within = at === undefined ? 0 : offset - at.headLength;
-    if (at !== undefined && within >= at.value.length && within < at.valueLength) {
-      await unfold(line);
+    if (at !== undefined && within < 0 && offset + length > at.head.length && isTagCut(line)) {
+      await showTag(line);
+    }
+    if (
+      at !== undefined &&
+      isLong(at) &&
+      within + length > at.value.length &&
+      within < at.valueLength &&
+      !values.has(line)
+    ) {
+      await showValue(line);
+    }
+    if (own !== asked) {
+      return false;
     }
     current = line;
     await tick();
     const row = rowAt(lines, rows, line, offset);
-    if (row === undefined || scroller === undefined) {
-      return;
+    if (own !== asked || row === undefined || scroller === undefined) {
+      return false;
     }
     const from = row * rowHeight;
     if (from < scroller.scrollTop || from + rowHeight > scroller.scrollTop + height) {
       scroller.scrollTo({ top: from - (height - rowHeight) / 2, behavior: 'instant' });
+      // The rows there are drawn now, not once the engine tells of it.
+      top = scroller.scrollTop;
     }
     await tick();
+    if (own !== asked) {
+      return false;
+    }
+    const drawnRow = scroller.querySelector<HTMLElement>(`[data-row="${String(row)}"]`);
+    if (drawnRow !== null) {
+      scrollIntoArea(drawnRow);
+    }
     // A hit is seen across as well.
-    scroller
-      .querySelector(offset === 0 ? `[data-row="${String(row)}"]` : '[data-found="now"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const mark = length === 0 ? null : scroller.querySelector<HTMLElement>('[data-found="now"]');
+    if (mark !== null) {
+      scrollIntoArea(mark, { across: true });
+    }
+    return true;
   }
 
   /** Leads to a line: in sight, at hand, and with the focus on the view. */
   export async function reveal(line: number): Promise<void> {
-    await show(line);
-    scroller?.scrollTo({ left: 0, behavior: 'instant' });
-    scroller?.focus({ preventScroll: true });
+    if (await show(line)) {
+      scroller?.scrollTo({ left: 0, behavior: 'instant' });
+      focus();
+    }
   }
 
   /** Opens the row of the search with the focus in it. */
@@ -234,43 +342,55 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function closeSearch(): void {
     finding = false;
     query = '';
-    scroller?.focus({ preventScroll: true });
+    focus();
   }
 
-  // A new text is looked for at once; an answer to an older one is dropped.
+  // A new text is looked for once the typing pauses; an answer to an older one
+  // is dropped.
   $effect(() => {
-    const asked = query;
-    untrack(() => {
-      hitAt = 0;
-      if (asked === '') {
-        found = NO_HITS;
-        return;
-      }
-      search(asked)
+    const text = query;
+    if (text === '') {
+      take(text, NO_HITS);
+      return undefined;
+    }
+    const pause = setTimeout(() => {
+      search(text)
+        .catch(() => NO_HITS)
         .then((answer) => {
-          if (query === asked) {
-            found = answer;
-            return showHit();
+          if (query === text) {
+            take(text, answer);
+            showHit();
           }
-          return undefined;
         })
-        .catch(() => {
-          found = NO_HITS;
-        });
-    });
+        .catch(() => undefined);
+    }, SEARCH_PAUSE_MS);
+    return () => {
+      clearTimeout(pause);
+    };
   });
 
-  async function showHit(): Promise<void> {
+  function take(text: string, answer: XmlHits): void {
+    hitAt = 0;
+    found = answer;
+    foundFor = text;
+  }
+
+  function showHit(): void {
     if (hitNow !== undefined) {
-      await show(hitNow.line, hitNow.from);
+      void show(hitNow.line, hitNow.from, hitNow.to - hitNow.from);
     }
   }
 
+  // What was found for another text is not stepped through: the answer to the
+  // new one leads to its first place by itself.
   function stepHit(back: boolean): void {
+    if (foundFor !== query) {
+      return;
+    }
     const to = nextHit(hitAt, found.hits.length, back);
     if (to !== undefined) {
       hitAt = to;
-      void showHit();
+      showHit();
     }
   }
 
@@ -330,6 +450,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       rows.filter((row) => row.kind === 'line').map((row) => row.line),
       unfoldedAt(current),
       current,
+      isTagCut(current),
     );
     if (move === undefined) {
       return;
@@ -337,6 +458,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     event.preventDefault();
     if (move.kind === 'go') {
       void show(move.line);
+    } else if (move.kind === 'tag') {
+      void showTag(move.line);
     } else {
       toggle(move.line);
     }
@@ -380,6 +503,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
   }
 
+  /** The row a point of the page lies on. */
+  function rowOf(node: Node): XmlRow | undefined {
+    const element = node instanceof Element ? node : node.parentElement;
+    const row = element?.closest<HTMLElement>('[data-row]');
+    return row === null || row === undefined ? undefined : rows[Number(row.dataset['row'])];
+  }
+
   function readSelection(): void {
     const selection = window.getSelection();
     const { anchorNode, focusNode } = selection ?? {};
@@ -394,35 +524,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
       !scroller.contains(focusNode)
     ) {
       selected = undefined;
+      uncopied = false;
       return;
     }
     const from = placeOf(anchorNode, selection.anchorOffset);
     const to = placeOf(focusNode, selection.focusOffset);
-    selected = from === undefined || to === undefined ? undefined : { from, to };
+    const held = [rowOf(anchorNode), rowOf(focusNode)].filter((row) => row !== undefined);
+    selected = from === undefined || to === undefined ? undefined : { from, to, held };
   }
 
-  function copySelected(): void {
+  async function copySelected(): Promise<void> {
     if (selected !== undefined) {
-      copy(selected.from, selected.to).catch(() => undefined);
+      uncopied = !(await copy(selected.from, selected.to).catch(() => false));
     }
   }
 
   function oncopy(event: ClipboardEvent): void {
     if (selected !== undefined) {
       event.preventDefault();
-      copySelected();
+      void copySelected();
     }
   }
 
   /** Selects from the first row to the last, both brought into the page. */
   async function selectAll(): Promise<void> {
+    const start = rows[0];
     const end = rows.at(-1);
-    if (end === undefined) {
+    if (start === undefined || end === undefined) {
       return;
     }
     selected = {
       from: { line: 0, offset: 0 },
-      to: { line: end.line, offset: end.kind === 'part' ? 0 : Number.MAX_SAFE_INTEGER },
+      to: { line: end.line, offset: Number.MAX_SAFE_INTEGER },
+      held: [start, end],
     };
     await tick();
     const pieces = scroller?.querySelectorAll('[data-from]');
@@ -498,6 +632,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {/each}
     </div>
   {/if}
+  {#if uncopied}
+    <div class="xml-view__note">
+      <Note tone="danger" role="alert">{say('xml.copyFailed')}</Note>
+    </div>
+  {/if}
   <div class="xml-view__body" bind:this={body}>
     <div
       class="xml-view__scroller"
@@ -537,7 +676,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
             aria-expanded={unfolded}
             aria-selected={row.line === current}
             style:top="{index * rowHeight}px"
-            style:padding-left="{((line?.depth ?? 0) + (row.kind === 'part' ? 1 : 0)) * INDENT}ch"
+            style:padding-left="{((line?.depth ?? 0) +
+              (row.kind === 'part' || row.kind === 'tag' ? 1 : 0)) *
+              INDENT}ch"
             onclick={() => {
               current = row.line;
             }}
@@ -571,10 +712,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   data-from={piece.from}
                   data-gap={piece.gap}
                   tabindex="-1"
-                  disabled={piece.gap === 'cut'}
                   aria-label={say('draft.dock.unfold')}
                   onclick={() => {
-                    toggle(row.line);
+                    openGap(row.line, piece.gap);
                   }}
                 >
                   {piece.text}
@@ -598,7 +738,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           entries={pageTextEntries(selected !== undefined, say, MAC_OS)}
           onchoose={(edit: TextEdit) => {
             if (edit === 'copy') {
-              copySelected();
+              void copySelected();
             } else if (edit === 'selectAll') {
               void selectAll();
             }
@@ -624,6 +764,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: none;
     align-items: center;
     gap: var(--xml-view-find-gap);
+    padding: var(--xml-view-find-padding);
+  }
+
+  .xml-view__note {
+    flex: none;
     padding: var(--xml-view-find-padding);
   }
 

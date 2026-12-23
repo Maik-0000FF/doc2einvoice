@@ -358,10 +358,13 @@ PDF of a draft are, in an arrangement of their own; **XML** in the **View** tab 
 Ctrl+B hides the XML and shows it again.
 
 - The place of a finding is a button: it leads to that element in the XML. Escape
-  there, or **Back to the finding**, leads back.
+  there, or **Back to the finding**, leads back. Where the XML does not have the
+  exact place, a note says so.
 - An element folds and unfolds by the mark before it. A long value, as an attached
-  file is, is shown by its beginning; the three dots show all of it.
-- Ctrl+F searches the XML, in folded parts too.
+  file is, and a long tag are shown by their beginning; the three dots show all of
+  them.
+- Ctrl+F searches the XML, in folded parts too. It leads to the first 5000 places;
+  a **+** after their number says that there are more.
 - What is selected and copied is copied whole, also where parts of it are folded.
   Values stay exactly as the file writes them.
 

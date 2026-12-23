@@ -1831,6 +1831,18 @@ pub async fn check_xml_value(app: AppHandle, check: u64, line: usize) -> Option<
     .await
 }
 
+/// The whole tag a line of the XML of the check named begins with, of which the
+/// interface shows the beginning.
+#[tauri::command]
+pub async fn check_xml_tag(app: AppHandle, check: u64, line: usize) -> Option<String> {
+    look_at_lines(app, check, None, move |cut| {
+        cut.lines()
+            .get(line)
+            .map(|line| cut.head(line).into_owned())
+    })
+    .await
+}
+
 /// Puts the text between two places of the XML of the check named on the
 /// clipboard, whole, whatever is folded or shortened in its view. Answers
 /// whether that worked.

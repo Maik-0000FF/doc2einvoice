@@ -323,3 +323,8 @@ export function clipsAround(element: Element): ScreenBox[] {
 export function backInPlace(closing: Closing): boolean {
   return closing.why === 'out-of-sight';
 }
+
+/** Whether a dialog is open: it has the keys of the window to itself. */
+export function isDialogOpen(): boolean {
+  return document.querySelector('dialog[open]') !== null;
+}

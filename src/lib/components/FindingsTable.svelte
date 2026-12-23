@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The rules an invoice does not satisfy: the identifier of each rule, how
   // serious it is, where in the document it was checked, and the wording of
   // the rule as its publisher wrote it.
+  import { namesOfPlaces } from '#lib/check/places.ts';
   import { SEVERITY_KEYS, SEVERITY_TONES } from '#lib/check/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { RuleNote } from '#lib/ipc/bindings/RuleNote.ts';
@@ -25,6 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onplace?: LeadToPlace | undefined;
   } = $props();
 
+  const placeNames = $derived(namesOfPlaces(findings));
+
   const columns: readonly TableColumn<RuleNote>[] = $derived([
     { heading: i18n.t('check.findings.rule'), cell: ruleCell, wrap: 'never' },
     { heading: i18n.t('check.findings.severity'), cell: severityCell },
@@ -40,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </Note>
 {/snippet}
 {#snippet locationCell(finding: RuleNote)}
-  <PlaceCell {findings} {finding} {onplace} />
+  <PlaceCell location={finding.location} name={placeNames.get(finding)} {onplace} />
 {/snippet}
 {#snippet textCell(finding: RuleNote)}
   {finding.message}

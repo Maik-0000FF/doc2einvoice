@@ -19,6 +19,12 @@ export const PART_LENGTH = 120;
 /** How many letters a level of depth takes. */
 export const INDENT = 2;
 
+/**
+ * How long the search waits for the next letter: each one searches the whole
+ * document, which attached files make megabytes long.
+ */
+export const SEARCH_PAUSE_MS = 150;
+
 /** What stands for what is folded or left out. */
 export const GAP = '…';
 
@@ -26,6 +32,8 @@ export const GAP = '…';
 export type XmlRow =
   /** A line, as far as it is shown on one row. */
   | { readonly kind: 'line'; readonly line: number }
+  /** A further part of a long tag shown whole: where it begins, and which it is. */
+  | { readonly kind: 'tag'; readonly line: number; readonly from: number; readonly part: number }
   /** A part of a long value shown whole: where it begins in the value. */
   | { readonly kind: 'part'; readonly line: number; readonly from: number; readonly text: string }
   /** The end tag below such a value. */
@@ -48,11 +56,39 @@ export interface XmlPiece {
   readonly found?: 'hit' | 'now';
 }
 
+/** A piece of a tag, before it is known where it stands. */
+export interface TagPiece {
+  readonly text: string;
+  readonly tone: XmlTone;
+}
+
+/** A long tag shown whole: what stands on each of its rows. */
+export type WholeTag = readonly {
+  /** Where the row begins in the tag. */
+  readonly from: number;
+  readonly pieces: readonly TagPiece[];
+}[];
+
+const NO_TAGS: ReadonlyMap<number, WholeTag> = new Map();
+
 /** What identifies a row while others come and go. */
 export function rowKey(row: XmlRow): string {
-  return row.kind === 'part'
-    ? `${String(row.line)}:${String(row.from)}`
-    : `${String(row.line)}${row.kind === 'tail' ? '/' : ''}`;
+  const line = String(row.line);
+  switch (row.kind) {
+    case 'line':
+      return line;
+    case 'tag':
+      return `${line}<${String(row.from)}`;
+    case 'part':
+      return `${line}:${String(row.from)}`;
+    case 'tail':
+      return `${line}/`;
+  }
+}
+
+/** Whether a tag is shown by its beginning only. */
+export function isCut(line: XmlLineView): boolean {
+  return line.head.length < line.headLength;
 }
 
 /** Whether a value is shown by its beginning only. */
@@ -61,9 +97,27 @@ export function isLong(line: XmlLineView): boolean {
 }
 
 /**
+ * A text in parts of at most `PART_LENGTH` letters, one for an empty text. A
+ * letter of two units is never cut in two.
+ */
+function chunksOf(text: string): string[] {
+  const chunks: string[] = [];
+  let at = 0;
+  do {
+    let end = Math.min(at + PART_LENGTH, text.length);
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) {
+      end -= 1;
+    }
+    chunks.push(text.slice(at, end));
+    at = end;
+  } while (at < text.length);
+  return chunks;
+}
+
+/**
  * The rows of a value shown whole: a new one at each line break, which itself
- * is not drawn, and after `PART_LENGTH` letters. A letter of two units is
- * never cut in two.
+ * is not drawn, and after `PART_LENGTH` letters.
  *
  * | Value                              | Rows                              |
  * | ---------------------------------- | --------------------------------- |
@@ -75,17 +129,11 @@ export function partsOf(value: string): { readonly from: number; readonly text: 
   const parts: { from: number; text: string }[] = [];
   let from = 0;
   for (const text of value.split('\n')) {
-    let at = 0;
-    do {
-      let end = Math.min(at + PART_LENGTH, text.length);
-      const last = text.charCodeAt(end - 1);
-      if (end < text.length && last >= 0xd800 && last <= 0xdbff) {
-        end -= 1;
-      }
-      parts.push({ from: from + at, text: text.slice(at, end).replace(/\r$/u, '') });
-      at = end;
-    } while (at < text.length);
-    from += text.length + 1;
+    for (const chunk of chunksOf(text)) {
+      parts.push({ from, text: chunk.replace(/\r$/u, '') });
+      from += chunk.length;
+    }
+    from += 1;
   }
   return parts;
 }
@@ -96,20 +144,28 @@ export function partsOf(value: string): { readonly from: number; readonly text: 
  * | Line                                   | Rows                             |
  * | -------------------------------------- | -------------------------------- |
  * | any                                    | one                              |
+ * | one whose long tag is shown whole      | one for each part of the tag     |
  * | an open element that is folded         | one, for all to its end tag      |
  * | one whose long value is shown whole    | its tag, the parts of the value, |
  * |                                        | its end tag                      |
  *
  * @param values the long values shown whole, by their line
+ * @param tags the long tags shown whole, by their line
  */
 export function rowsOf(
   lines: readonly XmlLineView[],
   folded: ReadonlySet<number>,
   values: ReadonlyMap<number, string>,
+  tags: ReadonlyMap<number, WholeTag> = NO_TAGS,
 ): XmlRow[] {
   const rows: XmlRow[] = [];
   for (let line = 0; line < lines.length; line += 1) {
     rows.push({ kind: 'line', line });
+    for (const [part, { from }] of (tags.get(line) ?? []).entries()) {
+      if (part > 0) {
+        rows.push({ kind: 'tag', line, from, part });
+      }
+    }
     const value = values.get(line);
     if (folded.has(line)) {
       line = lines[line]?.end ?? line;
@@ -135,7 +191,7 @@ export function rowsOf(
  * | `<?xml version="1.0"?>`  | `<?`, name `xml`, and so on                   |
  * | cut within a value       | what there is, quoted                         |
  */
-export function tagPieces(tag: string): { readonly text: string; readonly tone: XmlTone }[] {
+export function tagPieces(tag: string): TagPiece[] {
   const pieces: { text: string; tone: XmlTone }[] = [];
   const parts = /^(<[/?!]?)([^\s/?>]*)|("[^"]*"?|'[^']*'?)|([^\s=/?>"']+)|([\s=/?>]+)/gu;
   for (const [text, sign, name, quoted, attribute] of tag.matchAll(parts)) {
@@ -152,12 +208,49 @@ export function tagPieces(tag: string): { readonly text: string; readonly tone: 
   return pieces;
 }
 
-/** The pieces of a row, from left to right. */
+/**
+ * A long tag in rows of about `PART_LENGTH` letters: an attribute stands on
+ * one row with its value, unless the two are longer than a row.
+ *
+ * | Tag                                | Rows                                |
+ * | ---------------------------------- | ----------------------------------- |
+ * | as long as a row, or shorter       | one                                 |
+ * | with attributes that do not fit    | a new one before the first that     |
+ * |                                    | does not                            |
+ * | with a value longer than a row     | as many as the value takes          |
+ */
+export function wholeTag(tag: string): WholeTag {
+  const pieces = tagPieces(tag);
+  let row: { readonly from: number; readonly pieces: TagPiece[] } = { from: 0, pieces: [] };
+  const rows = [row];
+  let from = 0;
+  for (const [at, piece] of pieces.entries()) {
+    // An attribute, the sign after it and its value.
+    const together = piece.tone === 'attribute' ? pieces.slice(at, at + 3) : [piece];
+    const taken = together.reduce((sum, each) => sum + each.text.length, 0);
+    for (const [chunk, text] of chunksOf(piece.text).entries()) {
+      const length = chunk === 0 ? Math.min(taken, PART_LENGTH) : text.length;
+      if (piece.tone !== 'sign' && from > row.from && from - row.from + length > PART_LENGTH) {
+        row = { from, pieces: [] };
+        rows.push(row);
+      }
+      row.pieces.push({ text, tone: piece.tone });
+      from += text.length;
+    }
+  }
+  return rows;
+}
+
+/**
+ * The pieces of a row, from left to right. A line break in the value of an
+ * attribute is drawn as a space, as the row has no room for a second line.
+ */
 export function piecesOf(
   lines: readonly XmlLineView[],
   row: XmlRow,
   folded: ReadonlySet<number>,
   values: ReadonlyMap<number, string>,
+  tags: ReadonlyMap<number, WholeTag> = NO_TAGS,
 ): XmlPiece[] {
   const at = row.line;
   const line = lines[at];
@@ -165,12 +258,15 @@ export function piecesOf(
     return [];
   }
   const pieces: XmlPiece[] = [];
-  const tag = (text: string, owner: number, start: number): void => {
+  const put = (read: readonly TagPiece[], owner: number, start: number): void => {
     let from = start;
-    for (const piece of tagPieces(text)) {
-      pieces.push({ ...piece, line: owner, from });
-      from += piece.text.length;
+    for (const { text, tone } of read) {
+      pieces.push({ text: text.replaceAll(/[\n\r]/gu, ' '), tone, line: owner, from });
+      from += text.length;
     }
+  };
+  const tag = (text: string, owner: number, start: number): void => {
+    put(tagPieces(text), owner, start);
   };
   const afterValue = line.headLength + line.valueLength;
   const comment = line.kind === 'comment';
@@ -184,18 +280,21 @@ export function piecesOf(
       },
     ];
   }
-  if (comment) {
-    if (row.kind === 'line') {
+  const whole = tags.get(at);
+  if (row.kind !== 'tail') {
+    const part = row.kind === 'tag' ? row.part : 0;
+    if (whole !== undefined) {
+      put(whole[part]?.pieces ?? [], at, whole[part]?.from ?? 0);
+    } else if (comment) {
       pieces.push({ text: line.head, tone: 'comment', line: at, from: 0 });
+    } else {
+      tag(line.head, at, 0);
+      if (isCut(line)) {
+        pieces.push({ text: GAP, tone: 'sign', line: at, from: line.headLength, gap: 'cut' });
+      }
     }
-  } else if (row.kind === 'line') {
-    tag(line.head, at, 0);
-    if (line.head.length < line.headLength) {
-      pieces.push({ text: GAP, tone: 'sign', line: at, from: line.headLength, gap: 'cut' });
-    }
-  }
-  if (row.kind === 'line') {
-    if (values.has(at)) {
+    // What follows the tag stands on its last row.
+    if (values.has(at) || part + 1 < (whole?.length ?? 1)) {
       return pieces;
     }
     if (folded.has(at)) {
@@ -267,6 +366,7 @@ export function widestOf(
   lines: readonly XmlLineView[],
   rows: readonly XmlRow[],
   folded: ReadonlySet<number>,
+  tags: ReadonlyMap<number, WholeTag> = NO_TAGS,
 ): number {
   let widest = 0;
   for (const row of rows) {
@@ -274,35 +374,54 @@ export function widestOf(
     if (line === undefined) {
       continue;
     }
-    const text =
-      row.kind === 'part'
-        ? INDENT + row.text.length
-        : row.kind === 'tail'
-          ? line.tail.length
-          : line.head.length +
-            line.value.length +
-            GAP.length +
-            (folded.has(row.line) ? (lines[line.end]?.tail.length ?? 0) : line.tail.length);
+    const afterTag = (): number =>
+      line.value.length +
+      GAP.length +
+      (folded.has(row.line) ? (lines[line.end]?.tail.length ?? 0) : line.tail.length);
+    const lengthOf = (): number => {
+      if (row.kind === 'part') {
+        return INDENT + row.text.length;
+      }
+      if (row.kind === 'tail') {
+        return line.tail.length;
+      }
+      const whole = tags.get(row.line);
+      if (whole === undefined) {
+        return line.head.length + afterTag();
+      }
+      const part = row.kind === 'tag' ? row.part : 0;
+      const pieces = whole[part]?.pieces ?? [];
+      return (
+        (part > 0 ? INDENT : 0) +
+        pieces.reduce((sum, piece) => sum + piece.text.length, 0) +
+        (part + 1 === whole.length ? afterTag() : 0)
+      );
+    };
+    const text = lengthOf();
     widest = Math.max(widest, line.depth * INDENT + text);
   }
   return widest;
 }
 
 /**
- * Whether a line is unfolded: an element that holds others, or a long value
- * shown whole; undefined for a line that does not fold.
+ * Whether a line is unfolded: an element that holds others, or a line whose
+ * long tag and value are shown whole; undefined for a line that does not fold.
  */
 export function isUnfolded(
   lines: readonly XmlLineView[],
   folded: ReadonlySet<number>,
   values: ReadonlyMap<number, string>,
   line: number,
+  tags: ReadonlyMap<number, WholeTag> = NO_TAGS,
 ): boolean | undefined {
   const at = lines[line];
   if (at?.kind === 'open') {
     return !folded.has(line);
   }
-  return at !== undefined && isLong(at) ? values.has(line) : undefined;
+  if (at === undefined || !(isLong(at) || isCut(at))) {
+    return undefined;
+  }
+  return (!isLong(at) || values.has(line)) && (!isCut(at) || tags.has(line));
 }
 
 /** The folded elements a line stands in: what opens so that it is seen. */
@@ -336,21 +455,55 @@ export function rowAt(
   line: number,
   offset = 0,
 ): number | undefined {
+  return lastOf(rows, line, (row) => beginningOf(lines[line], row) <= offset);
+}
+
+/** Where a row begins in the text of its line. */
+function beginningOf(line: XmlLineView | undefined, row: XmlRow): number {
+  const afterTag = line?.headLength ?? 0;
+  switch (row.kind) {
+    case 'line':
+      return 0;
+    case 'tag':
+      return row.from;
+    case 'part':
+      return afterTag + row.from;
+    case 'tail':
+      return afterTag + (line?.valueLength ?? 0);
+  }
+}
+
+/** The number of the last row of a line that is as asked for. */
+function lastOf(
+  rows: readonly XmlRow[],
+  line: number,
+  asked: (row: XmlRow) => boolean,
+): number | undefined {
   const first = rows.findIndex((row) => row.line === line);
   if (first < 0) {
     return undefined;
   }
-  const within = offset - (lines[line]?.headLength ?? 0);
-  let found = first;
-  for (let at = first + 1; at < rows.length && rows[at]?.line === line; at += 1) {
+  let found: number | undefined;
+  for (let at = first; at < rows.length; at += 1) {
     const row = rows[at];
-    if (row?.kind === 'part' && row.from <= within) {
-      found = at;
-    } else if (row?.kind === 'tail' && within >= (lines[line]?.valueLength ?? 0)) {
+    if (row?.line !== line) {
+      break;
+    }
+    if (asked(row)) {
       found = at;
     }
   }
   return found;
+}
+
+/**
+ * The number of the row that is this one, though others came or went; none
+ * once it is gone. A place alone does not tell it: the end of one row is the
+ * beginning of the next.
+ */
+export function rowAgain(rows: readonly XmlRow[], row: XmlRow): number | undefined {
+  const key = rowKey(row);
+  return lastOf(rows, row.line, (other) => rowKey(other) === key);
 }
 
 /** A row that is in the page, with its number among all rows. */
@@ -402,13 +555,35 @@ export function without(
   return new Set([...folded].filter((line) => !lines.includes(line)));
 }
 
-/** The long values shown whole, with one more. */
-export function withValue(
-  values: ReadonlyMap<number, string>,
+/** The long values or tags shown whole, with one more. */
+export function withWhole<Whole>(
+  shown: ReadonlyMap<number, Whole>,
   line: number,
-  value: string,
-): ReadonlyMap<number, string> {
-  return new Map(values).set(line, value);
+  whole: Whole,
+): ReadonlyMap<number, Whole> {
+  return new Map(shown).set(line, whole);
+}
+
+/** The long values or tags shown whole, without that of a line. */
+export function withoutWhole<Whole>(
+  shown: ReadonlyMap<number, Whole>,
+  line: number,
+): ReadonlyMap<number, Whole> {
+  return new Map([...shown].filter(([each]) => each !== line));
+}
+
+/** What a search found, by the lines it stands in. */
+export function hitsByLine(hits: readonly XmlHit[]): ReadonlyMap<number, readonly XmlHit[]> {
+  const lines = new Map<number, XmlHit[]>();
+  for (const hit of hits) {
+    const before = lines.get(hit.line);
+    if (before === undefined) {
+      lines.set(hit.line, [hit]);
+    } else {
+      before.push(hit);
+    }
+  }
+  return lines;
 }
 
 /** The hits in the lines a row shows: a folded element shows two. */
@@ -423,7 +598,8 @@ export function hitsOf(
 export type XmlMove =
   | { readonly kind: 'go'; readonly line: number }
   | { readonly kind: 'fold'; readonly line: number }
-  | { readonly kind: 'unfold'; readonly line: number };
+  | { readonly kind: 'unfold'; readonly line: number }
+  | { readonly kind: 'tag'; readonly line: number };
 
 /**
  * What a key does at the line at hand, after the ARIA pattern "tree".
@@ -433,6 +609,8 @@ export type XmlMove =
  * | ↓, ↑           | any                         | the next, the one before  |
  * | →              | folded, or a long value     | unfolds it                |
  * |                | shown by its beginning      |                           |
+ * | →              | an element, unfolded, its   | shows the whole tag       |
+ * |                | tag shown by its beginning  |                           |
  * | →              | an element, unfolded        | the first line in it      |
  * | →              | any other                   | nothing                   |
  * | ←              | unfolded                    | folds it                  |
@@ -443,6 +621,7 @@ export type XmlMove =
  *
  * @param shown the lines that have a row, in their order
  * @param unfolded whether the line is unfolded; undefined where it does not fold
+ * @param cut whether its tag is shown by its beginning only
  */
 export function moveOf(
   key: string,
@@ -450,6 +629,7 @@ export function moveOf(
   shown: readonly number[],
   unfolded: boolean | undefined,
   line: number,
+  cut = false,
 ): XmlMove | undefined {
   const go = (to: number | undefined): XmlMove | undefined =>
     to === undefined ? undefined : { kind: 'go', line: to };
@@ -464,11 +644,13 @@ export function moveOf(
     case KEY.End:
       return go(shown.at(-1));
     case KEY.ArrowRight:
-      return unfolded === false
-        ? { kind: 'unfold', line }
-        : lines[line]?.kind === 'open'
-          ? go(line + 1)
-          : undefined;
+      if (unfolded === false) {
+        return { kind: 'unfold', line };
+      }
+      if (cut) {
+        return { kind: 'tag', line };
+      }
+      return lines[line]?.kind === 'open' ? go(line + 1) : undefined;
     case KEY.ArrowLeft:
       return unfolded === true ? { kind: 'fold', line } : go(parentOf(lines, line));
     case KEY.Enter:
