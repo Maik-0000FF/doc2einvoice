@@ -30,8 +30,13 @@ use crate::nesting;
 /// ten thousand; one beyond this is not meant to be read.
 pub const MAX_LINES: usize = 200_000;
 
-/// What a level of depth is indented by in a copied text.
-const INDENTATION: &str = "  ";
+/// How many spaces a level of depth is indented by, in a copied text and as
+/// the interface draws it.
+pub const INDENT: usize = 2;
+
+/// What XML takes as white space. Any other, as a space that does not break,
+/// is a part of the text.
+const WHITE_SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// The prefix of the attributes that declare a namespace, and the one name of
 /// the attribute that declares the default one.
@@ -86,6 +91,8 @@ struct Step {
     local: Range<usize>,
     /// Its position among the siblings of the same name.
     position: usize,
+    /// Whether it has such siblings, before it or after it.
+    several: bool,
 }
 
 /// Why a document is not cut into lines.
@@ -145,8 +152,9 @@ impl XmlLines {
     /// | an element with text alone, or empty     | one, white space of it kept    |
     /// | `<a/>`                                   | one                            |
     /// | text beside elements, of white space     | none                           |
-    /// | any other text beside elements           | one, without white space       |
-    /// |                                          | around it                      |
+    /// | any other text beside elements           | one, without the white space   |
+    /// |                                          | around it; a space that does   |
+    /// |                                          | not break is no white space    |
     /// | CDATA and references such as `&amp;`     | as they are written            |
     /// | a comment, an instruction, the           | one each                       |
     /// | declaration                              |                                |
@@ -267,12 +275,17 @@ impl XmlLines {
     /// |-----------------------------------------|--------------------------------|
     /// | the first of several                    | yes                            |
     /// | a further one                           | yes                            |
+    /// | one with a sibling of another prefix    | yes                            |
+    /// | for the same namespace                  |                                |
     /// | the only one of its name                | no                             |
     /// | one the document does not have, and     | no                             |
     /// | what the place names within it          |                                |
     #[must_use]
     pub fn repeated<'a>(&self, locations: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
         let mut seen: HashMap<&str, Option<usize>> = HashMap::new();
+        // The children of each element come to, so that none is looked
+        // through once for every finding in it.
+        let mut children: HashMap<usize, HashMap<(&str, usize), usize>> = HashMap::new();
         let mut repeated = Vec::new();
         for location in locations {
             let mut around = None;
@@ -283,12 +296,12 @@ impl XmlLines {
                 let line = *seen.entry(place).or_insert_with(|| {
                     let line = match around {
                         None => self.place(place).filter(|found| found.exact)?.line,
-                        Some(parent) => self.child(parent, step)?,
+                        Some(parent) => *children
+                            .entry(parent)
+                            .or_insert_with(|| self.children_by_step(parent))
+                            .get(&name_and_number(step)?)?,
                     };
-                    let (name, _) = step.split_once('[')?;
-                    let several = around
-                        .is_some_and(|parent| self.child(parent, &format!("{name}[2]")).is_some());
-                    if several {
+                    if self.lines[line].step.as_ref()?.several {
                         repeated.push(place);
                     }
                     Some(line)
@@ -302,10 +315,33 @@ impl XmlLines {
         repeated
     }
 
+    /// The lines directly in an element, past all that stands within them.
+    fn children(&self, parent: usize) -> impl Iterator<Item = usize> {
+        let end = self.lines[parent].end;
+        let within = move |line: &usize| *line < end;
+        std::iter::successors(Some(parent + 1).filter(within), move |line| {
+            Some(self.lines[*line].end + 1).filter(within)
+        })
+    }
+
     fn child(&self, parent: usize, step: &str) -> Option<usize> {
-        let depth = self.lines[parent].depth + 1;
-        (parent + 1..self.lines[parent].end)
-            .find(|line| self.lines[*line].depth == depth && self.is_step(*line, step))
+        self.children(parent).find(|line| self.is_step(*line, step))
+    }
+
+    /// The elements directly in one, by the name and number a step may name
+    /// them by, with their prefix or without; the first where two have both.
+    fn children_by_step(&self, parent: usize) -> HashMap<(&str, usize), usize> {
+        let mut lines = HashMap::new();
+        for line in self.children(parent) {
+            if let Some(step) = &self.lines[line].step {
+                for name in [&step.name, &step.local] {
+                    lines
+                        .entry((&self.text[name.clone()], step.position))
+                        .or_insert(line);
+                }
+            }
+        }
+        lines
     }
 
     /// Whether a line is the element a step names: `InvoiceLine[2]`, or
@@ -314,16 +350,14 @@ impl XmlLines {
         let Some(element) = &self.lines[line].step else {
             return false;
         };
-        step.strip_suffix(']')
-            .and_then(|step| step.split_once('['))
-            .is_some_and(|(name, number)| {
-                let written = if name.contains(':') {
-                    &element.name
-                } else {
-                    &element.local
-                };
-                name == &self.text[written.clone()] && number.parse() == Ok(element.position)
-            })
+        name_and_number(step).is_some_and(|(name, number)| {
+            let written = if name.contains(':') {
+                &element.name
+            } else {
+                &element.local
+            };
+            name == &self.text[written.clone()] && number == element.position
+        })
     }
 
     /// Where a text stands, whatever the case of its letters: how often, and
@@ -408,7 +442,7 @@ impl XmlLines {
                 break;
             }
             if line > from.line || from.offset == 0 {
-                text.push_str(&INDENTATION.repeat(self.lines[line].depth));
+                text.push_str(&" ".repeat(INDENT * self.lines[line].depth));
             }
             let start = if line == from.line { from.offset } else { 0 };
             let end = if line == to.line {
@@ -420,6 +454,12 @@ impl XmlLines {
         }
         text
     }
+}
+
+/// The two parts of a step: `cac:InvoiceLine[2]` is `cac:InvoiceLine` and 2.
+fn name_and_number(step: &str) -> Option<(&str, usize)> {
+    let (name, number) = step.strip_suffix(']')?.split_once('[')?;
+    Some((name, number.parse().ok()?))
 }
 
 /// A letter as it is compared: in lower case, one for one, so that places in
@@ -473,8 +513,8 @@ fn on_one_line(tag: &str) -> Cow<'_, str> {
     let mut quote = None;
     let mut rest = tag;
     while let Some(letter) = rest.chars().next() {
-        if quote.is_none() && letter.is_whitespace() {
-            let after = rest.trim_start();
+        if quote.is_none() && WHITE_SPACE.contains(&letter) {
+            let after = rest.trim_start_matches(WHITE_SPACE);
             let space = &rest[..rest.len() - after.len()];
             line.push_str(if space.contains(BREAKS) { " " } else { space });
             rest = after;
@@ -496,8 +536,9 @@ struct Opened<'a> {
     line: usize,
     /// How many namespaces were declared before it.
     declared: usize,
-    /// How many children of each name it has had: by namespace and local name.
-    counted: HashMap<(Option<&'a str>, &'a str), usize>,
+    /// How many children of each name it has had, and the line of the first: by
+    /// namespace and local name.
+    counted: HashMap<(Option<&'a str>, &'a str), (usize, usize)>,
 }
 
 /// A start tag being read.
@@ -596,8 +637,8 @@ impl<'a> Cutter<'a> {
         }
         let Some(text) = text else { return };
         let read = &document[text.clone()];
-        let start = text.start + (read.len() - read.trim_start().len());
-        let end = start + read.trim().len();
+        let start = text.start + (read.len() - read.trim_start_matches(WHITE_SPACE).len());
+        let end = start + read.trim_matches(WHITE_SPACE).len();
         if start < end {
             self.push(LineKind::Text, start..start, start..end, end..end);
         }
@@ -631,20 +672,25 @@ impl<'a> Cutter<'a> {
             .find(|(prefix, _)| *prefix == tag.prefix)
             .map(|(_, uri)| *uri)
             .filter(|uri| !uri.is_empty());
-        let position = self.opened.last_mut().map_or(1, |around| {
-            let count = around
+        let line = self.lines.len();
+        let (position, first) = self.opened.last_mut().map_or((1, line), |around| {
+            let (count, first) = around
                 .counted
                 .entry((namespace, &document[tag.local.clone()]))
-                .or_insert(0);
+                .or_insert((0, line));
             *count += 1;
-            *count
+            (*count, *first)
         });
+        let several = position > 1;
+        if several && let Some(step) = &mut self.lines[first].step {
+            step.several = true;
+        }
         self.push(LineKind::Whole, tag.start..end, end..end, end..end);
-        let line = self.lines.len() - 1;
         self.lines[line].step = Some(Step {
             name: tag.start + 1..tag.local.end,
             local: tag.local,
             position,
+            several,
         });
         if holds {
             self.opened.push(Opened {
@@ -826,6 +872,7 @@ mod tests {
             ("/a[1]/m[1]", vec![]),
             ("/a[1]/l[3]/i[1]", vec![]),
             ("/b[1]/l[1]", vec![]),
+            ("/a[1]/l", vec![]),
             ("/", vec![]),
             ("", vec![]),
         ] {
@@ -834,6 +881,28 @@ mod tests {
         assert_eq!(
             cut.repeated(["/a[1]/l[1]", "/a[1]/l[1]/i[1]"]),
             ["/a[1]/l[1]"]
+        );
+    }
+
+    #[test]
+    fn siblings_of_one_namespace_are_several_whatever_their_prefix() {
+        let cut = cut("<a xmlns:x='n' xmlns:y='n' xmlns:z='o'><x:l/><y:l/><z:l/><z:m/></a>");
+        assert_eq!(
+            cut.repeated([
+                "/a[1]/x:l[1]",
+                "/a[1]/y:l[2]",
+                "/a[1]/z:l[1]",
+                "/a[1]/z:m[1]"
+            ]),
+            ["/a[1]/x:l[1]", "/a[1]/y:l[2]"]
+        );
+    }
+
+    #[test]
+    fn only_the_white_space_of_xml_gives_way_to_the_indentation() {
+        assert_eq!(
+            shown("<a>\r\n\t\u{a0}x\u{2003} <b/>\u{a0}</a>"),
+            ["<a>", ".\u{a0}x\u{2003}", ".<b/>", ".\u{a0}", "</a>"]
         );
     }
 

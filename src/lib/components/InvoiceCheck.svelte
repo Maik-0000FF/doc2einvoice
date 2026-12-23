@@ -209,6 +209,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       void tick().then(() => {
         dock?.open('aside');
       });
+    } else {
+      // Shown again, the XML stands at its beginning, not at that place.
+      missed = undefined;
     }
   }
 
@@ -433,7 +436,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <div class="check__unshown">
           <Note tone="warning">
             {xml.kind === 'tooMany'
-              ? i18n.t('check.xml.tooMany', { most: xml.most })
+              ? i18n.t('check.xml.tooMany', { most: xml.most.toLocaleString(i18n.notation) })
               : i18n.t('check.xml.failed')}
           </Note>
         </div>

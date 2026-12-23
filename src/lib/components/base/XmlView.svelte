@@ -167,6 +167,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let found = $state.raw<XmlHits>(NO_HITS);
   let hitAt = $state(0);
   let findField = $state<{ focus: () => void }>();
+  // The search itself failed: nothing is known of the text.
+  let searchFailed = $state(false);
   const hitNow = $derived(found.hits[hitAt]);
   const hitsOfLines = $derived(hitsByLine(found.hits));
   const counted = $derived(
@@ -175,9 +177,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const foundSaid = $derived(
     query === '' || foundFor !== query
       ? undefined
-      : found.count === 0
-        ? say('draft.pdf.foundNone')
-        : say('draft.pdf.foundAt', { at: hitAt + 1, count: counted }),
+      : searchFailed
+        ? say('xml.searchFailed')
+        : found.count === 0
+          ? say('draft.pdf.foundNone')
+          : say('draft.pdf.foundAt', { at: hitAt + 1, count: counted }),
   );
 
   const unfoldedAt = (line: number): boolean | undefined =>
@@ -364,10 +368,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const pause = setTimeout(() => {
       search(text)
-        .catch(() => NO_HITS)
+        .catch(() => undefined)
         .then((answer) => {
           if (query === text) {
-            take(text, answer);
+            take(text, answer ?? NO_HITS, answer === undefined);
             showHit();
           }
         })
@@ -378,7 +382,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
-  function take(text: string, answer: XmlHits): void {
+  function take(text: string, answer: XmlHits, failed = false): void {
+    searchFailed = failed;
     hitAt = 0;
     found = answer;
     foundFor = text;
@@ -438,11 +443,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       stepHit(action === 'previousHit');
       return;
     }
+    if (action === 'selectAll') {
+      event.preventDefault();
+      void selectAll();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) {
-      if (event.key.toLowerCase() === 'a' && !event.altKey && !event.shiftKey) {
-        event.preventDefault();
-        void selectAll();
-      }
       return;
     }
     if (event.key === KEY.Escape && onback !== undefined) {

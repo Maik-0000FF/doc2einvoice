@@ -250,6 +250,7 @@
   "check.xml.placeMissing": "Die Stelle wurde im XML nicht gefunden.",
   "xml.title": "XML",
   "xml.search": "Im XML suchen",
+  "xml.searchFailed": "Suche fehlgeschlagen",
   "xml.searchHint": "Findet einen Text im XML, auch in eingeklappten Teilen.",
   "xml.copyFailed": "Der Text konnte nicht kopiert werden.",
   "xml.textMenu": "Text des XML",

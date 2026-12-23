@@ -11,13 +11,15 @@
 import type { XmlHit } from '#lib/ipc/bindings/XmlHit.ts';
 import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
 
+import xmlView from '#lib/ipc/bindings/xml-view.json';
+
 import { KEY } from './keys.ts';
 
 /** How many letters of a long value stand on a row, once it is shown whole. */
 export const PART_LENGTH = 120;
 
-/** How many letters a level of depth takes. */
-export const INDENT = 2;
+/** How many letters a level of depth takes: as many as in a copied text. */
+const INDENT = xmlView.indent;
 
 /**
  * How long the search waits for the next letter: each one searches the whole
@@ -169,7 +171,10 @@ export function rowsOf(
     if (value !== undefined && at?.headLength === 0) {
       const [first, ...further] = partsOf(value);
       rows.push({ kind: 'line', line, text: first?.text ?? '' });
-      rows.push(...further.map((part) => ({ kind: 'part' as const, line, ...part })));
+      // One by one: a call takes no hundred thousands of arguments.
+      for (const part of further) {
+        rows.push({ kind: 'part', line, ...part });
+      }
       continue;
     }
     rows.push({ kind: 'line', line });

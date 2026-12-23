@@ -314,6 +314,12 @@ it('shows a long text beside elements in its parts alone, without empty rows', (
   expect(rowAt(lines, rows, 1, PART_LENGTH + 1)).toBe(1);
 });
 
+it('takes a text of many megabytes beside elements', () => {
+  const long = 'x'.repeat(30_000_000);
+  const lines = [line('text', 1, 0, '', long.slice(0, 200), '', long.length)];
+  expect(rowsOf(lines, NONE, new Map([[0, long]]))).toHaveLength(long.length / PART_LENGTH);
+});
+
 it('tells a row again where its end is the beginning of the next', () => {
   const values = new Map([[4, LONG]]);
   const rows = rowsOf(LINES, NONE, values);

@@ -64,7 +64,7 @@ vi.mock('#lib/ipc/check-xml.ts', () => {
     checkXml: () =>
       xmlRead.then(() =>
         tooMany
-          ? { kind: 'tooMany', most: 2 }
+          ? { kind: 'tooMany', most: 200_000 }
           : {
               kind: 'lines',
               lines: [
@@ -224,6 +224,12 @@ describe('the XML beside the result', () => {
     await pressPlace();
     expect(target.textContent).toContain(i18n.t('check.xml.placeMissing'));
     expect(document.activeElement).toBe(tree());
+    // Hidden and shown again, the XML is at that place no more.
+    component?.toggleXml();
+    await waited();
+    component?.toggleXml();
+    await waited();
+    expect(target.textContent).not.toContain(i18n.t('check.xml.placeMissing'));
     placeFound = { line: FOUND_LINE, exact: true };
     await pressPlace();
     expect(target.textContent).not.toContain(i18n.t('check.xml.placeMissing'));
@@ -281,6 +287,7 @@ describe('the XML beside the result', () => {
     });
     flushSync();
     await pressPlace();
+    expect(target.textContent).toContain((200_000).toLocaleString(i18n.notation));
     const button = buttonOf('ID');
     button?.blur();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));

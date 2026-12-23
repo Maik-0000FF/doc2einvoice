@@ -327,6 +327,16 @@ describe('a search', () => {
     expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
   });
 
+  it('says that it failed, not that nothing was found', async () => {
+    answer = () => Promise.reject(new Error('gone'));
+    await show(LINES);
+    await component?.openSearch();
+    await userEvent.keyboard('1');
+    await searchedFor();
+    expect(target.textContent).toContain(i18n.t('xml.searchFailed'));
+    expect(target.textContent).not.toContain(i18n.t('draft.pdf.foundNone'));
+  });
+
   it('stays at the hit stepped to last, though one before it opens later', async () => {
     const long = [
       line('open', 0, 2, '<a>'),

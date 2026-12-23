@@ -228,9 +228,22 @@ fn shortened(text: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_validation::{LinesError, XmlLines};
+    use std::io;
+
+    use doc2einvoice_validation::{INDENT, LinesError, XmlLines};
 
     use super::{SHOWN_CHARS, XmlLineKind, XmlOutcome, shortened};
+
+    /// The file of what the core and the interface both draw by, next to the
+    /// bindings: a copied text is indented as the one that is seen.
+    const XML_VIEW_FILE: &str = "xml-view.json";
+
+    #[test]
+    fn the_indentation_is_written_for_the_interface() -> io::Result<()> {
+        let shared = serde_json::json!({ "indent": INDENT });
+        let text = serde_json::to_string_pretty(&shared).map_err(io::Error::other)?;
+        crate::file::write_beside_bindings(XML_VIEW_FILE, &format!("{text}\n"))
+    }
 
     // The table of shortened, row by row.
     #[test]

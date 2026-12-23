@@ -250,6 +250,7 @@
   "check.xml.placeMissing": "The place was not found in the XML.",
   "xml.title": "XML",
   "xml.search": "Search the XML",
+  "xml.searchFailed": "Search failed",
   "xml.searchHint": "Finds a text in the XML, in folded parts too.",
   "xml.copyFailed": "The text could not be copied.",
   "xml.textMenu": "Text of the XML",
