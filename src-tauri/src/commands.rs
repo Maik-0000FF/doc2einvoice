@@ -35,7 +35,7 @@ use ts_rs::TS;
 use crate::app_info::AppInfo;
 use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
-use crate::checking::lines::{self, XmlHits, XmlOutcome, XmlPlace, XmlPosition};
+use crate::checking::lines::{self, ShownXml, XmlHits, XmlOutcome, XmlPlace, XmlPosition};
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal, SyntaxKind};
 use crate::checking::pages::CheckPage;
 use crate::checking::service::ValidationService;
@@ -1852,20 +1852,29 @@ pub async fn check_invoice_again(app: AppHandle, check: u64, profile: ProfileKin
     .await
 }
 
-/// What `look` makes of the lines of the check named, off the event loop;
-/// `none` for one that is not held or cannot be cut into lines.
+/// The XML of the document named, a check or the e-invoice a draft was made from:
+/// the two are numbered as one.
+fn xml_of(app: &AppHandle, document: u64) -> Option<ShownXml> {
+    let id = DocumentId::from_number(document);
+    app.state::<CheckSession>()
+        .xml(id)
+        .or_else(|| app.state::<DraftSession>().xml(id))
+}
+
+/// What `look` makes of the lines of the XML of the document named, off the
+/// event loop; `none` for one that is not held, has none or cannot be cut into
+/// lines.
 async fn look_at_lines<Seen: Send + Clone + 'static>(
     app: AppHandle,
-    check: u64,
+    document: u64,
     none: Seen,
     look: impl FnOnce(&XmlLines) -> Seen + Send + 'static,
 ) -> Seen {
     let otherwise = none.clone();
     off_the_event_loop(
         move || {
-            app.state::<CheckSession>()
-                .with_lines(DocumentId::from_number(check), |cut| cut.ok().map(look))
-                .flatten()
+            let xml = xml_of(&app, document);
+            xml.and_then(|xml| xml.lines().ok().map(look))
                 .unwrap_or(none)
         },
         otherwise,
@@ -1873,14 +1882,12 @@ async fn look_at_lines<Seen: Send + Clone + 'static>(
     .await
 }
 
-/// The XML of the check named, line by line.
+/// The XML of the document named, line by line.
 #[tauri::command]
-pub async fn check_xml(app: AppHandle, check: u64) -> XmlOutcome {
+pub async fn document_xml(app: AppHandle, document: u64) -> XmlOutcome {
     off_the_event_loop(
         move || {
-            app.state::<CheckSession>()
-                .with_lines(DocumentId::from_number(check), XmlOutcome::of)
-                .unwrap_or(XmlOutcome::Closed)
+            xml_of(&app, document).map_or(XmlOutcome::Closed, |xml| XmlOutcome::of(xml.lines()))
         },
         XmlOutcome::Internal,
     )
@@ -1901,21 +1908,29 @@ pub async fn check_pages(app: AppHandle, check: u64) -> Option<Vec<CheckPage>> {
     .await
 }
 
-/// The line of the XML a finding of the check named is about, by the place it
+/// The line of the XML of the document named a finding is about, by the place it
 /// names; none where it names none the document has.
 #[tauri::command]
-pub async fn check_xml_place(app: AppHandle, check: u64, location: String) -> Option<XmlPlace> {
-    look_at_lines(app, check, None, move |cut| {
+pub async fn document_xml_place(
+    app: AppHandle,
+    document: u64,
+    location: String,
+) -> Option<XmlPlace> {
+    look_at_lines(app, document, None, move |cut| {
         cut.place(&location).map(XmlPlace::from)
     })
     .await
 }
 
 /// Which elements on the way to the places given are one of several of their
-/// name in the XML of the check named.
+/// name in the XML of the document named.
 #[tauri::command]
-pub async fn check_xml_repeated(app: AppHandle, check: u64, locations: Vec<String>) -> Vec<String> {
-    look_at_lines(app, check, Vec::new(), move |cut| {
+pub async fn document_xml_repeated(
+    app: AppHandle,
+    document: u64,
+    locations: Vec<String>,
+) -> Vec<String> {
+    look_at_lines(app, document, Vec::new(), move |cut| {
         cut.repeated(locations.iter().map(String::as_str))
             .into_iter()
             .map(str::to_owned)
@@ -1924,30 +1939,30 @@ pub async fn check_xml_repeated(app: AppHandle, check: u64, locations: Vec<Strin
     .await
 }
 
-/// Where a text stands in the XML of the check named.
+/// Where a text stands in the XML of the document named.
 #[tauri::command]
-pub async fn check_xml_search(app: AppHandle, check: u64, asked: String) -> XmlHits {
-    look_at_lines(app, check, XmlHits::default(), move |cut| {
+pub async fn document_xml_search(app: AppHandle, document: u64, asked: String) -> XmlHits {
+    look_at_lines(app, document, XmlHits::default(), move |cut| {
         lines::hits(cut, &asked)
     })
     .await
 }
 
-/// The whole value of a line of the XML of the check named, of which the
+/// The whole value of a line of the XML of the document named, of which the
 /// interface shows the beginning.
 #[tauri::command]
-pub async fn check_xml_value(app: AppHandle, check: u64, line: usize) -> Option<String> {
-    look_at_lines(app, check, None, move |cut| {
+pub async fn document_xml_value(app: AppHandle, document: u64, line: usize) -> Option<String> {
+    look_at_lines(app, document, None, move |cut| {
         cut.lines().get(line).map(|line| cut.value(line).to_owned())
     })
     .await
 }
 
-/// The whole tag a line of the XML of the check named begins with, of which the
+/// The whole tag a line of the XML of the document named begins with, of which the
 /// interface shows the beginning.
 #[tauri::command]
-pub async fn check_xml_tag(app: AppHandle, check: u64, line: usize) -> Option<String> {
-    look_at_lines(app, check, None, move |cut| {
+pub async fn document_xml_tag(app: AppHandle, document: u64, line: usize) -> Option<String> {
+    look_at_lines(app, document, None, move |cut| {
         cut.lines()
             .get(line)
             .map(|line| cut.head(line).into_owned())
@@ -1955,17 +1970,17 @@ pub async fn check_xml_tag(app: AppHandle, check: u64, line: usize) -> Option<St
     .await
 }
 
-/// Puts the text between two places of the XML of the check named on the
+/// Puts the text between two places of the XML of the document named on the
 /// clipboard, whole, whatever is folded or shortened in its view. Answers
 /// whether that worked.
 #[tauri::command]
-pub async fn check_xml_copy(
+pub async fn document_xml_copy(
     app: AppHandle,
-    check: u64,
+    document: u64,
     from: XmlPosition,
     to: XmlPosition,
 ) -> bool {
-    let text = look_at_lines(app.clone(), check, None, move |cut| {
+    let text = look_at_lines(app.clone(), document, None, move |cut| {
         Some(cut.copied(from.into(), to.into()))
     })
     .await;

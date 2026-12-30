@@ -25,6 +25,7 @@ use super::source::Source;
 use super::text::PageText;
 use super::view::DraftPage;
 use crate::checking::embedded::EmbeddedNote;
+use crate::checking::lines::ShownXml;
 use crate::documents::{DocumentId, normalized};
 use crate::file::FileStamp;
 
@@ -308,6 +309,10 @@ pub type Standing = (u64, bool);
 #[derive(Debug)]
 struct Kept {
     draft: Arc<Mutex<Held>>,
+    /// The XML of the e-invoice the draft was made from, to be shown; none for
+    /// one read from printed pages. It never changes, so that a look at it waits
+    /// for no change of the draft.
+    xml: Option<ShownXml>,
     /// The file the user opened the draft from; none for a draft taken up from
     /// a backup, whose file the user never chose.
     opened_from: Option<OpenedFrom>,
@@ -436,6 +441,10 @@ impl DraftSession {
         drafts.insert(
             id,
             Kept {
+                xml: held
+                    .source
+                    .invoice()
+                    .map(|invoice| ShownXml::of(Arc::clone(&invoice.text))),
                 draft: Arc::new(Mutex::new(held)),
                 opened_from: opened_from.map(|path| OpenedFrom {
                     made_from: (saved_as.as_ref() != Some(&path)).then_some(made_from),
@@ -569,6 +578,13 @@ impl DraftSession {
     #[must_use]
     pub fn held(&self, id: DocumentId) -> Option<Held> {
         self.change(id, |held| held.clone())
+    }
+
+    /// The XML of the e-invoice the draft named was made from, to be shown; none
+    /// for a draft not held or read from printed pages.
+    #[must_use]
+    pub fn xml(&self, id: DocumentId) -> Option<ShownXml> {
+        self.drafts().get(&id).and_then(|kept| kept.xml.clone())
     }
 
     /// The revision of the draft named and whether it has unsaved changes,

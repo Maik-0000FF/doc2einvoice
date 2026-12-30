@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // leaves the result before, with a note why.
   //
   // The result is the main pane, the document that was checked stands beside
-  // it (CheckDocument.svelte), as the PDF beside the form of a draft
+  // it (DocumentPane.svelte), as the PDF beside the form of a draft
   // (Dock.svelte), in an arrangement of its own: a table of findings takes
   // another width than a form.
   //
@@ -47,12 +47,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
   import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
   import type { CheckFolded } from '#lib/ipc/bindings/CheckFolded.ts';
+  import type { CheckView } from '#lib/ipc/bindings/CheckView.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
-  import { checkXml, checkXmlPlace, checkXmlRepeated } from '#lib/ipc/check-xml.ts';
+  import { documentXml, documentXmlPlace, documentXmlRepeated } from '#lib/ipc/document-xml.ts';
   import { checkInvoiceAgain, closeCheck } from '#lib/ipc/check-invoice.ts';
+  import { checkPages } from '#lib/ipc/check-pages.ts';
 
   import Button from './base/Button.svelte';
   import {
@@ -65,6 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     FOLD_ICON,
   } from './base/dock.ts';
   import Dock from './base/Dock.svelte';
+  import { isTextInput } from './base/fields.ts';
   import { KEY } from './base/keys.ts';
   import Menu from './base/Menu.svelte';
   import Note from './base/Note.svelte';
@@ -73,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { viewActionOfKey, type ViewStand } from './base/pdf-view.ts';
   import { scrollArea } from './base/scroll-area.ts';
   import type { SplitAxis } from './base/split.ts';
-  import CheckDocument from './CheckDocument.svelte';
+  import DocumentPane from './DocumentPane.svelte';
   import CheckResult from './CheckResult.svelte';
 
   let {
@@ -129,13 +132,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   let dock = $state<{ open: (pane: DockPane) => void }>();
+  // The document beside the result; none while it is hidden.
   let shownDocument = $state<{
     reveal: (line: number) => Promise<void>;
     openSearch: () => Promise<void>;
     showXml: () => Promise<void>;
     focusXml: () => Promise<void>;
-    leadsBack: (target: EventTarget | null) => boolean;
-  }>();
+    holds: (target: EventTarget | null) => boolean;
+  } | null>();
   // How the pages of the PDF stood, and how both views did beside each other,
   // for when the document is shown again.
   let pagesStood = $state.raw<ViewStand>();
@@ -152,7 +156,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
   /** Asks for the XML, once; settles when it is there, whoever asked first. */
   function askXml(): Promise<void> {
-    xmlAsked ??= checkXml(id)
+    xmlAsked ??= documentXml(id)
       .catch(() => ({ kind: 'internal' }) as const)
       .then((outcome) => {
         xml = outcome;
@@ -179,7 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     missed = undefined;
     await openDocument();
     await shownDocument?.showXml();
-    const place = await checkXmlPlace(id, location).catch(() => null);
+    const place = await documentXmlPlace(id, location).catch(() => null);
     // Another place was pressed meanwhile, or the invoice checked again.
     if (back !== toFinding || xml?.kind !== 'lines') {
       return;
@@ -212,6 +216,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /**
+   * Whether Escape, pressed where no view takes it for itself, leads back to
+   * the finding.
+   *
+   * | Pressed                                   | Leads back                    |
+   * | ----------------------------------------- | ----------------------------- |
+   * | in the document, as on the pages          | yes                           |
+   * | in a field, as that of the page           | no: the field gives up what   |
+   * |                                           | was typed                     |
+   * | anywhere, the XML that was led to cannot  | yes                           |
+   * | be shown                                  |                               |
+   * | anywhere, the document hidden since       | no                            |
+   * | elsewhere                                 | no                            |
+   */
+  function leadsBack(target: EventTarget | null): boolean {
+    if (shownDocument === undefined || shownDocument === null || isTextInput(target)) {
+      return false;
+    }
+    return shownDocument.holds(target) || (xml !== undefined && xml.kind !== 'lines');
+  }
+
   function onkeydown(event: KeyboardEvent): void {
     // A key a view of the document took already, or one for a dialog.
     if (covered || check === undefined || event.defaultPrevented || isDialogOpen()) {
@@ -220,11 +245,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (viewActionOfKey(event) === 'search') {
       event.preventDefault();
       void openDocument().then(() => shownDocument?.openSearch());
-    } else if (
-      event.key === KEY.Escape &&
-      back !== undefined &&
-      shownDocument?.leadsBack(event.target) === true
-    ) {
+    } else if (event.key === KEY.Escape && back !== undefined && leadsBack(event.target)) {
       event.preventDefault();
       void backToFinding();
     }
@@ -242,7 +263,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     let current = true;
     repeated = [];
     if (locations.length > 0) {
-      checkXmlRepeated(id, locations)
+      documentXmlRepeated(id, locations)
         .then((answer) => {
           if (current) {
             repeated = answer;
@@ -401,12 +422,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 {#snippet documentPane(pane: DockedPane)}
-  <CheckDocument
+  <DocumentPane
     bind:this={shownDocument}
     {id}
     embedded={check?.embedded === true}
     {xml}
     {missed}
+    initialView={settings.shown.checkView}
+    onview={(checkView: CheckView) => {
+      keepArrangement({ checkView });
+    }}
+    askPages={() => checkPages(id)}
+    backLabel={i18n.t('check.xml.back')}
+    backHint={i18n.t('check.xml.backHint')}
     onback={back === undefined
       ? undefined
       : () => {

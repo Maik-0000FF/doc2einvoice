@@ -2,7 +2,7 @@
 import type { XmlLineView } from "./XmlLineView";
 
 /**
- * The XML of a check, or why it is not shown.
+ * The XML of a document held, or why it is not shown.
  */
 export type XmlOutcome = { "kind": "lines", 
 /**

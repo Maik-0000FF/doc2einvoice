@@ -4,11 +4,14 @@
 //! What a draft was made from, kept whole with it, so that it is saved with
 //! the draft and shown beside it: the printed pages of a PDF, or an e-invoice.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use doc2einvoice_model::{DraftSource, bt};
 use doc2einvoice_syntax::{LinePart, Untaken, parts_of_lines};
 use doc2einvoice_validation::Profile;
+
+use crate::checking::document::{bytes_of, length_of};
 
 /// What a draft was made from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,8 +26,10 @@ pub enum Source {
 /// saved as a file of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceSource {
-    /// The XML, as the file held it.
-    pub xml: Vec<u8>,
+    /// The text of the XML, without the mark of UTF-8 in front.
+    pub text: Arc<str>,
+    /// Whether the file had that mark.
+    pub marked: bool,
     /// The PDF it was embedded in, as it was read.
     pub pdf: Option<Arc<Vec<u8>>>,
     /// The specification it says it follows (BT-24). The draft holds none:
@@ -36,36 +41,42 @@ pub struct InvoiceSource {
     parts: Vec<LinePart>,
 }
 
-/// How the places end at which a CII document says that it is a test, and at
-/// which a line names the one it is a part of. UBL says neither.
-const TEST_PLACE: &str = "/TestIndicator[1]/Indicator[1]";
-const PARENT_LINE_PLACE: &str = "/AssociatedDocumentLineDocument[1]/ParentLineID[1]";
-
-/// How a document writes that something is so.
-const TRUE_TEXTS: [&str; 2] = ["true", "1"];
-
 impl InvoiceSource {
     /// The e-invoice as it was read, or as a draft file kept it.
     #[must_use]
     pub fn new(
-        xml: Vec<u8>,
+        text: Arc<str>,
+        marked: bool,
         pdf: Option<Arc<Vec<u8>>>,
         specification: Option<String>,
         untaken: Vec<Untaken>,
     ) -> Self {
         // Looked for only where a line names another: few e-invoices do.
-        let any = untaken
-            .iter()
-            .any(|each| each.place.ends_with(PARENT_LINE_PLACE));
-        let text = str::from_utf8(&xml).ok().filter(|_| any);
-        let parts = text.map(parts_of_lines).unwrap_or_default();
+        let parts = if untaken.iter().any(Untaken::names_whole_line) {
+            parts_of_lines(&text)
+        } else {
+            Vec::new()
+        };
         Self {
-            xml,
+            text,
+            marked,
             pdf,
             specification,
             untaken,
             parts,
         }
+    }
+
+    /// The XML as the file held it.
+    #[must_use]
+    pub fn xml(&self) -> Cow<'_, [u8]> {
+        bytes_of(&self.text, self.marked)
+    }
+
+    /// How many bytes that is.
+    #[must_use]
+    pub fn xml_len(&self) -> usize {
+        length_of(&self.text, self.marked)
     }
 
     /// The files attached to the e-invoice, each by its name.
@@ -92,8 +103,7 @@ impl InvoiceSource {
         self.untaken
             .iter()
             .filter(|each| each.term != Some(bt::ATTACHED_DOCUMENT))
-            .filter(|each| !each.place.ends_with(TEST_PLACE))
-            .filter(|each| !each.place.ends_with(PARENT_LINE_PLACE))
+            .filter(|each| !each.is_test_mark() && !each.names_whole_line())
             .filter(|each| !of_files.iter().any(|file| each.place.starts_with(file)))
             .count()
     }
@@ -101,9 +111,7 @@ impl InvoiceSource {
     /// Whether the e-invoice says it is a test.
     #[must_use]
     pub fn is_test(&self) -> bool {
-        self.untaken
-            .iter()
-            .any(|each| each.place.ends_with(TEST_PLACE) && TRUE_TEXTS.contains(&&*each.text))
+        self.untaken.iter().any(Untaken::says_test)
     }
 
     /// The lines that say they are parts of others, in the order of the document.
@@ -204,7 +212,8 @@ mod tests {
             );
             let read = read_invoice(&xml, Origin::Invoice).map_err(|error| format!("{error:?}"))?;
             Ok(InvoiceSource::new(
-                xml.into_bytes(),
+                xml.into(),
+                false,
                 None,
                 None,
                 read.untaken,
@@ -243,7 +252,8 @@ mod tests {
             (Some(en16931), Profile::XRechnung, Some(en16931)),
             (None, Profile::En16931, None),
         ] {
-            let source = InvoiceSource::new(Vec::new(), None, named.map(str::to_owned), Vec::new());
+            let source =
+                InvoiceSource::new("".into(), false, None, named.map(str::to_owned), Vec::new());
             assert_eq!(source.specification_replaced(profile), told, "{named:?}");
         }
     }

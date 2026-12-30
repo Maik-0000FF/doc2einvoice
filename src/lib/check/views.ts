@@ -3,7 +3,7 @@
 
 // What the document beside the result of a check shows, where the invoice is
 // embedded in a PDF: its XML, the pages of the PDF, or both
-// (CheckDocument.svelte).
+// (DocumentPane.svelte).
 
 import type { SplitAxis } from '#lib/components/base/split.ts';
 import { paneFits } from '#lib/components/base/split.ts';

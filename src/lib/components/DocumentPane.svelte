@@ -3,21 +3,25 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The document a check is about, in the pane beside its result: the XML that
-  // was checked and, where it is embedded in a PDF, the pages of that PDF, one
+  // An e-invoice in the pane beside the work on it, as beside the result of its
+  // check: its XML and, where it is embedded in a PDF, the pages of that PDF, one
   // of the two or both to compare them. Each view has its tools in a row of
   // its own; a document of XML alone has them in the title row and no switch.
+  //
+  // What differs with the work its owner gives: which view is shown first and
+  // where the choice is kept, how the pages are had, and what leads back from
+  // the XML and is called.
   //
   // Both are split along the longer side of the pane (views.ts `splitOf`).
   //
   // | What happens                             | Shown afterwards              |
   // | ---------------------------------------- | ----------------------------- |
   // | opened                                   | what was chosen last          |
-  // | chosen by the switch                     | that, kept for the next check |
+  // | chosen by the switch                     | that, told to the owner       |
   // | both chosen, the pane too small for them | the one shown last by itself; |
   // |                                          | both again once they fit      |
-  // | a finding leads to the XML (`showXml`)   | the XML in place of the PDF,  |
-  // |                                          | not kept; both stay           |
+  // | the owner leads to the XML (`showXml`)   | the XML in place of the PDF,  |
+  // |                                          | not told; both stay           |
   // | searched (`openSearch`)                  | the view with the focus, or   |
   // |                                          | the only one; else the XML    |
   // | the pages cannot be shown                | a note in their place         |
@@ -39,8 +43,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
   import type { XmlPosition } from '#lib/ipc/bindings/XmlPosition.ts';
-  import { checkPages } from '#lib/ipc/check-pages.ts';
-  import { checkXmlCopy, checkXmlSearch, checkXmlTag, checkXmlValue } from '#lib/ipc/check-xml.ts';
+  import {
+    documentXmlCopy,
+    documentXmlSearch,
+    documentXmlTag,
+    documentXmlValue,
+  } from '#lib/ipc/document-xml.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { pageText } from '#lib/ipc/page-text.ts';
 
@@ -63,13 +71,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     embedded,
     xml,
     missed,
+    initialView,
+    onview,
+    askPages,
     onback,
+    backLabel,
+    backHint,
     pane,
     dockTools,
     stood = $bindable(),
     bothStood = $bindable(),
   }: {
-    /** The identifier the core holds the check by. */
+    /** The identifier the core holds the document by. */
     id: number;
     /** Whether the XML is embedded in a PDF, whose pages can be shown. */
     embedded: boolean;
@@ -77,9 +90,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     xml: XmlOutcome | undefined;
     /** How far the XML has the place looked at last, where it does not have it. */
     missed: 'around' | 'none' | undefined;
-    /** Leads back to the finding whose place was looked at last, if one was. */
+    /** What is shown at first. */
+    initialView: CheckView;
+    /** The user chose what is shown. */
+    onview: (view: CheckView) => void;
+    /** The sizes of the pages of the PDF; null where they cannot be shown. */
+    askPages: () => Promise<readonly CheckPage[] | null>;
+    /** Leads back to where the XML was looked at from, if it was led to. */
     onback: (() => void) | undefined;
-    /** How the pane stands beside the result. */
+    /** The name of the button that does, and what its hint says. */
+    backLabel: string;
+    backHint: string;
+    /** How the pane stands beside the work. */
     pane: DockedPane;
     /** What moves and folds the pane. */
     dockTools: Snippet<[DockedPane]>;
@@ -92,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const say = i18n.t.bind(i18n);
   /** The key that leads back, as the view of the XML takes it. */
   const BACK = { keys: [{ key: KEY.Escape }] } as const;
+  // How both views share the pane is one setting for every owner: it depends on
+  // what is compared, which is the same beside a check and beside a draft.
   const SHARE_SETTING = {
     across: 'checkSplitWidthShare',
     down: 'checkSplitHeightShare',
@@ -115,7 +139,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let height = $state(0);
 
   // What was chosen here, and which of the two was last shown by itself.
-  let chosen = $state<CheckView>(untrack(() => settings.shown.checkView));
+  let chosen = $state<CheckView>(untrack(() => initialView));
   let single = $state<SingleView>(untrack(() => (chosen === 'pdf' ? 'pdf' : 'xml')));
 
   // How both stood until now, which holds them within the margin of `splitOf`:
@@ -157,7 +181,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (next !== 'both') {
       single = next;
     }
-    keep({ checkView: next });
+    onview(next);
   }
 
   let xmlView = $state<{
@@ -171,8 +195,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // cannot be shown.
   let pages = $state.raw<readonly CheckPage[] | null>();
   let pagesAsked: Promise<void> | undefined;
-  function askPages(): Promise<void> {
-    pagesAsked ??= checkPages(id)
+  function readPages(): Promise<void> {
+    pagesAsked ??= askPages()
       .catch(() => null)
       .then((answer) => {
         pages = answer;
@@ -181,7 +205,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   $effect(() => {
     if (view !== 'xml') {
-      untrack(() => void askPages());
+      untrack(() => void readPages());
     }
   });
 
@@ -233,7 +257,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** Opens the search of the view with the focus, or of the only one seen. */
   export async function openSearch(): Promise<void> {
     if (view === 'pdf') {
-      await askPages();
+      await readPages();
       await tick();
     }
     const inPages = view === 'pdf' || pdfPart?.contains(document.activeElement) === true;
@@ -246,24 +270,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Whether Escape, pressed where no view takes it for itself, leads back to
-   * the finding.
-   *
-   * | Pressed                                   | Leads back                    |
-   * | ----------------------------------------- | ----------------------------- |
-   * | in this pane, as on the pages             | yes                           |
-   * | in a field of it, as that of the page     | no: the field gives up what   |
-   * |                                           | was typed                     |
-   * | anywhere, the XML that was led to cannot  | yes                           |
-   * | be shown                                  |                               |
-   * | elsewhere                                 | no                            |
+   * Whether something is in this pane, but in no field of it, as that of the
+   * page: a field gives up what was typed on Escape, elsewhere the key may lead
+   * back.
    */
-  export function leadsBack(target: EventTarget | null): boolean {
-    if (isTextInput(target)) {
-      return false;
-    }
-    const here = target instanceof Node && root?.contains(target) === true;
-    return here || (xml !== undefined && xml.kind !== 'lines');
+  export function holds(target: EventTarget | null): boolean {
+    return target instanceof Node && root?.contains(target) === true && !isTextInput(target);
   }
 
   const choices = $derived([
@@ -296,8 +308,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#if onback !== undefined}
         <Button
           icon={CornerUpLeft}
-          label={i18n.t('check.xml.back')}
-          hint={{ text: i18n.t('check.xml.backHint'), keys: keysOf(BACK, say, MAC_OS) }}
+          label={backLabel}
+          hint={{ text: backHint, keys: keysOf(BACK, say, MAC_OS) }}
           onclick={onback}
         />
       {/if}
@@ -327,10 +339,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <XmlView
       bind:this={xmlView}
       lines={xml.lines}
-      value={(line: number) => checkXmlValue(id, line)}
-      tag={(line: number) => checkXmlTag(id, line)}
-      search={(asked: string) => checkXmlSearch(id, asked)}
-      copy={(from: XmlPosition, to: XmlPosition) => checkXmlCopy(id, from, to)}
+      value={(line: number) => documentXmlValue(id, line)}
+      tag={(line: number) => documentXmlTag(id, line)}
+      search={(asked: string) => documentXmlSearch(id, asked)}
+      copy={(from: XmlPosition, to: XmlPosition) => documentXmlCopy(id, from, to)}
       {say}
       {onback}
     >

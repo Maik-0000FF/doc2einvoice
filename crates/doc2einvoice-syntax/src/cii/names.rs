@@ -31,7 +31,9 @@ pub(super) const FORMAT: &str = "format";
 pub(super) const DATE_TIME_STRING: &str = "udt:DateTimeString";
 pub(super) const DATE_STRING: &str = "udt:DateString";
 pub(super) const QUALIFIED_DATE_TIME_STRING: &str = "qdt:DateTimeString";
-pub(super) const INDICATOR: &str = "udt:Indicator";
+pub(crate) const INDICATOR: &str = "udt:Indicator";
+/// Whether the document is a test; it is only read.
+pub(crate) const LOCAL_TEST_INDICATOR: &str = "TestIndicator";
 
 // Elements.
 pub(super) const ACTUAL_AMOUNT: &str = "ram:ActualAmount";

@@ -63,7 +63,7 @@ use super::legal::{TaxLawChoice, country_code};
 use super::numbering::can_be_counted;
 use super::saved_history::{self, HistoryDropped};
 use super::source::{InvoiceSource, Source};
-use crate::checking::document::MAX_DOCUMENT_BYTES;
+use crate::checking::document::{MAX_DOCUMENT_BYTES, is_marked, text_of};
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -406,7 +406,7 @@ pub fn can_be_saved(saved: &Saved) -> bool {
     let Source::Invoice(invoice) = &saved.source else {
         return true;
     };
-    invoice.xml.len() as u64 <= MAX_DOCUMENT_BYTES
+    invoice.xml_len() as u64 <= MAX_DOCUMENT_BYTES
         && can_be_counted(places_named(&saved.draft, &saved.read, &saved.added))
         && leaves_room(&saved_draft(saved))
         && leaves_room(&untaken_of(invoice))
@@ -430,7 +430,7 @@ fn saved_draft(saved: &Saved) -> SavedDraft {
         read: reads_of(&saved.read),
         added: saved.added.iter().map(SavedSlot::of).collect(),
         invoice: saved.source.invoice().map(|invoice| SavedInvoice {
-            xml_sha256: sha256_hex(&invoice.xml),
+            xml_sha256: sha256_hex(&invoice.xml()),
             specification: invoice.specification.clone(),
         }),
     }
@@ -486,7 +486,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
         put(SOURCE_ENTRY, pdf)?;
     }
     if let Some(invoice) = saved.source.invoice() {
-        put(INVOICE_ENTRY, &invoice.xml)?;
+        put(INVOICE_ENTRY, &invoice.xml())?;
         put(
             UNTAKEN_ENTRY,
             &serde_json::to_vec(&untaken_of(invoice)).map_err(std::io::Error::other)?,
@@ -539,6 +539,8 @@ pub fn looks_like(bytes: &[u8]) -> bool {
 /// | no ZIP archive, or not of the media type          | refused: no draft    |
 /// | of a later version of the format                  | refused: newer       |
 /// | an entry missing, unreadable, or not as written   | refused: damaged     |
+/// | the e-invoice not in UTF-8, though it is the one  | refused: damaged     |
+/// | the draft names                                   |                      |
 /// | the PDF or the e-invoice not the one the draft    | refused: damaged     |
 /// | names by its sum, or not there                    |                      |
 /// | of version 1, but made from an e-invoice, or a    | refused: damaged     |
@@ -673,11 +675,14 @@ fn source_entries(
                 MAX_DOCUMENT_BYTES,
                 &invoice.xml_sha256,
             )?;
+            let marked = is_marked(&xml);
+            let text = text_of(xml).map_err(|_| OpenRefusal::Damaged)?;
             let untaken = entry(archive, UNTAKEN_ENTRY, LARGEST_DRAFT_BYTES)?;
             let untaken: Vec<SavedUntaken> =
                 serde_json::from_slice(&untaken).map_err(|_| OpenRefusal::Damaged)?;
             Ok(Source::Invoice(Arc::new(InvoiceSource::new(
-                xml,
+                text.into(),
+                marked,
                 pdf,
                 invoice.specification.clone(),
                 untaken
@@ -915,25 +920,38 @@ impl SavedSlot {
     }
 }
 
-/// A draft file with its draft drawn out by spaces to more than `bytes`.
+/// A draft file with each entry as `changed` makes it, by its name and content.
 #[cfg(test)]
-pub(super) fn with_draft_padded(file: &[u8], bytes: u64) -> std::io::Result<Vec<u8>> {
+pub(super) fn with_entries(
+    file: &[u8],
+    changed: impl Fn(&str, Vec<u8>) -> Vec<u8>,
+) -> std::io::Result<Vec<u8>> {
     let mut archive = ZipArchive::new(Cursor::new(file))?;
-    let mut padded = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut written = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         let name = entry.name()?.into_owned();
-        padded.start_file(
+        written.start_file(
             name.as_str(),
             SimpleFileOptions::default().compression_method(entry.compression()),
         )?;
-        let copied = std::io::copy(&mut entry, &mut padded)?;
-        if name == DRAFT_ENTRY {
-            let spaces = std::io::repeat(b' ').take(bytes.saturating_sub(copied) + 1);
-            std::io::copy(&mut { spaces }, &mut padded)?;
-        }
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        written.write_all(&changed(&name, bytes))?;
     }
-    Ok(padded.finish()?.into_inner())
+    Ok(written.finish()?.into_inner())
+}
+
+/// A draft file with its draft drawn out by spaces to more than `bytes`.
+#[cfg(test)]
+pub(super) fn with_draft_padded(file: &[u8], bytes: u64) -> std::io::Result<Vec<u8>> {
+    let least = usize::try_from(bytes).map_err(std::io::Error::other)? + 1;
+    with_entries(file, |name, mut content| {
+        if name == DRAFT_ENTRY {
+            content.resize(content.len().max(least), b' ');
+        }
+        content
+    })
 }
 
 #[cfg(test)]
@@ -1037,7 +1055,8 @@ mod tests {
     fn sample_of_invoice(embedded: bool) -> Saved {
         let mut saved = sample();
         saved.source = Source::Invoice(Arc::new(InvoiceSource::new(
-            "\u{FEFF}<Invoice>an e-invoice</Invoice>".into(),
+            "<Invoice>an e-invoice</Invoice>".into(),
+            true,
             embedded.then(|| Arc::new(b"%PDF-1.7 a page".to_vec())),
             Some("urn:cen.eu:en16931:2017".to_owned()),
             vec![
@@ -1279,6 +1298,35 @@ mod tests {
             .unwrap_or_default();
         changed[at] = b'A';
         assert_eq!(read(&changed, LARGEST_PDF), Err(OpenRefusal::Damaged));
+        Ok(())
+    }
+
+    /// Only what is in UTF-8 is read of an e-invoice, so none is written in
+    /// another encoding. The other row shows that the sum is changed right.
+    #[test]
+    fn an_e_invoice_in_another_encoding_is_refused_as_damaged() -> std::io::Result<()> {
+        let sum = doc2einvoice_validation::sha256_hex;
+        let saved = sample_of_invoice(false);
+        let named = saved.source.invoice().map(|source| sum(&source.xml()));
+        let named = named.unwrap_or_default();
+        let written = write(&saved)?;
+        for (xml, opened) in [
+            (&b"<Invoice>other</Invoice>"[..], true),
+            (&b"<Invoice>\xE4</Invoice>"[..], false),
+        ] {
+            let changed = super::with_entries(&written, |name, bytes| {
+                if name == super::INVOICE_ENTRY {
+                    return xml.to_vec();
+                }
+                match str::from_utf8(&bytes) {
+                    Ok(text) => text.replace(&named, &sum(xml)).into_bytes(),
+                    Err(_) => bytes,
+                }
+            })?;
+            let again = read(&changed, LARGEST_PDF);
+            assert_eq!(again.is_ok(), opened);
+            assert_eq!(again.err(), (!opened).then_some(OpenRefusal::Damaged));
+        }
         Ok(())
     }
 

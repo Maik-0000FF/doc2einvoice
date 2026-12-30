@@ -51,7 +51,7 @@ use crate::ubl::{self, UblDocument, names as ubl_names};
 const SCHEMA_INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 /// The other words of XML for a truth value.
-const TRUE_AS_NUMBER: &str = "1";
+pub(crate) const TRUE_AS_NUMBER: &str = "1";
 const FALSE_AS_NUMBER: &str = "0";
 
 /// The ends of the names of the elements in CII that state a tax.

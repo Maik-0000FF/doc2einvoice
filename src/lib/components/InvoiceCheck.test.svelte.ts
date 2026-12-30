@@ -49,7 +49,7 @@ let tooMany: boolean;
 /** The elements the document has several of. */
 let repeated: string[];
 
-vi.mock('#lib/ipc/check-xml.ts', () => {
+vi.mock('#lib/ipc/document-xml.ts', () => {
   const line = (kind: string, end: number, head: string, tail = ''): unknown => ({
     kind,
     depth: kind === 'whole' ? 1 : 0,
@@ -61,7 +61,7 @@ vi.mock('#lib/ipc/check-xml.ts', () => {
     tail,
   });
   return {
-    checkXml: () =>
+    documentXml: () =>
       xmlRead.then(() =>
         tooMany
           ? { kind: 'tooMany', most: 200_000 }
@@ -74,15 +74,15 @@ vi.mock('#lib/ipc/check-xml.ts', () => {
               ],
             },
       ),
-    checkXmlPlace: (_: number, location: string) => {
+    documentXmlPlace: (_: number, location: string) => {
       placesAsked.push(location);
       return Promise.resolve(placeFound);
     },
-    checkXmlRepeated: () => Promise.resolve(repeated),
-    checkXmlSearch: () => Promise.resolve({ count: 0, hits: [] }),
-    checkXmlValue: () => Promise.resolve(null),
-    checkXmlTag: () => Promise.resolve(null),
-    checkXmlCopy: () => Promise.resolve(true),
+    documentXmlRepeated: () => Promise.resolve(repeated),
+    documentXmlSearch: () => Promise.resolve({ count: 0, hits: [] }),
+    documentXmlValue: () => Promise.resolve(null),
+    documentXmlTag: () => Promise.resolve(null),
+    documentXmlCopy: () => Promise.resolve(true),
   };
 });
 
@@ -292,10 +292,18 @@ describe('the XML beside the result', () => {
     await pressPlace();
     expect(target.textContent).toContain((200_000).toLocaleString(i18n.notation));
     const button = buttonOf('ID');
-    button?.blur();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
-    await waited();
+    const escape = async (): Promise<void> => {
+      button?.blur();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      await waited();
+    };
+    await escape();
     expect(document.activeElement).toBe(button);
+    // Hidden, the document has nothing to lead back from.
+    component?.toggleDocument();
+    flushSync();
+    await escape();
+    expect(document.activeElement).not.toBe(button);
   });
 
   it('leads to a place pressed while the XML is still read', async () => {
