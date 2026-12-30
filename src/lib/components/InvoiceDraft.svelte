@@ -455,8 +455,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | room                                     |        |
   let pdfOpen = $state(true);
   const pdfSeen = $derived(pdfShown && pdfOpen && draft !== undefined && draft.pdf !== 'none');
+  // What the reader left out of the pages; it left nothing out of an e-invoice,
+  // whose pages are only shown.
   const notes = $derived(
-    draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
+    draft?.madeFromInvoice === null ? pageNoteMessages(draft.pages.map((page) => page.notes)) : [],
   );
   const draftId = $derived(draft?.id ?? 0);
   // The places of the draft the user points at and edits, by their keys: the

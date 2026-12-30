@@ -79,6 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         class="control-choice"
         class:control-choice--main={choice.main === true}
         data-control="surface"
+        data-explained
         type="button"
         aria-disabled={choice.unavailable !== undefined || busy !== undefined ? true : undefined}
         aria-busy={busy === choice.value}
@@ -90,7 +91,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }
         }}
       >
-        <span class="choice__title" id={`${textId}-title`}>{choice.title}</span>
+        <span class="choice__title" data-faded id={`${textId}-title`}>{choice.title}</span>
         <span class="choice__text" id={textId}>{choice.unavailable ?? choice.text}</span>
       </button>
     </li>

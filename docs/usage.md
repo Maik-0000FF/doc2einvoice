@@ -105,10 +105,11 @@ e-invoice the draft does not hold:
 - files attached to it, which are missing from the export as well,
 - that it is marked as a test,
 - lines that sum up other lines: they include the amounts of these already, while
-  the draft has all of them as lines of their own,
+  the draft has all of them as lines of their own. Where the amounts count twice
+  then, delete the line or its parts,
 - the specification it names, where the export names another,
-- how many other details were not taken over. **Details** lists them with their
-  places.
+- how many other details were not taken over. **Details** lists what the draft
+  does not hold, up to 500 entries, with their places.
 
 The whole e-invoice is kept in the draft file. An e-invoice of more than 20 000
 values, or with very long texts, can be checked, but no draft is created from it.
@@ -117,8 +118,9 @@ An XML file has no pages: there is no PDF beside the form. Of an e-invoice embed
 in a PDF the pages are shown to compare them by eye; no marks show on them, as the
 values were not read there.
 
-Where the file has changed since its draft was created, the draft that is open is
-shown, with a note. Close it to create one from the new version.
+Only one draft of an e-invoice is open at a time. Where the one that is open was
+made from another version of the file than the one checked, a note says which of
+the two is out of date, and what to close to go on with the current one.
 
 ## The draft and its form
 
@@ -151,8 +153,8 @@ whether the draft becomes an invoice. The profile is EN 16931 or XRechnung; what
 is demanded changes with it. As long as problems are counted there, the draft
 does not become an invoice.
 
-The fields can be filtered: by the page their value stands on, to those with a
-problem, and to those that were changed. The form says how many fields the
+The fields can be filtered: to those with a problem, to those that were changed,
+and, in a draft from the printed text, by the page their value stands on. The form says how many fields the
 filters hide, and how many of them have a problem.
 
 The form is made of rows, one for each section. A row opens and closes with a
@@ -171,7 +173,7 @@ a line break: there Enter begins a new line, and Ctrl+Enter (Command+Enter on
 macOS) takes what was typed. Numbers and dates are typed and shown in the
 notation chosen in the settings; the draft keeps the form of the standard. A
 code of a list, such as a country or a currency, is read as its list writes it:
-`de` becomes `DE`. A value read from the PDF is never rewritten.
+`de` becomes `DE`. A value that was read is never rewritten.
 
 **Undoing.** Every change of a draft can be undone, and done again: a value
 typed, a field deleted, restored or added, an occurrence deleted, another

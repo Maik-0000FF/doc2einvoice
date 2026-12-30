@@ -149,6 +149,14 @@ impl InvoiceDocument {
         }
     }
 
+    /// The element that holds a file packed into a text, wherever it stands.
+    const fn embedded_file(self) -> &'static str {
+        match self {
+            Self::Ubl(_) => ubl_names::EMBEDDED_DOCUMENT_BINARY_OBJECT,
+            Self::Cii => cii_names::ATTACHMENT_BINARY_OBJECT,
+        }
+    }
+
     const fn fixed(self) -> &'static [Fixed] {
         match self {
             Self::Ubl(UblDocument::Invoice) => &UBL_FIXED,
@@ -413,7 +421,9 @@ fn read_as(xot: &Xot, element: Node, written: &str) -> Option<&'static str> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Untaken {
     /// The number of the business term it is of, where it is of one: an
-    /// attached file (BT-125), which does not fit into the text of a draft.
+    /// attached file (BT-125), which does not fit into the text of a draft. A
+    /// file attached to a line, for which the standard has no term, counts as
+    /// one as well.
     pub term: Option<u16>,
     /// Where it stands, by local names, as the findings of a check name a
     /// place: `/Invoice[1]/InvoiceLine[2]/Item[1]/@x`.
@@ -507,6 +517,7 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
             }
         }
     }
+    reader.attach_others(root);
     let untaken = reader.untaken(root);
     Ok(ReadInvoice {
         document,
@@ -709,7 +720,7 @@ struct Reader<'a> {
     found: Vec<Found>,
     /// Which of those stand at a place: a term in its innermost occurrence.
     placed: HashMap<(u16, Option<Node>), Vec<usize>>,
-    /// The attached files (BT-125), each by what names it.
+    /// The attached files (BT-125, and those of a line), each by what names it.
     attached: HashMap<Node, String>,
     specification: Option<String>,
 }
@@ -791,6 +802,24 @@ impl Reader<'_> {
         };
         let at = self.placed.get(&(currency, None))?.first()?;
         self.found.get(*at).map(|found| &found.text)
+    }
+
+    /// Notes the files attached where the standard has no term for one, as at a
+    /// line, so that they are named as the others are.
+    fn attach_others(&mut self, root: Node) {
+        let named = self.document.embedded_file();
+        let local = named.split_once(':').map(|(_, local)| local);
+        let files: Vec<Node> = self
+            .xot
+            .descendants(root)
+            .filter(|node| self.xot.is_element(*node))
+            .filter(|node| local == Some(name_of(self.xot, *node).0))
+            .filter(|node| !self.attached.contains_key(node) && !self.claimed.contains(node))
+            .filter(|node| value_of(self.xot, *node).is_some())
+            .collect();
+        for file in files {
+            self.attach(file);
+        }
     }
 
     /// Notes an attached file by its name, its kind where it has none, or else

@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     activeDocument,
     closed,
     cycled,
+    namedAlike,
     moved,
     opened,
     shown,
@@ -86,6 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+  import type { OpenVersion } from '#lib/ipc/bindings/OpenVersion.ts';
   import type { InvoiceCheck as CheckData } from '#lib/ipc/bindings/InvoiceCheck.ts';
   import type { InvoiceDraft as DraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -240,8 +242,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A document is shown: its panes lie on the desk.
   const panesSeen = $derived(tabs.list.some((tab) => tab.id === tabs.active));
   const activeCheck = $derived(active?.kind === 'check' ? active : undefined);
+  /** What a tab holds, as its name says it where another has the same name. */
+  function kindOf(tab: DocumentTab): 'check' | 'draft' | 'draftOfInvoice' {
+    if (tab.kind === 'check') {
+      return 'check';
+    }
+    return tab.initial.madeFromInvoice === null ? 'draft' : 'draftOfInvoice';
+  }
+  const KIND_NAMES = {
+    check: 'app.tab.check',
+    draft: 'app.tab.draft',
+    draftOfInvoice: 'app.tab.draftOfInvoice',
+  } as const satisfies Record<ReturnType<typeof kindOf>, MessageKey>;
+  // The names of the tabs, by the identifiers of their documents.
+  const tabNames = $derived.by(() => {
+    const named = tabs.list.map((tab) => ({ name: tab.openName ?? '', kind: kindOf(tab) }));
+    const alike = namedAlike(named);
+    return new Map(
+      tabs.list.map((tab, at) => {
+        const { name = '', kind = 'draft' } = named[at] ?? {};
+        return [tab.id, alike[at] === true ? i18n.t(KIND_NAMES[kind], { name }) : name];
+      }),
+    );
+  });
   // What the row back and the title name: the document shown.
-  const openName = $derived(active?.openName);
+  const openName = $derived(active?.openName === undefined ? undefined : tabNames.get(active.id));
   // Only a draft can be saved, so only a draft has changes that are not.
   const openUnsaved = $derived(activeDraft?.unsaved === true);
   // The title of the window: the document shown first, with the dot of its
@@ -270,15 +295,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   // The start page going away would leave the focus nowhere, whatever made
-  // it go (the row back, Escape, a file opened from a tile): it goes to the
-  // work then, unless something else took it meanwhile.
+  // it go (the row back, Escape, a file opened from a tile), and so would a tab
+  // that gives way to another with the focus in it, or a question that goes
+  // with what it was asked from: it goes to the work then, unless something
+  // else took it meanwhile.
   $effect(() => {
-    if (startShown) {
+    const { active: shownTab } = tabs;
+    if (startShown || holdingAsked !== undefined || shownTab === undefined) {
       return;
     }
     void tick().then(() => {
       const active = document.activeElement;
-      if (active === null || active === document.body) {
+      // What is covered or no longer drawn, as a button of the question just
+      // closed, still has the focus until the browser takes it away.
+      const lost =
+        active === null ||
+        active === document.body ||
+        active.closest('[inert]') !== null ||
+        active.getClientRects().length === 0;
+      if (lost) {
         workspace?.focus();
       }
     });
@@ -320,6 +355,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     startAsked = false;
     openError = undefined;
     openNotice = undefined;
+  }
+
+  /** Shows the tab after the one shown, or the one before it. */
+  function showNext(forward: boolean): void {
+    const { active } = cycled(tabs, forward);
+    if (active !== undefined) {
+      showTab(active);
+    }
   }
 
   /** Opens a tab for a document just read or checked, after the one shown. */
@@ -365,6 +408,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** What is said where a draft open is of another version than asked for. */
+  const VERSION_NOTES = {
+    draftEarlier: 'draft.version.draftEarlier',
+    checkEarlier: 'draft.version.checkEarlier',
+    differs: 'draft.version.differs',
+  } as const satisfies Record<Exclude<OpenVersion, 'same'>, MessageKey>;
+
   function refusedToOpen(reason: string): void {
     openError = reason;
   }
@@ -391,7 +441,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'open':
         showTab(outcome.id);
-        openNotice = outcome.earlier ? i18n.t('draft.earlier') : undefined;
+        openNotice =
+          outcome.version === 'same' ? undefined : i18n.t(VERSION_NOTES[outcome.version]);
         return;
       case 'refused':
         refused(said(draftRefusalMessage(outcome.refusal)));
@@ -450,8 +501,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? check(() => checkAsked(asked.asked), refused)
       : read(() => draftAsked(asked.asked, answer), refused));
     holdingRuns = undefined;
-    // Another file was asked about meanwhile: this question is gone.
+    // Another file was asked about meanwhile: this question is gone, and what
+    // it would have said is told as for any file.
     if (holdingAsked?.asked !== asked.asked) {
+      if (refusal !== undefined) {
+        refusedToOpen(refusal);
+      }
       return;
     }
     if (refusal === undefined) {
@@ -749,7 +804,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? undefined
         : keys.map((key) => ({
             key,
-            name: tabs.list.find((tab) => tab.id === key)?.openName ?? '',
+            name: tabNames.get(key) ?? '',
           }));
   });
 
@@ -1174,10 +1229,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }
         return;
       case 'nextTab':
-        tabs = cycled(tabs, true);
+        showNext(true);
         return;
       case 'previousTab':
-        tabs = cycled(tabs, false);
+        showNext(false);
         return;
       case 'close':
         if (active !== undefined) {
@@ -1253,7 +1308,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
-        name: tab.openName ?? '',
+        name: tabNames.get(tab.id) ?? '',
         on: tab.id === tabs.active && !startShown,
         unsaved: tab.kind === 'draft' && tab.unsaved,
       }))}
@@ -1309,7 +1364,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
-            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+            <TabPanel label={tabNames.get(tab.id) ?? ''} shown={tab.id === tabs.active}>
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}

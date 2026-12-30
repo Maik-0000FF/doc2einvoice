@@ -496,7 +496,7 @@ describe('the window and its tabs', () => {
     toOpen.push(
       { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
       { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
-      { kind: 'open', id: 1, earlier: false },
+      { kind: 'open', id: 1, version: 'same' },
     );
     await openDraft();
     await openDraft();
@@ -1171,6 +1171,18 @@ describe('a PDF that holds an e-invoice', () => {
     await settled();
   };
 
+  /** The draft made of the e-invoice of that PDF, which holds all of it. */
+  const ofInvoice = (id: number): InvoiceDraft => ({
+    ...draftOf(id, 'march.pdf', false),
+    madeFromInvoice: {
+      attachments: [],
+      others: 0,
+      specification: null,
+      test: false,
+      groupingLines: [],
+    },
+  });
+
   it('is checked where the user wants that', async () => {
     toOpen.push(holding(), {
       kind: 'checked',
@@ -1218,7 +1230,8 @@ describe('a PDF that holds an e-invoice', () => {
       holding(),
       { kind: 'checked', id: 2, check: { ...checkOf('march.pdf', 0), embedded: true } },
       { kind: 'refused', refusal: { reason: 'invoiceTooLarge' } },
-      { kind: 'open', id: 2, earlier: true },
+      { kind: 'drafted', draft: ofInvoice(3) },
+      { kind: 'open', id: 3, version: 'checkEarlier' },
     );
     await openDraft();
     await press(i18n.t('app.check'));
@@ -1233,8 +1246,47 @@ describe('a PDF that holds an e-invoice', () => {
     );
     draft()?.click();
     await settled();
-    expect(done).toEqual(['check_asked 7', 'draft_checked 2', 'draft_checked 2']);
-    expect(document.body.textContent).toContain(i18n.t('draft.earlier'));
+    // The tab of the check gave way with the focus in it.
+    expect(document.activeElement).toBe(document.querySelector('main'));
+    // Of one name, each says what it is.
+    const check = tabNamed(i18n.t('app.tab.check', { name: 'march.pdf' }));
+    tabNamed(i18n.t('app.tab.draftOfInvoice', { name: 'march.pdf' }));
+    check.click();
+    await settled();
+    draft()?.click();
+    await settled();
+    expect(done).toEqual([
+      'check_asked 7',
+      'draft_checked 2',
+      'draft_checked 2',
+      'draft_checked 2',
+    ]);
+    // The note is of the draft shown, and goes with it.
+    const note = i18n.t('draft.version.checkEarlier');
+    expect(document.body.textContent).toContain(note);
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(document.body.textContent).not.toContain(note);
+  });
+
+  it('leaves the focus in the work once its way is gone, asked from the start page', async () => {
+    toOpen.push(holding(), { kind: 'drafted', draft: ofInvoice(3) });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('main'));
+  });
+
+  it('says nothing of what was left out of pages it did not read', async () => {
+    const draft = ofInvoice(3);
+    const notes = { unreadable: 0, offAxis: 12, copied: 0 };
+    draft.pages = [{ width: 595, height: 842, notes }];
+    toOpen.push(holding(), { kind: 'drafted', draft });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(document.body.textContent).not.toContain(
+      i18n.t('draft.note.offAxis', { page: 1, count: 12 }),
+    );
   });
 
   it('has neither a PDF nor marks to show where its draft has none', async () => {

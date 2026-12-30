@@ -1571,7 +1571,8 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 ///
 /// | The file                                         | Answer               |
 /// | ------------------------------------------------ | -------------------- |
-/// | open in a tab of this window                     | open: that tab       |
+/// | open in a tab of this window, and no e-invoice   | open: that tab       |
+/// | is embedded in it                                |                      |
 /// | a file another window holds a lock on, whatever  | open elsewhere: kept |
 /// | its name, also reached by a link                 | to be asked about,   |
 /// |                                                  | nothing read         |
@@ -1589,15 +1590,17 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
     // Whether another window holds the file is looked at where it lies once
     // links are followed, as its lock is kept, whatever the file is named:
     // beside a PDF no lock is ever written.
-    let asking = opening == Opening::Asking
-        && path.is_some_and(|path| session.open_at(path, DraftSource::Pages).is_none());
+    let open = path.is_some_and(|path| session.open_at(path, DraftSource::Pages).is_some());
+    let asking = opening == Opening::Asking && !open;
     if asking
         && let Some(path) = path
         && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
     {
         return open_elsewhere(app, path, held);
     }
-    if asking
+    // Asked also while a draft of its printed text is open: another may be
+    // made of the e-invoice, and that way leads to the tab of the first.
+    if opening == Opening::Asking
         && let Some(path) = path
         && let Some(ways) = drafting::beside_an_invoice(path)
     {

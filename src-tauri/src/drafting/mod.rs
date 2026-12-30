@@ -65,7 +65,7 @@ use self::source::{InvoiceSource, Source};
 use self::text::PageText;
 use self::view::{
     DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, MovedView,
-    SaveFailure, SaveOutcome,
+    OpenVersion, SaveFailure, SaveOutcome,
 };
 use crate::checking::document::{Document, load};
 use crate::checking::embedded::{self, Embedded};
@@ -103,7 +103,7 @@ pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: boo
     if let Some(open) = session.open_at(path, DraftSource::Pages) {
         return DraftOutcome::Open {
             id: open.number(),
-            earlier: false,
+            version: OpenVersion::Same,
         };
     }
     let id = DocumentId::next();
@@ -144,8 +144,8 @@ fn few_enough(xml: &str) -> bool {
 /// | read                                          | drafted, written for the       |
 /// |                                               | profile a check starts with    |
 /// | one a draft was made from already             | open: names that draft         |
-/// | the same, but the file has changed since      | the same, told to be of the    |
-/// |                                               | e-invoice before               |
+/// | the same, but of another version of the file  | the same, telling which of the |
+/// |                                               | two is earlier ([`version_of`]) |
 /// | embedded in a PDF whose pages cannot be read, | drafted: the pages are only    |
 /// | or which is a scan                            | shown beside it, where they    |
 /// |                                               | can be                         |
@@ -158,19 +158,49 @@ fn few_enough(xml: &str) -> bool {
 #[must_use]
 pub fn draft_invoice(session: &DraftSession, path: &Path, document: &Document) -> DraftOutcome {
     if let Some(open) = session.open_at(path, DraftSource::Invoice) {
-        let earlier = session.held(open).is_some_and(|held| {
-            let made_from = held.source.invoice();
-            made_from.is_some_and(|invoice| invoice.xml != document.xml())
-        });
+        let held = session.held(open);
+        let version = held
+            .as_ref()
+            .and_then(|held| held.source.invoice())
+            .map_or(OpenVersion::Same, |made_of| {
+                version_of(made_of, document, || load(path).ok())
+            });
         return DraftOutcome::Open {
             id: open.number(),
-            earlier,
+            version,
         };
     }
     let id = DocumentId::next();
     match made_of(path, document) {
         Ok(held) => held_as(session, id, held, Some(path)),
         Err(refusal) => DraftOutcome::Refused { refusal },
+    }
+}
+
+/// How the draft made of one version of an e-invoice stands to another asked for:
+/// which of the two is the file as it is now, which is read only where they
+/// differ. The pages of the PDF count as well, as they are shown beside it.
+///
+/// | The file holds                     | Told                 |
+/// |------------------------------------|----------------------|
+/// | not looked at: the two are one     | the same             |
+/// | what was asked for                 | the draft is earlier |
+/// | what the draft was made of         | the check is earlier |
+/// | neither, or it cannot be read      | they differ          |
+fn version_of(
+    made_of: &InvoiceSource,
+    asked: &Document,
+    now: impl FnOnce() -> Option<Document>,
+) -> OpenVersion {
+    let draft_is =
+        |document: &Document| made_of.xml == document.xml() && made_of.pdf == document.pdf;
+    if draft_is(asked) {
+        return OpenVersion::Same;
+    }
+    match now() {
+        Some(now) if now == *asked => OpenVersion::DraftEarlier,
+        Some(now) if draft_is(&now) => OpenVersion::CheckEarlier,
+        _ => OpenVersion::Differs,
     }
 }
 
@@ -269,7 +299,7 @@ fn held_as(
         Ok(()) => DraftOutcome::Drafted { draft },
         Err((open, _)) => DraftOutcome::Open {
             id: open.number(),
-            earlier: false,
+            version: OpenVersion::Same,
         },
     }
 }
@@ -1099,6 +1129,7 @@ mod tests {
     use super::saved::LARGEST_DRAFT_BYTES;
     use super::session::{BackupLacks, DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
+    use super::view::OpenVersion;
     use super::view::{
         DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, HistoryNote, InvoiceDraft,
         PageNotes, PdfKind, SaveFailure, SaveOutcome, StepKind,
@@ -1259,7 +1290,7 @@ mod tests {
             draft_file(&session, Some(&detour)),
             DraftOutcome::Open {
                 id: id.number(),
-                earlier: false
+                version: OpenVersion::Same
             }
         );
         // What the user changed is kept: the file was not read again.
@@ -1500,7 +1531,7 @@ mod tests {
             draft_file(&session, Some(&saved)),
             DraftOutcome::Open {
                 id: id.number(),
-                earlier: false
+                version: OpenVersion::Same
             }
         );
 
@@ -2612,14 +2643,14 @@ mod tests {
             draft_file(&session, Some(&path)),
             DraftOutcome::Open {
                 id: of_pages.number(),
-                earlier: false,
+                version: OpenVersion::Same,
             }
         );
         assert_eq!(
             drafted_from(&session, &path),
             DraftOutcome::Open {
                 id: of_invoice.number(),
-                earlier: false,
+                version: OpenVersion::Same,
             }
         );
         // A draft file is one draft, whatever that was made from.
@@ -2629,28 +2660,65 @@ mod tests {
             draft_file(&session, Some(&file)),
             DraftOutcome::Open {
                 id: opened.number(),
-                earlier: false,
+                version: OpenVersion::Same,
             }
         );
         Ok(())
     }
 
-    /// Checked again after the file changed, the draft of the e-invoice before
-    /// is shown, and told to be of that.
+    // The table of version_of, row by row.
     #[test]
-    fn a_draft_of_an_e_invoice_changed_since_is_named_as_earlier() -> io::Result<()> {
+    fn a_draft_of_another_version_says_which_is_earlier() -> io::Result<()> {
         let directory = TempDir::new()?;
         let session = DraftSession::default();
-        let before = corpus(CII)?;
-        let path = written(&directory, "invoice.xml", &before)?;
-        let id = id_of(drafted_from(&session, &path)).number();
-        for (content, earlier) in [([&before[..], b"\n"].concat(), true), (before, false)] {
-            written(&directory, "invoice.xml", &content)?;
-            assert_eq!(
-                drafted_from(&session, &path),
-                DraftOutcome::Open { id, earlier }
-            );
-        }
+        let (first, second) = (corpus(CII)?, [&corpus(CII)?[..], b"\n"].concat());
+        let read = |content: &[u8]| -> io::Result<_> {
+            let path = written(&directory, "invoice.xml", content)?;
+            let Ok(document) = crate::checking::document::load(&path) else {
+                unreachable!("not read")
+            };
+            Ok((path, document))
+        };
+        let (path, checked_first) = read(&first)?;
+        let id = id_of(super::draft_invoice(&session, &path, &checked_first)).number();
+        let (_, checked_second) = read(&second)?;
+        let asked = |document| super::draft_invoice(&session, &path, document);
+        let open = |version| DraftOutcome::Open { id, version };
+        // The file holds the second version.
+        assert_eq!(asked(&checked_first), open(OpenVersion::Same));
+        assert_eq!(asked(&checked_second), open(OpenVersion::DraftEarlier));
+        // It holds the first one again.
+        let _again = read(&first)?;
+        assert_eq!(asked(&checked_second), open(OpenVersion::CheckEarlier));
+        written(&directory, "invoice.xml", b"<other/>")?;
+        assert_eq!(asked(&checked_second), open(OpenVersion::Differs));
+        std::fs::remove_file(&path)?;
+        assert_eq!(asked(&checked_second), open(OpenVersion::Differs));
+        Ok(())
+    }
+
+    /// The pages beside a draft are its e-invoice's as well: other pages are
+    /// another version.
+    #[test]
+    fn other_pages_around_the_same_e_invoice_are_another_version() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let pdf = |number: &str| -> io::Result<Vec<u8>> {
+            Ok(pdf_showing(
+                &invoice_page(number),
+                &[("factur-x.xml", &corpus(CII)?)],
+            ))
+        };
+        let path = written(&directory, "invoice.pdf", &pdf("RE-1")?)?;
+        let id = id_of(super::draft_embedded(&session, &path)).number();
+        written(&directory, "invoice.pdf", &pdf("RE-2")?)?;
+        assert_eq!(
+            super::draft_embedded(&session, &path),
+            DraftOutcome::Open {
+                id,
+                version: OpenVersion::DraftEarlier
+            }
+        );
         Ok(())
     }
 
@@ -2709,6 +2777,117 @@ mod tests {
             told(drafted_id(&session, &pdf)),
             Some((None, PdfKind::Drawable))
         );
+        Ok(())
+    }
+
+    /// A file attached to a line is one that is missing, too, and is named, not
+    /// listed with all it holds; nor is any other long text.
+    #[test]
+    fn a_file_attached_to_a_line_is_named() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let long = "QUJD".repeat(1000);
+        let content = format!(
+            "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" \
+             xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" \
+             xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">\
+             <cac:InvoiceLine><cbc:ID>1</cbc:ID><cac:DocumentReference><cac:Attachment>\
+             <cbc:EmbeddedDocumentBinaryObject filename=\"sheet.pdf\">{long}\
+             </cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:DocumentReference>\
+             <cbc:Unknown>{long}</cbc:Unknown></cac:InvoiceLine></Invoice>"
+        );
+        let path = written(&directory, "invoice.xml", content.as_bytes())?;
+        let id = id_of(drafted_from(&session, &path));
+        let held = session.held(id);
+        let invoice = held.as_ref().and_then(|held| held.source.invoice());
+        assert_eq!(
+            invoice.map(super::source::InvoiceSource::attachments),
+            Some(vec!["sheet.pdf".to_owned()])
+        );
+        let longest = invoice
+            .map(super::view::UntakenList::of)
+            .and_then(|list| list.listed.iter().map(|each| each.text.len()).max());
+        assert!(longest.is_some_and(|longest| longest < long.len() / 4));
+        Ok(())
+    }
+
+    // The table of grouping_lines, row by row.
+    #[test]
+    fn a_line_that_sums_up_others_is_named_while_both_stand() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let line = |id: &str, parent: &str| {
+            format!(
+                "<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument>\
+                 <ram:LineID>{id}</ram:LineID>{parent}\
+                 </ram:AssociatedDocumentLineDocument></ram:IncludedSupplyChainTradeLineItem>"
+            )
+        };
+        let part = "<ram:ParentLineID>A</ram:ParentLineID>";
+        let lines = [
+            line("0", ""),
+            line("A", ""),
+            line("A1", part),
+            line("A2", part),
+        ]
+        .concat();
+        let content = format!(
+            "<rsm:CrossIndustryInvoice \
+             xmlns:rsm=\"urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100\" \
+             xmlns:ram=\"urn:un:unece:uncefact:data:standard:\
+             ReusableAggregateBusinessInformationEntity:100\">\
+             <rsm:SupplyChainTradeTransaction>{lines}</rsm:SupplyChainTradeTransaction>\
+             </rsm:CrossIndustryInvoice>"
+        );
+        let path = written(&directory, "invoice.xml", content.as_bytes())?;
+        let id = id_of(drafted_from(&session, &path));
+        let named = || {
+            let held = session.held(id)?;
+            Some(
+                super::described(id, &held)
+                    .made_from_invoice?
+                    .grouping_lines,
+            )
+        };
+        // A line by its identifier, which is its number in the e-invoice.
+        let at = |line: usize| {
+            vec![super::numbering::Named {
+                group: doc2einvoice_model::bg::LINE,
+                index: line,
+                id: Some(line),
+            }]
+        };
+        let discard = |line: usize| {
+            let group = super::edit::NamedGroup {
+                group: doc2einvoice_model::bg::LINE,
+                within: at(line),
+            };
+            let outcome = super::discard_group(&session, id, &group);
+            assert!(
+                matches!(outcome, EditOutcome::Changed { .. }),
+                "line {line}"
+            );
+        };
+        let whole = Some(vec!["A".to_owned()]);
+        assert_eq!(named(), whole);
+        // The lines after one that goes move up, and are still told apart.
+        discard(0);
+        assert_eq!(named(), whole);
+        let identifier = NamedPlace {
+            term: bt::INVOICE_LINE_IDENTIFIER,
+            within: at(1),
+        };
+        let edited = Change::Set {
+            text: "B".to_owned(),
+            scheme: None,
+        };
+        let outcome = change_value(&session, id, &identifier, edited);
+        assert!(matches!(outcome, EditOutcome::Changed { .. }));
+        assert_eq!(named(), whole, "by the identifier of the e-invoice");
+        discard(2);
+        assert_eq!(named(), whole, "a part is left");
+        discard(3);
+        assert_eq!(named(), Some(Vec::new()), "no part is left");
         Ok(())
     }
 

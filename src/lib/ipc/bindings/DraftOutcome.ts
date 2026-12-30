@@ -2,6 +2,7 @@
 import type { DraftRefusal } from "./DraftRefusal";
 import type { InvoiceDraft } from "./InvoiceDraft";
 import type { LockHolder } from "./LockHolder";
+import type { OpenVersion } from "./OpenVersion";
 
 /**
  * How a request to read an invoice from a PDF ended.
@@ -37,10 +38,9 @@ pagesRefused: DraftRefusal | null, } | { "kind": "open",
  */
 id: number, 
 /**
- * Whether the draft was made from an e-invoice the file held before,
- * and the one asked for differs from it.
+ * How it stands to what was asked for.
  */
-earlier: boolean, } | { "kind": "gone" } | { "kind": "openElsewhere", 
+version: OpenVersion, } | { "kind": "gone" } | { "kind": "openElsewhere", 
 /**
  * What names the request in the answer; the path stays in the core.
  */

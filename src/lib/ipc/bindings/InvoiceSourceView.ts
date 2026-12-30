@@ -24,7 +24,7 @@ specification: string | null,
  */
 test: boolean, 
 /**
- * The lines other lines are parts of, by the identifiers the e-invoice
- * gives them: they hold the amounts of these already.
+ * The lines of the draft other lines of it are parts of, by the identifiers
+ * the e-invoice gives them: they hold the amounts of these already.
  */
 groupingLines: Array<string>, };

@@ -14,13 +14,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, FormPart, GROUPS,
-    Group, Location, Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, form_rank,
-    group_by_number, group_chain, group_id, stands_at, term_by_number,
+    Group, Location, Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, bg, bt,
+    form_rank, group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
-use doc2einvoice_validation::{
-    Duty, LegalDuty, Need, Profile, Subject as RuleSubject, category_of,
-};
+use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -83,9 +81,8 @@ pub enum DraftOutcome {
         /// The identifier of that draft.
         #[ts(type = "number")]
         id: u64,
-        /// Whether the draft was made from an e-invoice the file held before,
-        /// and the one asked for differs from it.
-        earlier: bool,
+        /// How it stands to what was asked for.
+        version: OpenVersion,
     },
     /// The file of an entry of the files opened last is no longer there, or
     /// the entry is not in the list. Nothing was read, and the drafts held
@@ -120,6 +117,24 @@ pub struct LockHolder {
     /// When it was opened there, in seconds since 1970.
     #[ts(type = "number")]
     pub opened: u64,
+}
+
+/// How a draft that is open stands to the version of its e-invoice a draft was
+/// asked of, and to the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OpenVersion {
+    /// It was made of the version asked for, or stands for its file alone.
+    Same,
+    /// The file has changed since the draft was made, and holds what was asked
+    /// for.
+    DraftEarlier,
+    /// The file has changed since it was checked, and holds what the draft was
+    /// made of.
+    CheckEarlier,
+    /// The two differ, and the file holds neither or cannot be read.
+    Differs,
 }
 
 /// What the user answered to a PDF an e-invoice is embedded in, beside having
@@ -356,20 +371,94 @@ pub struct InvoiceSourceView {
     pub specification: Option<String>,
     /// Whether it says it is a test.
     pub test: bool,
-    /// The lines other lines are parts of, by the identifiers the e-invoice
-    /// gives them: they hold the amounts of these already.
+    /// The lines of the draft other lines of it are parts of, by the identifiers
+    /// the e-invoice gives them: they hold the amounts of these already.
     pub grouping_lines: Vec<String>,
 }
 
 impl InvoiceSourceView {
-    fn of(invoice: &InvoiceSource, profile: Profile) -> Self {
+    fn of(invoice: &InvoiceSource, held: &Held, numbering: &Numbering) -> Self {
         Self {
             attachments: invoice.attachments(),
             others: invoice.others_untaken(),
-            specification: invoice.specification_replaced(profile).map(str::to_owned),
+            specification: invoice
+                .specification_replaced(held.profile)
+                .map(str::to_owned),
             test: invoice.is_test(),
-            grouping_lines: invoice.grouping_lines(),
+            grouping_lines: grouping_lines(invoice, held, numbering),
         }
+    }
+}
+
+/// The lines that hold the amounts of others, each once, by the identifiers the
+/// e-invoice gives them, as long as both stand in the draft: a line keeps its
+/// number among those of the e-invoice as its identifier in the draft, whatever
+/// was deleted before it.
+///
+/// | The draft                                      | Named |
+/// |------------------------------------------------|-------|
+/// | has the line and one of its parts              | yes   |
+/// | the same, the identifier of the line edited    | yes, by the one of the e-invoice |
+/// | the line deleted, or all its parts             | no    |
+fn grouping_lines(invoice: &InvoiceSource, held: &Held, numbering: &Numbering) -> Vec<String> {
+    let parts = invoice.parts_of_lines();
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let at = |index: usize| {
+        vec![Occurrence {
+            group: bg::LINE,
+            index,
+        }]
+    };
+    let lines: BTreeSet<usize> = held
+        .draft
+        .entries
+        .iter()
+        .map(|entry| &entry.within)
+        .chain(held.added.iter().map(|slot| &slot.within))
+        .filter_map(|within| within.first().filter(|first| first.group == bg::LINE))
+        .map(|first| first.index)
+        .collect();
+    let standing: BTreeSet<OccurrenceId> = lines
+        .iter()
+        .flat_map(|index| numbering.ids_of(&at(*index)))
+        .collect();
+    let as_read = |index: usize| {
+        let place = Slot {
+            term: bt::INVOICE_LINE_IDENTIFIER,
+            within: at(index),
+        };
+        let read = held.read.get(&place).into_iter().flatten().next();
+        let now = || {
+            let mut entries = held.draft.entries.iter();
+            entries.find(|entry| entry.term == place.term && entry.within == place.within)
+        };
+        read.or_else(now).map(|entry| entry.text.as_str())
+    };
+    let identifiers: BTreeSet<&str> = lines.iter().filter_map(|index| as_read(*index)).collect();
+    let mut named = BTreeSet::new();
+    parts
+        .into_iter()
+        .filter(|(number, _)| standing.contains(number))
+        .filter(|(_, whole)| identifiers.contains(whole) && named.insert(*whole))
+        .map(|(_, whole)| whole.to_owned())
+        .collect()
+}
+
+/// The most characters a value left out is listed with: what is longer is no
+/// value to look through, such as a file packed into a text.
+const LONGEST_LISTED: usize = 300;
+
+/// What stands for the rest of a text cut short.
+const CUT: char = '…';
+
+/// A text as it is listed, cut short where it is longer than
+/// [`LONGEST_LISTED`].
+fn listed_text(text: &str) -> String {
+    match text.char_indices().nth(LONGEST_LISTED) {
+        Some((end, _)) => format!("{}{CUT}", &text[..end]),
+        None => text.to_owned(),
     }
 }
 
@@ -395,7 +484,7 @@ pub struct UntakenList {
 pub struct UntakenView {
     /// Where it stands, as the findings of a check name a place.
     pub place: String,
-    /// The value; of an attached file its name.
+    /// The value, cut short where it is long; of an attached file its name.
     pub text: String,
 }
 
@@ -409,7 +498,7 @@ impl UntakenList {
             .take(MOST_UNTAKEN_LISTED)
             .map(|each| UntakenView {
                 place: each.place.clone(),
-                text: each.text.clone(),
+                text: listed_text(&each.text),
             })
             .collect();
         Self {
@@ -714,7 +803,7 @@ impl InvoiceDraft {
             made_from_invoice: held
                 .source
                 .invoice()
-                .map(|invoice| InvoiceSourceView::of(invoice, held.profile)),
+                .map(|invoice| InvoiceSourceView::of(invoice, held, &numbering)),
             tax_law: asked.law.clone(),
         };
         draft.identified(&numbering)

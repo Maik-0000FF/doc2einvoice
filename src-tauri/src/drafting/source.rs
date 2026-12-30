@@ -4,7 +4,6 @@
 //! What a draft was made from, kept whole with it, so that it is saved with
 //! the draft and shown beside it: the printed pages of a PDF, or an e-invoice.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use doc2einvoice_model::{DraftSource, bt};
@@ -54,8 +53,9 @@ impl InvoiceSource {
             .collect()
     }
 
-    /// How many values are not in the draft beside the attached files and what
-    /// is said of these, such as their kind.
+    /// How many values are not in the draft beside those told by themselves: the
+    /// attached files and what is said of these, such as their kind, that it is
+    /// a test, and which line a line is a part of.
     #[must_use]
     pub fn others_untaken(&self) -> usize {
         let of_files: Vec<String> = self
@@ -67,6 +67,8 @@ impl InvoiceSource {
         self.untaken
             .iter()
             .filter(|each| each.term != Some(bt::ATTACHED_DOCUMENT))
+            .filter(|each| !each.place.ends_with(TEST_PLACE))
+            .filter(|each| !each.place.ends_with(PARENT_LINE_PLACE))
             .filter(|each| !of_files.iter().any(|file| each.place.starts_with(file)))
             .count()
     }
@@ -79,16 +81,19 @@ impl InvoiceSource {
             .any(|each| each.place.ends_with(TEST_PLACE) && TRUE_TEXTS.contains(&&*each.text))
     }
 
-    /// The lines other lines say they are parts of, by the identifiers these
-    /// name them with, each once, in the order of the document. They hold the
-    /// amounts of their parts already.
+    /// The lines that say they are parts of others, in the order of the document:
+    /// each by its number among the lines, counted from zero, with the identifier
+    /// it names the other by. That one holds the amounts of its parts already.
     #[must_use]
-    pub fn grouping_lines(&self) -> Vec<String> {
-        let mut seen = BTreeSet::new();
+    pub fn parts_of_lines(&self) -> Vec<(usize, &str)> {
         self.untaken
             .iter()
-            .filter(|each| each.place.ends_with(PARENT_LINE_PLACE) && seen.insert(&each.text))
-            .map(|each| each.text.clone())
+            .filter_map(|each| {
+                let line = each.place.strip_suffix(PARENT_LINE_PLACE)?;
+                let (_, number) = line.strip_suffix(']')?.rsplit_once('[')?;
+                let number: usize = number.parse().ok()?;
+                Some((number.checked_sub(1)?, each.text.as_str()))
+            })
             .collect()
     }
 
@@ -192,7 +197,8 @@ mod tests {
         };
         let told = of("true")?;
         assert!(told.is_test());
-        assert_eq!(told.grouping_lines(), ["1", "2"]);
+        assert_eq!(told.parts_of_lines(), [(1, "1"), (2, "1"), (4, "2")]);
+        assert_eq!(told.others_untaken(), 0);
         assert!(told.attachments().is_empty());
         assert!(!of("false")?.is_test());
 

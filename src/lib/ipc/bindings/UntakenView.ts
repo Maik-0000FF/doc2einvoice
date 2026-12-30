@@ -9,6 +9,6 @@ export type UntakenView = {
  */
 place: string, 
 /**
- * The value; of an attached file its name.
+ * The value, cut short where it is long; of an attached file its name.
  */
 text: string, };
