@@ -14,6 +14,7 @@
 
 pub mod bindings;
 mod cii;
+mod count;
 mod error;
 mod format;
 mod names;
@@ -24,6 +25,7 @@ mod ubl;
 mod xml;
 
 pub use cii::write as write_cii;
+pub use count::values as count_values;
 pub use error::{Gap, Syntax, WriteError};
 pub use read::{InvoiceDocument, ReadError, ReadInvoice, Untaken, read as read_invoice};
 pub use ubl::{UblDocument, write as write_ubl};

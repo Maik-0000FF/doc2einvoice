@@ -7,7 +7,7 @@
 //! specification it names, never by the name it is embedded under: that only
 //! says whether a file that cannot be read was meant to be XML.
 
-use doc2einvoice_pdf::{AttachmentFault, AttachmentLimits, PdfError, xml_attachments};
+use doc2einvoice_pdf::{AttachmentFault, AttachmentLimits, HEAD_BYTES, PdfError, xml_attachments};
 use doc2einvoice_validation::{PartialProfile, specification_identifier};
 use serde::Serialize;
 use ts_rs::TS;
@@ -18,15 +18,13 @@ use super::outcome::{PartialProfileKind, Refusal};
 /// How much of what a PDF embeds is read.
 const LIMITS: AttachmentLimits = AttachmentLimits::DEFAULT;
 
-/// How far into a file the mark of a PDF may stand, as readers of PDFs
-/// tolerate it.
-pub const PDF_MARK_WITHIN: usize = 1024;
+/// The mark of a PDF, which stands within the head of a file ([`HEAD_BYTES`]).
 const PDF_MARK: &[u8] = b"%PDF-";
 
 /// Whether a file is a PDF, by what it begins with.
 #[must_use]
 pub fn is_pdf(bytes: &[u8]) -> bool {
-    bytes[..bytes.len().min(PDF_MARK_WITHIN)]
+    bytes[..bytes.len().min(HEAD_BYTES)]
         .windows(PDF_MARK.len())
         .any(|window| window == PDF_MARK)
 }

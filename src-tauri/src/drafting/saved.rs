@@ -60,7 +60,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use super::edit::Slot;
 use super::history::History;
 use super::legal::{TaxLawChoice, country_code};
-use super::numbering::{can_be_counted, count_of, most_occurrences};
+use super::numbering::can_be_counted;
 use super::saved_history::{self, HistoryDropped};
 use super::source::{InvoiceSource, Source};
 use crate::checking::document::MAX_DOCUMENT_BYTES;
@@ -92,20 +92,16 @@ const HISTORY_ENTRY: &str = "history.json";
 /// The most entries a draft file is read with; it writes four to seven.
 const MOST_ENTRIES: usize = 16;
 
-/// The largest the draft read from pages is written and read, and the history
-/// of any draft: that of an invoice of many lines is some hundred kilobytes.
+/// The largest the entries other than what the draft was made from are written
+/// and read: the draft of an invoice of many lines is some hundred kilobytes.
 pub(super) const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 
-/// The largest the draft of an e-invoice is written and read, and the list of
-/// what is not in it: an e-invoice may be as large as one that is checked
-/// ([`MAX_DOCUMENT_BYTES`]), and each value takes several times the room it
-/// has there.
-const LARGEST_INVOICE_DRAFT_BYTES: u64 = 128 * 1024 * 1024;
+/// The room a draft just made from an e-invoice leaves of that for what the
+/// user changes and adds.
+const ROOM_FOR_CHANGES: u64 = 2 * 1024 * 1024;
 
-/// The share of what a draft file may hold that a draft just made from an
-/// e-invoice has to leave free, for what the user changes and adds: one part of
-/// so many.
-const ROOM_FOR_CHANGES: u64 = 8;
+/// The most such a draft may take, and what of the e-invoice is not in it.
+const LARGEST_NEW_DRAFT_BYTES: u64 = LARGEST_DRAFT_BYTES - ROOM_FOR_CHANGES;
 
 /// The most the draft and its history take together in a file written: what
 /// a program before the history read beside the PDF, less the room for the
@@ -116,17 +112,15 @@ const LARGEST_ALONGSIDE_PDF: u64 = LARGEST_DRAFT_BYTES * 2 - SMALL_ENTRIES_ROOM;
 /// headers of the archive, which take a few kilobytes.
 const SMALL_ENTRIES_ROOM: u64 = 1024 * 1024;
 
-/// The largest a draft file is read, the PDF in it at most `largest_pdf`
-/// bytes: that and the rest of what it holds, the draft and its history
-/// each at most [`LARGEST_DRAFT_BYTES`], with room for the small entries; of
-/// an e-invoice its XML, its draft and what is not in it, each as large as it
-/// is read. A file written keeps less ([`LARGEST_ALONGSIDE_PDF`]); one written
-/// otherwise is read all the same.
+/// The largest a draft file is read, the PDF in it at most `largest_pdf` bytes:
+/// that and the rest of what it holds, the draft, its history and what of an
+/// e-invoice is not in it each at most [`LARGEST_DRAFT_BYTES`], with room for
+/// the small entries, and the XML of an e-invoice. A file written keeps less
+/// ([`LARGEST_ALONGSIDE_PDF`]); one written otherwise is read all the same.
 #[must_use]
 pub const fn largest_file(largest_pdf: u64) -> u64 {
     largest_pdf
-        .saturating_add(LARGEST_DRAFT_BYTES * 2)
-        .saturating_add(LARGEST_INVOICE_DRAFT_BYTES * 2)
+        .saturating_add(LARGEST_DRAFT_BYTES * 4)
         .saturating_add(MAX_DOCUMENT_BYTES)
 }
 
@@ -374,7 +368,7 @@ pub fn write(saved: &Saved) -> std::io::Result<Vec<u8>> {
 /// draft is larger than it is read again.
 pub fn write_told(saved: &Saved) -> std::io::Result<Written> {
     let named = places_named(&saved.draft, &saved.read, &saved.added);
-    if !can_be_counted(named, saved.source.kind()) {
+    if !can_be_counted(named) {
         return Err(std::io::ErrorKind::FileTooLarge.into());
     }
     write_as(saved, format_of(&saved.source))
@@ -385,14 +379,6 @@ const fn format_of(source: &Source) -> u32 {
     match source {
         Source::Pages(_) => PAGES_FORMAT,
         Source::Invoice(_) => INVOICE_FORMAT,
-    }
-}
-
-/// How large the draft may be that is made from `source`, as it is written.
-const fn largest_draft(source: &Source) -> u64 {
-    match source {
-        Source::Pages(_) => LARGEST_DRAFT_BYTES,
-        Source::Invoice(_) => LARGEST_INVOICE_DRAFT_BYTES,
     }
 }
 
@@ -412,16 +398,16 @@ impl Write for Counted {
 
 /// Whether a draft just made from an e-invoice can be saved and opened again,
 /// with room for what the user changes: found out before any work goes into it.
+/// How many values it holds is limited before it is made
+/// ([`super::MOST_VALUES`]); a few long texts may be too large all the same.
 /// One read from pages always can: a page holds far less than that.
 #[must_use]
 pub fn can_be_saved(saved: &Saved) -> bool {
     let Source::Invoice(invoice) = &saved.source else {
         return true;
     };
-    let counted = count_of(places_named(&saved.draft, &saved.read, &saved.added));
-    let most = most_occurrences(saved.source.kind());
     invoice.xml.len() as u64 <= MAX_DOCUMENT_BYTES
-        && counted as u64 <= room_left(most as u64)
+        && can_be_counted(places_named(&saved.draft, &saved.read, &saved.added))
         && leaves_room(&saved_draft(saved))
         && leaves_room(&untaken_of(invoice))
 }
@@ -429,13 +415,7 @@ pub fn can_be_saved(saved: &Saved) -> bool {
 /// Whether what is written of an e-invoice leaves room for changes.
 fn leaves_room<Part: Serialize>(part: &Part) -> bool {
     let mut counted = Counted(0);
-    serde_json::to_writer(&mut counted, part).is_ok()
-        && counted.0 <= room_left(LARGEST_INVOICE_DRAFT_BYTES)
-}
-
-/// What of the most a draft file may hold a draft just made may take.
-const fn room_left(most: u64) -> u64 {
-    most - most / ROOM_FOR_CHANGES
+    serde_json::to_writer(&mut counted, part).is_ok() && counted.0 <= LARGEST_NEW_DRAFT_BYTES
 }
 
 /// The draft as the file holds it.
@@ -498,7 +478,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
     }
     .map_err(std::io::Error::other)?;
     // Written larger, the file could not be opened again.
-    if draft.len() as u64 > largest_draft(&saved.source) {
+    if draft.len() as u64 > LARGEST_DRAFT_BYTES {
         return Err(std::io::ErrorKind::FileTooLarge.into());
     }
     put(DRAFT_ENTRY, &draft)?;
@@ -596,13 +576,8 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
         });
     }
     let of_invoice = manifest.format >= INVOICE_FORMAT;
-    let largest_draft = if of_invoice {
-        LARGEST_INVOICE_DRAFT_BYTES
-    } else {
-        LARGEST_DRAFT_BYTES
-    };
     let draft: SavedDraft =
-        serde_json::from_slice(&entry(&mut archive, DRAFT_ENTRY, largest_draft)?)
+        serde_json::from_slice(&entry(&mut archive, DRAFT_ENTRY, LARGEST_DRAFT_BYTES)?)
             .map_err(|_| OpenRefusal::Damaged)?;
     let source = source_entries(&mut archive, &draft, of_invoice, largest_pdf)?;
     let (tax_law, tax_law_unread) = chosen_tax_law(&draft.tax_law);
@@ -698,7 +673,7 @@ fn source_entries(
                 MAX_DOCUMENT_BYTES,
                 &invoice.xml_sha256,
             )?;
-            let untaken = entry(archive, UNTAKEN_ENTRY, LARGEST_INVOICE_DRAFT_BYTES)?;
+            let untaken = entry(archive, UNTAKEN_ENTRY, LARGEST_DRAFT_BYTES)?;
             let untaken: Vec<SavedUntaken> =
                 serde_json::from_slice(&untaken).map_err(|_| OpenRefusal::Damaged)?;
             Ok(Source::Invoice(Arc::new(InvoiceSource {
@@ -815,7 +790,7 @@ pub(super) fn is_sound(
             .iter()
             .chain(read.values().flatten())
             .all(of_source)
-        && can_be_counted(places_named(draft, read, added), source)
+        && can_be_counted(places_named(draft, read, added))
 }
 
 /// The occurrences every value and every place of a draft names.
@@ -940,24 +915,43 @@ impl SavedSlot {
     }
 }
 
+/// A draft file with its draft drawn out by spaces to more than `bytes`.
+#[cfg(test)]
+pub(super) fn with_draft_padded(file: &[u8], bytes: u64) -> std::io::Result<Vec<u8>> {
+    let mut archive = ZipArchive::new(Cursor::new(file))?;
+    let mut padded = ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let name = entry.name()?.into_owned();
+        padded.start_file(
+            name.as_str(),
+            SimpleFileOptions::default().compression_method(entry.compression()),
+        )?;
+        let copied = std::io::copy(&mut entry, &mut padded)?;
+        if name == DRAFT_ENTRY {
+            let spaces = std::io::repeat(b' ').take(bytes.saturating_sub(copied) + 1);
+            std::io::copy(&mut { spaces }, &mut padded)?;
+        }
+    }
+    Ok(padded.finish()?.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use doc2einvoice_model::{
-        Draft, DraftSource, Entry, Location, Occurrence, Origin, Scheme, bg, bt,
-    };
+    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, bg, bt};
     use doc2einvoice_syntax::Untaken;
     use doc2einvoice_validation::Profile;
 
     use super::{
-        INVOICE_FORMAT, InvoiceSource, LARGEST_DRAFT_BYTES, LARGEST_INVOICE_DRAFT_BYTES,
-        LATEST_FORMAT, OpenRefusal, PAGES_FORMAT, Saved, Slot, Source, TaxLawChoice, automatic,
-        can_be_saved, chosen_tax_law, looks_like, most_occurrences, read, room_left, saved_tax_law,
-        write, write_as,
+        INVOICE_FORMAT, InvoiceSource, LARGEST_DRAFT_BYTES, LARGEST_NEW_DRAFT_BYTES, LATEST_FORMAT,
+        OpenRefusal, PAGES_FORMAT, Saved, Slot, Source, TaxLawChoice, automatic, can_be_saved,
+        chosen_tax_law, looks_like, read, saved_tax_law, write, write_as,
     };
     use crate::drafting::demands::demanded_places_beside;
+    use crate::drafting::numbering::OCCURRENCES_LIMIT;
 
     /// The largest PDF these tests read.
     const LARGEST_PDF: u64 = 1024 * 1024;
@@ -1288,9 +1282,9 @@ mod tests {
         Ok(())
     }
 
-    /// A draft of an e-invoice larger than one of pages may be is opened again;
-    /// one beyond its own limit is told before any work goes into it, and never
-    /// written.
+    /// A draft just made from an e-invoice leaves room for changes, or is told to
+    /// be too large before any work goes into it; none is written that could not
+    /// be opened again.
     #[test]
     fn a_draft_is_written_only_as_large_as_it_is_read() -> std::io::Result<()> {
         let of_size = |bytes: u64| -> std::io::Result<Saved> {
@@ -1306,16 +1300,25 @@ mod tests {
             );
             Ok(saved)
         };
-        let large = of_size(LARGEST_DRAFT_BYTES + 1)?;
+        let large = of_size(LARGEST_NEW_DRAFT_BYTES - 10_000)?;
         assert!(can_be_saved(&large));
         assert!(
             read(&write(&large)?, LARGEST_PDF) == Ok(large),
             "read otherwise"
         );
-        assert!(!can_be_saved(&of_size(room_left(
-            LARGEST_INVOICE_DRAFT_BYTES
-        ))?));
-        let refused = write(&of_size(LARGEST_INVOICE_DRAFT_BYTES)?).err();
+        assert!(!can_be_saved(&of_size(LARGEST_NEW_DRAFT_BYTES)?));
+        // Groups counted beyond what a file is read with.
+        let mut far_behind = sample_of_invoice(false);
+        far_behind.draft.entries.push(
+            Entry::new(bt::INVOICE_NOTE, "x", Origin::Invoice).in_occurrences(vec![Occurrence {
+                group: bg::NOTE,
+                index: OCCURRENCES_LIMIT,
+            }]),
+        );
+        assert!(!can_be_saved(&far_behind));
+        // What the user adds to it may take the rest.
+        assert!(write(&of_size(LARGEST_NEW_DRAFT_BYTES)?).is_ok());
+        let refused = write(&of_size(LARGEST_DRAFT_BYTES)?).err();
         assert_eq!(
             refused.map(|error| error.kind()),
             Some(std::io::ErrorKind::FileTooLarge)
@@ -1459,8 +1462,7 @@ mod tests {
         Ok(())
     }
 
-    /// An invoice may have more lines and attributes than a page ever shows; a
-    /// draft of more than are counted is never written.
+    /// A draft of more groups than are counted is never written.
     #[test]
     fn a_draft_is_written_only_with_as_many_groups_as_are_counted() -> std::io::Result<()> {
         let of_lines = |lines: usize| {
@@ -1473,13 +1475,9 @@ mod tests {
             );
             saved
         };
-        let most = most_occurrences(DraftSource::Invoice);
-        let many = of_lines(most / 2);
-        assert!(can_be_saved(&many));
+        let many = of_lines(OCCURRENCES_LIMIT - 1);
         assert_eq!(read(&write(&many)?, LARGEST_PDF), Ok(many));
-        assert!(!can_be_saved(&of_lines(most)));
-        assert!(write(&of_lines(most)).is_ok());
-        let refused = write(&of_lines(most + 1)).err();
+        let refused = write(&of_lines(OCCURRENCES_LIMIT + 1)).err();
         assert_eq!(
             refused.map(|error| error.kind()),
             Some(std::io::ErrorKind::FileTooLarge)
