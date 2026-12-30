@@ -48,7 +48,7 @@ pub use conversion::{
     ProblemKind, Subject, amount_value, check_value, invoice_from_draft, recalculate,
 };
 pub use delivery::{DeliveryInformation, Period};
-pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
+pub use draft::{DATE_FORMAT, Draft, DraftSource, Entry, Location, Occurrence, Origin, Scheme};
 pub use examples::{CodeList, SchemeList, SchemeOf, code_list, example_of, scheme_of};
 pub use invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,

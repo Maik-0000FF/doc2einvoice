@@ -40,6 +40,21 @@ pub enum Origin {
     Model,
     /// Typed or confirmed by the user.
     User,
+    /// Stated by an e-invoice the draft was made from.
+    Invoice,
+}
+
+/// What a draft was made from. It settles how its values are meant, those the
+/// user changed as well: beside values of a page, one of the user is read as
+/// the page is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftSource {
+    /// The printed pages of a document. A page may print a value with another
+    /// sign than the standard states it with.
+    Pages,
+    /// An e-invoice. It states each value as the standard has it, so that none
+    /// is ever taken with another sign: one that is wrong is shown as wrong.
+    Invoice,
 }
 
 /// Where on a page a value was found, in points from the top left corner of

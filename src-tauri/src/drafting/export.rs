@@ -260,6 +260,7 @@ fn passed(
     let document = Arc::new(Document {
         file_name: name.to_owned(),
         text: text.into(),
+        marked: false,
         pdf: None,
     });
     let check = service

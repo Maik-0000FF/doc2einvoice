@@ -44,7 +44,7 @@ use ts_rs::TS;
 
 use super::saved::{self, known};
 use super::saved_history::HistoryDropped;
-use super::session::DraftSession;
+use super::session::{BackupLacks, DraftSession};
 use super::view::DraftOutcome;
 use super::{recover_file, saved_of};
 use crate::documents::DocumentId;
@@ -239,6 +239,17 @@ impl Clock {
             .map(|(draft, revision)| (draft, revision, self.with_history));
         self.unbacked_since = Some(now);
     }
+}
+
+/// What became of writing the backup of a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Backed {
+    /// It was written.
+    Yes,
+    /// It was not: the draft is too large to be opened again.
+    TooLarge,
+    /// It was not, for another reason: it is tried again.
+    No,
 }
 
 /// The backups of this program: where they lie, the name its own begin
@@ -636,7 +647,9 @@ impl Backups {
                 .map(|(revision, unsaved)| (draft, revision, unsaved));
             match clock.look(seen, chosen, now) {
                 Due::Write => {
-                    if self.write_held(session, draft, chosen.with_history) {
+                    // Too large, it stays so until it is changed, and is not
+                    // tried again before.
+                    if self.write_held(session, draft, chosen.with_history) != Backed::No {
                         clock.written(now);
                     }
                 }
@@ -647,10 +660,11 @@ impl Backups {
     }
 
     /// Writes the backup of the draft named as it is held now, unless it was
-    /// stopped, and notes whether its history was too large for it. Returns
-    /// whether it was written.
-    fn write_held(&self, session: &DraftSession, draft: DocumentId, with_history: bool) -> bool {
-        self.unless_stopped(draft, || {
+    /// stopped, and notes whether its history or the draft itself was too large
+    /// for it.
+    fn write_held(&self, session: &DraftSession, draft: DocumentId, with_history: bool) -> Backed {
+        let mut too_large = false;
+        let written = self.unless_stopped(draft, || {
             let Some(held) = session.held(draft) else {
                 return false;
             };
@@ -660,12 +674,26 @@ impl Backups {
                 held.saved_as.as_deref(),
                 held.read_only,
             );
-            let Ok(left_out) = written else {
+            too_large = written
+                .as_ref()
+                .is_err_and(|error| error.kind() == io::ErrorKind::FileTooLarge);
+            if written.is_err() && !too_large {
                 return false;
-            };
-            session.change(draft, |held| held.backup_left_out = left_out);
-            true
-        })
+            }
+            session.change(draft, |held| {
+                held.backup_lacks = match written {
+                    Ok(false) => BackupLacks::Nothing,
+                    Ok(true) => BackupLacks::History,
+                    Err(_) => BackupLacks::Draft,
+                };
+            });
+            !too_large
+        });
+        match (written, too_large) {
+            (true, _) => Backed::Yes,
+            (false, true) => Backed::TooLarge,
+            (false, false) => Backed::No,
+        }
     }
 
     /// Does `write` for the draft named unless its backup was stopped, and
@@ -744,7 +772,12 @@ impl Backups {
 
     /// Backs up the draft named at once, whatever its clock says. Returns
     /// whether it was written.
-    fn write_now(&self, session: &DraftSession, draft: DocumentId, with_history: bool) -> bool {
+    pub(super) fn write_now(
+        &self,
+        session: &DraftSession,
+        draft: DocumentId,
+        with_history: bool,
+    ) -> bool {
         let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
         let Some((revision, _)) = session.standing(draft) else {
             return false;
@@ -757,10 +790,10 @@ impl Backups {
         };
         let _due = clock.look(Some((draft, revision, true)), chosen, now);
         let written = self.write_held(session, draft, with_history);
-        if written {
+        if written != Backed::No {
             clock.written(now);
         }
-        written
+        written == Backed::Yes
     }
 
     fn discard_kept_left(&self, draft: DocumentId) {
@@ -988,7 +1021,7 @@ mod tests {
     use crate::drafting::edit::{Change, NamedPlace};
     use crate::drafting::saved::Saved;
     use crate::drafting::saved_history::HistoryDropped;
-    use crate::drafting::session::{DraftSession, Held};
+    use crate::drafting::session::{BackupLacks, DraftSession, Held};
     use crate::drafting::test_files::{invoice_page, pdf_of};
     use crate::drafting::view::{DraftOutcome, HistoryNote};
     use crate::drafting::{change_value, draft_file, saved_of};
@@ -1017,7 +1050,9 @@ mod tests {
     fn saved() -> Saved {
         Saved {
             file_name: "invoice.pdf".to_owned(),
-            pdf: b"%PDF-1.7".to_vec(),
+            source: crate::drafting::source::Source::Pages(std::sync::Arc::new(
+                b"%PDF-1.7".to_vec(),
+            )),
             draft: Draft {
                 entries: Vec::new(),
             },
@@ -1191,12 +1226,12 @@ mod tests {
                 scheme: None,
             };
             let _changed = change_value(&session, id, &place, change);
-            let _noted = session.change(id, |held| held.backup_left_out = true);
+            let _noted = session.change(id, |held| held.backup_lacks = BackupLacks::History);
             let ended = Backups::open(Some(inner.clone()));
             assert!(ended.write_now(&session, id, with_history));
             assert_eq!(
-                session.held(id).map(|held| held.backup_left_out),
-                Some(false)
+                session.held(id).map(|held| held.backup_lacks),
+                Some(BackupLacks::Nothing)
             );
             drop(ended);
             let later = Backups::open(Some(inner));

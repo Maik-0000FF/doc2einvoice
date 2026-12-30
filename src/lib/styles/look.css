@@ -90,13 +90,14 @@
      is chosen and can be used, and from warning and danger. */
   --color-notice: #0e6670;
   /* Where a value came from (OriginMark.svelte): read from a page, calculated,
-     suggested, entered by the user. Each its own hue, apart from one another
-     and from the accent, danger, warning, success and notice, which a test
-     measures. */
+     suggested, entered by the user, stated by an e-invoice. Each its own hue,
+     apart from one another and from the accent, danger, warning, success and
+     notice, which a test measures. */
   --color-origin-read: #525867;
   --color-origin-derived: #6b3fa0;
   --color-origin-model: #4f5d1a;
   --color-origin-user: #a0207a;
+  --color-origin-invoice: #005472;
   /* Lines that part content, not controls. */
   --color-border: #d0d4dc;
   --color-backdrop: rgb(0 0 0 / 40%);
@@ -318,6 +319,7 @@
   --color-origin-derived: #cdb4f0;
   --color-origin-model: #c9d58a;
   --color-origin-user: #f0a6d8;
+  --color-origin-invoice: #78d8fc;
   --color-border: #3f4552;
   --color-backdrop: rgb(0 0 0 / 60%);
   --color-shadow: rgb(0 0 0 / 50%);

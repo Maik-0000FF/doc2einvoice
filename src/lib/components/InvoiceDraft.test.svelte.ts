@@ -1585,6 +1585,7 @@ describe('InvoiceDraft and saving it', () => {
       ['differs', 'draft.historyNote.differs'],
       ['leftOut', 'draft.historyNote.leftOut'],
       ['backupLeftOut', 'draft.historyNote.backupLeftOut'],
+      ['noBackup', 'draft.historyNote.noBackup'],
     ] as const)('says what became of it until it is saved: %s', async (historyNote, text) => {
       const draft = await shown({ ...changedDraft(), historyNote });
       expect(target.textContent).toContain(i18n.t(text));

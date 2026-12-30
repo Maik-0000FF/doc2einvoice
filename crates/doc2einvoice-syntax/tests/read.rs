@@ -14,7 +14,9 @@ mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use doc2einvoice_model::{Code, Draft, Invoice, InvoiceProfile, Origin, bt, invoice_from_draft};
+use doc2einvoice_model::{
+    Code, Draft, DraftSource, Invoice, InvoiceProfile, Origin, bt, invoice_from_draft,
+};
 use doc2einvoice_syntax::{
     Gap, InvoiceDocument, ReadError, ReadInvoice, Syntax, UblDocument, Untaken, WriteError,
     read_invoice, write_cii, write_ubl,
@@ -26,7 +28,7 @@ use support::{
     named_invoice, named_with_vat_point_code, paid_by_card, with_vat_point_code,
 };
 
-const ORIGIN: Origin = Origin::Rule;
+const ORIGIN: Origin = Origin::Invoice;
 
 fn read(xml: &str) -> ReadInvoice {
     read_invoice(xml, ORIGIN).unwrap_or_else(|error| unreachable!("{error}\n{xml}"))
@@ -48,7 +50,7 @@ fn made(read: &ReadInvoice) -> Option<Invoice> {
         specification: read.specification.as_deref().unwrap_or(EN16931),
         business_process: None,
     };
-    invoice_from_draft(&read.draft, &profile)
+    invoice_from_draft(&read.draft, DraftSource::Invoice, &profile)
         .ok()
         .filter(|made| made.adjustments.is_empty())
         .map(|made| made.invoice)
@@ -364,20 +366,6 @@ fn assert_accounted_for(name: &str, xml: &str, read: &ReadInvoice) {
 /// What the names of the documents have that test one rule.
 const PARTS: &str = "/unit-";
 
-/// The whole invoices of the corpus whose draft becomes none, though they keep
-/// the rules: in the first four a line has a negative quantity and a positive
-/// amount or the other way round, in the others the gross and the net price are
-/// for another quantity each, and the standard knows one.
-const NOT_MADE: [&str; 7] = [
-    "en16931/examples-ubl/guide-example1.xml",
-    "en16931/examples-ubl/ubl-tc434-example1.xml",
-    "en16931/examples-ubl/ubl-tc434-example10.xml",
-    "en16931/examples-cii/CII_example1.xml",
-    "en16931/examples-cii/CII_business_example_01.xml",
-    "en16931/examples-cii/CII_example2.xml",
-    "en16931/examples-cii/CII_example5.xml",
-];
-
 /// The whole invoices of the corpus in UBL that are paid by card: UBL asks for
 /// the network of the card, which no business term holds.
 const PAID_BY_CARD: [&str; 3] = [
@@ -489,14 +477,14 @@ fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<
         .collect();
     assert!(unread.is_empty(), "{unread:?}");
     // The documents that test one rule are parts of an invoice; the others are
-    // whole ones, and each that becomes none is known.
+    // whole ones, and each becomes one again.
     let unmade: BTreeSet<&str> = outcomes
         .iter()
         .flat_map(|outcome| &outcome.unmade)
         .map(String::as_str)
         .filter(|name| !name.contains(PARTS))
         .collect();
-    assert_eq!(unmade, BTreeSet::from(NOT_MADE));
+    assert!(unmade.is_empty(), "{unmade:?}");
     assert!(
         outcomes
             .iter()
@@ -838,20 +826,94 @@ fn a_credit_note_is_read_beside_an_unknown_kind_of_document() {
     );
 }
 
+/// A line in CII with the prices given.
+fn cii_line(prices: &str) -> ReadInvoice {
+    read(&format!(
+        "<rsm:CrossIndustryInvoice \
+         xmlns:rsm='urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100' \
+         xmlns:ram='urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100' \
+         xmlns:udt='urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100'>\
+         <rsm:SupplyChainTradeTransaction><ram:IncludedSupplyChainTradeLineItem>\
+         <ram:SpecifiedLineTradeAgreement>{prices}\
+         </ram:SpecifiedLineTradeAgreement></ram:IncludedSupplyChainTradeLineItem>\
+         </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"
+    ))
+}
+
+/// A gross price stated for another quantity than the net price is no price of
+/// the draft, which holds one quantity.
+#[test]
+fn a_gross_price_for_another_quantity_is_not_taken() {
+    let prices = |gross: &str, net: &str| {
+        let quantity = |text: &str| match text.split_once(' ') {
+            _ if text.is_empty() => String::new(),
+            Some((text, "")) => format!("<ram:BasisQuantity>{text}</ram:BasisQuantity>"),
+            Some((text, unit)) => {
+                format!("<ram:BasisQuantity unitCode='{unit}'>{text}</ram:BasisQuantity>")
+            }
+            None => format!("<ram:BasisQuantity unitCode='C62'>{text}</ram:BasisQuantity>"),
+        };
+        shown(&cii_line(&format!(
+            "<ram:GrossPriceProductTradePrice><ram:ChargeAmount>12</ram:ChargeAmount>{}\
+             <ram:AppliedTradeAllowanceCharge><ram:ActualAmount>2</ram:ActualAmount>\
+             </ram:AppliedTradeAllowanceCharge></ram:GrossPriceProductTradePrice>\
+             <ram:NetPriceProductTradePrice><ram:ChargeAmount>10</ram:ChargeAmount>{}\
+             </ram:NetPriceProductTradePrice>",
+            quantity(gross),
+            quantity(net)
+        )))
+    };
+    let taken = |quantity: &str| {
+        [
+            "146 25.0: 10".to_owned(),
+            "147 25.0: 2".to_owned(),
+            "148 25.0: 12".to_owned(),
+            format!("149 25.0: {quantity}"),
+            "150 25.0: C62".to_owned(),
+        ]
+    };
+    assert_eq!(prices("5", "5.00"), taken("5"));
+    assert_eq!(prices("5", ""), taken("5"));
+    assert_eq!(prices("", "5"), taken("5"));
+    // One of the two names no unit: nothing says that it means another.
+    assert_eq!(prices("5 ", "5"), taken("5"));
+    let gross = "- /CrossIndustryInvoice[1]/SupplyChainTradeTransaction[1]\
+                 /IncludedSupplyChainTradeLineItem[1]/SpecifiedLineTradeAgreement[1]\
+                 /GrossPriceProductTradePrice[1]";
+    assert_eq!(
+        prices("1.1", "1"),
+        [
+            "146 25.0: 10".to_owned(),
+            "149 25.0: 1".to_owned(),
+            "150 25.0: C62".to_owned(),
+            format!("{gross}/ChargeAmount[1] = 12"),
+            format!("{gross}/BasisQuantity[1]/@unitCode = C62"),
+            format!("{gross}/BasisQuantity[1] = 1.1"),
+            format!("{gross}/AppliedTradeAllowanceCharge[1]/ActualAmount[1] = 2"),
+        ]
+    );
+    // As many, but of another unit.
+    assert_eq!(
+        prices("1 DZN", "1"),
+        [
+            "146 25.0: 10".to_owned(),
+            "149 25.0: 1".to_owned(),
+            "150 25.0: C62".to_owned(),
+            format!("{gross}/ChargeAmount[1] = 12"),
+            format!("{gross}/BasisQuantity[1]/@unitCode = DZN"),
+            format!("{gross}/BasisQuantity[1] = 1"),
+            format!("{gross}/AppliedTradeAllowanceCharge[1]/ActualAmount[1] = 2"),
+        ]
+    );
+}
+
 #[test]
 fn cii_tells_a_discount_from_a_charge_and_one_tax_from_another() {
     let line = |indicator: &str| {
-        read(&format!(
-            "<rsm:CrossIndustryInvoice \
-             xmlns:rsm='urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100' \
-             xmlns:ram='urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100' \
-             xmlns:udt='urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100'>\
-             <rsm:SupplyChainTradeTransaction><ram:IncludedSupplyChainTradeLineItem>\
-             <ram:SpecifiedLineTradeAgreement><ram:GrossPriceProductTradePrice>\
-             <ram:AppliedTradeAllowanceCharge>{indicator}<ram:ActualAmount>1</ram:ActualAmount>\
-             </ram:AppliedTradeAllowanceCharge></ram:GrossPriceProductTradePrice>\
-             </ram:SpecifiedLineTradeAgreement></ram:IncludedSupplyChainTradeLineItem>\
-             </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"
+        cii_line(&format!(
+            "<ram:GrossPriceProductTradePrice><ram:AppliedTradeAllowanceCharge>{indicator}\
+             <ram:ActualAmount>1</ram:ActualAmount></ram:AppliedTradeAllowanceCharge>\
+             </ram:GrossPriceProductTradePrice>"
         ))
     };
     let indicator = |word: &str| {

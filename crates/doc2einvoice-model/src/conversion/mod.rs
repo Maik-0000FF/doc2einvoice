@@ -19,7 +19,7 @@
 //! What no page prints does not come from the draft. It is given with the
 //! profile the invoice is written for: the identifier of the specification
 //! the invoice follows (BT-24), and the business process it belongs to
-//! (BT-23) where the profile states one.
+//! (BT-23) where the profile states one and the draft holds none.
 //!
 //! What a rule of the standard says about the invoice as a whole, as that
 //! its totals add up, is not checked here. The validation rules check it
@@ -29,6 +29,14 @@
 //! outside its list, an amount with too many decimal places, both ways of
 //! naming the day VAT becomes accountable, and a negative price of one unit
 //! (BR-27, BR-28).
+//!
+//! # What the draft was made from
+//!
+//! All that follows on signs is about the pages of a document. An e-invoice
+//! states its values as the standard has them ([`DraftSource`]): none of them
+//! is reversed. Totals that add up only with another sign do not add up, and a
+//! line whose signs disagree is left to the recalculation ([`recalculate`]),
+//! which names the difference, and to the rules.
 //!
 //! # The sign of a credit note
 //!
@@ -88,7 +96,7 @@ pub use self::arithmetic::{Calculation, Difference, recalculate};
 use self::build::Builder;
 pub use self::build::{amount_value, check_value};
 use self::reader::Reader;
-use crate::draft::{Draft, Occurrence};
+use crate::draft::{Draft, DraftSource, Occurrence};
 use crate::invoice::Invoice;
 use crate::numbers::bt;
 use crate::values::CREDIT_NOTE_TYPE_CODES;
@@ -151,9 +159,8 @@ pub enum ProblemKind {
     SchemeBlank,
     /// A version of the scheme is stated where the standard knows none.
     SchemeVersionNotAllowed,
-    /// The draft holds a value the profile gives, not the page: the
-    /// identifier of the specification (BT-24), or the business process
-    /// (BT-23) where the profile states one.
+    /// The draft holds a value the profile gives: the identifier of the
+    /// specification (BT-24).
     GivenByProfile,
     /// The draft names the code of a day and the day itself for the time VAT
     /// becomes accountable; the standard allows one of the two.
@@ -253,9 +260,7 @@ pub struct InvoiceProfile<'a> {
     pub specification: &'a str,
     /// The business process the invoice belongs to (BT-23), where the
     /// profile states one. A specification may name a value to use unless
-    /// the buyer asks for another; whoever gives the profile settles which.
-    /// Without one, the business process is a value of the draft like any
-    /// other.
+    /// the buyer asks for another: a value of the draft goes before it.
     pub business_process: Option<&'a str>,
 }
 
@@ -289,19 +294,29 @@ pub struct InvoiceProfile<'a> {
 /// | holds allowances or a paid amount that add up with neither sign | refused: totals do not add up |
 /// | holds neither allowances nor a paid amount, or zero for them, and totals that do not add up | the invoice: the totals are asked only for a sign, the rules check them |
 /// | is given a blank specification                               | refused: missing            |
-/// | holds the business process, and so does the profile          | refused: given by profile   |
-/// | is given a blank business process                            | refused: blank              |
+/// | holds the business process, and so does the profile          | the invoice, with that of the draft |
+/// | holds none, and is given a blank one                         | refused: blank              |
+///
+/// Of a draft made from an e-invoice, no sign is reversed:
+///
+/// | Draft of an e-invoice                                        | Outcome                     |
+/// |--------------------------------------------------------------|-----------------------------|
+/// | a credit note with a negative total                          | the invoice, as written     |
+/// | allowances or a paid amount that add up with the other sign alone | refused: totals do not add up |
+/// | a line whose quantity and price make its net amount with the other sign | the invoice: the recalculation names it |
 pub fn invoice_from_draft(
     draft: &Draft,
+    source: DraftSource,
     profile: &InvoiceProfile<'_>,
 ) -> Result<Conversion, Vec<Problem>> {
     let reader = Reader::new(draft);
     let total = reader
         .peek(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])
         .and_then(|text| form::number(text).ok());
-    let reverse = reverses(reader.peek(bt::INVOICE_TYPE_CODE, &[]), total);
+    let reverse =
+        source == DraftSource::Pages && reverses(reader.peek(bt::INVOICE_TYPE_CODE, &[]), total);
 
-    let mut builder = Builder::new(reader, reverse);
+    let mut builder = Builder::new(reader, source, reverse);
     let invoice = builder.invoice(profile);
     let (mut problems, adjustments) = builder.finish();
     match invoice {

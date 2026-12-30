@@ -3,4 +3,4 @@
 /**
  * Where a value came from.
  */
-export type OriginKind = "rule" | "derived" | "model" | "user";
+export type OriginKind = "rule" | "derived" | "model" | "user" | "invoice";

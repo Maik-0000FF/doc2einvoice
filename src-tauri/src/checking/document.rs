@@ -34,9 +34,27 @@ pub struct Document {
     pub file_name: String,
     /// The invoice: the content of the file, or of the one embedded in it.
     pub text: Arc<str>,
+    /// Whether the file had the mark of UTF-8 in front, which the text leaves
+    /// out. Of an e-invoice embedded in a PDF that is not told: the PDF, kept
+    /// beside it, holds it as it was.
+    pub marked: bool,
     /// The PDF it was embedded in, as it was read: its pages may show
     /// something else, and are shown beside it to compare the two.
     pub pdf: Option<Arc<Vec<u8>>>,
+}
+
+impl Document {
+    /// The XML as the file held it: the text, with the mark in front where the
+    /// file had one.
+    #[must_use]
+    pub fn xml(&self) -> Vec<u8> {
+        let mut xml = Vec::with_capacity(BYTE_ORDER_MARK.len_utf8() + self.text.len());
+        if self.marked {
+            xml.extend(BYTE_ORDER_MARK.to_string().as_bytes());
+        }
+        xml.extend(self.text.as_bytes());
+        xml
+    }
 }
 
 /// Without the content: it takes megabytes.
@@ -46,6 +64,7 @@ impl fmt::Debug for Document {
             .debug_struct("Document")
             .field("file_name", &self.file_name)
             .field("text", &self.text.len())
+            .field("marked", &self.marked)
             .field("pdf", &self.pdf.as_ref().map(|pdf| pdf.len()))
             .finish()
     }
@@ -86,15 +105,20 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
         return Ok(Document {
             text: of_pdf(&read.bytes)?.into(),
             file_name: read.file_name,
+            marked: false,
             pdf: Some(Arc::new(read.bytes)),
         });
     }
     if read.bytes.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err(TOO_LARGE);
     }
+    let marked = read
+        .bytes
+        .starts_with(BYTE_ORDER_MARK.to_string().as_bytes());
     Ok(Document {
         text: text_of(read.bytes)?.into(),
         file_name: read.file_name,
+        marked,
         pdf: None,
     })
 }
@@ -175,6 +199,7 @@ mod tests {
             Ok(Document {
                 file_name: NAME.to_owned(),
                 text: TEXT.into(),
+                marked: false,
                 pdf: None,
             })
         );
@@ -193,6 +218,7 @@ mod tests {
             Ok(Document {
                 file_name: NAME.to_owned(),
                 text: invoice.into(),
+                marked: false,
                 pdf: Some(Arc::new(pdf)),
             })
         );
@@ -202,6 +228,20 @@ mod tests {
         assert_eq!(load(&path), Err(Refusal::Zugferd1));
         let path = written(&directory, b"%PDF-1.7 and nothing more")?;
         assert_eq!(load(&path), Err(Refusal::DamagedPdf));
+        Ok(())
+    }
+
+    /// The XML is given back as the file held it, the mark in front with it.
+    #[test]
+    fn the_xml_of_a_document_is_that_of_its_file() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        for held in [TEXT.to_owned(), format!("\u{FEFF}{TEXT}")] {
+            let path = written(&directory, held.as_bytes())?;
+            assert_eq!(
+                load(&path).map(|document| document.xml()),
+                Ok(held.into_bytes())
+            );
+        }
         Ok(())
     }
 

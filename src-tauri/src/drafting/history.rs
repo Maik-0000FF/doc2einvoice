@@ -5770,7 +5770,9 @@ mod tests {
         super::seek(&mut held, 1, false);
         let kept = held.history.kept();
         let bytes = kept.and_then(|kept| saved_history::write(&kept).ok());
-        let Some(Ok(history)) = bytes.map(|bytes| saved_history::read(&bytes)) else {
+        let Some(Ok(history)) =
+            bytes.map(|bytes| saved_history::read(&bytes, doc2einvoice_model::DraftSource::Pages))
+        else {
             unreachable!("the history is written and read");
         };
         let mut opened = Held::read_from(

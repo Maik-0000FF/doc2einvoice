@@ -53,6 +53,7 @@ const ORIGINS = [
   '--color-origin-derived',
   '--color-origin-model',
   '--color-origin-user',
+  '--color-origin-invoice',
 ];
 const ORIGIN_GROUNDS = [
   ...GROUNDS,

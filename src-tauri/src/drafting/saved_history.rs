@@ -27,7 +27,9 @@
 
 use std::collections::BTreeSet;
 
-use doc2einvoice_model::{Draft, Occurrence, group_by_number, stands_at, term_by_number};
+use doc2einvoice_model::{
+    Draft, DraftSource, Occurrence, group_by_number, stands_at, term_by_number,
+};
 use serde::{Deserialize, Serialize};
 
 use super::edit::{Change, GroupAt, NamedGroup, NamedPlace, Slot, group_stands};
@@ -102,12 +104,14 @@ pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
 /// | a part that cannot be                      | damaged                  |
 /// | its places, with those of the base, more   | damaged: counting them   |
 /// | occurrences than a draft file may count    | would take all memory    |
+/// | of a draft read from pages, a value in it  | damaged                  |
+/// | from an e-invoice                          |                          |
 ///
 /// # Errors
 ///
 /// Returns [`HistoryDropped::Newer`] for an entry of a later version, and
 /// [`HistoryDropped::Damaged`] for one that cannot be taken.
-pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
+pub(super) fn read(bytes: &[u8], source: DraftSource) -> Result<History, HistoryDropped> {
     let stated: Versioned = serde_json::from_slice(bytes).map_err(|_| HistoryDropped::Damaged)?;
     if stated.version > u64::from(VERSION) {
         return Err(HistoryDropped::Newer {
@@ -118,7 +122,10 @@ pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
         return Err(HistoryDropped::Damaged);
     }
     let saved: SavedHistory = serde_json::from_slice(bytes).map_err(|_| HistoryDropped::Damaged)?;
-    let base = saved.base.into_state().ok_or(HistoryDropped::Damaged)?;
+    let base = saved
+        .base
+        .into_state(source)
+        .ok_or(HistoryDropped::Damaged)?;
     let steps = saved
         .steps
         .into_iter()
@@ -126,7 +133,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<History, HistoryDropped> {
         .collect::<Option<Vec<_>>>()
         .ok_or(HistoryDropped::Damaged)?;
     let places = places_named(&base, &steps);
-    if !can_be_counted(places.iter().map(Vec::as_slice)) {
+    if !can_be_counted(places.iter().map(Vec::as_slice), source) {
         return Err(HistoryDropped::Damaged);
     }
     let folders = saved
@@ -402,7 +409,7 @@ impl SavedBase {
 
     /// The draft it keeps; none where it is not sound, as a draft file
     /// must be ([`is_sound`]), or its count cannot be.
-    fn into_state(self) -> Option<State> {
+    fn into_state(self, source: DraftSource) -> Option<State> {
         let draft = Draft {
             entries: self
                 .entries
@@ -412,7 +419,7 @@ impl SavedBase {
         };
         let read = into_reads(self.read);
         let added = self.added.into_iter().map(SavedSlot::into_slot).collect();
-        if !is_sound(&draft, &read, &added) {
+        if !is_sound(&draft, &read, &added, source) {
             return None;
         }
         let numbering = Numbering::of_groups(
@@ -428,6 +435,7 @@ impl SavedBase {
                         .collect(),
                 })
                 .collect(),
+            source,
         )?;
         // The count must be that of the base: a step behind the marker made
         // later by another would otherwise reach another line than it did.
@@ -824,7 +832,7 @@ impl SavedStep {
 mod tests {
     use std::sync::Arc;
 
-    use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, bg, bt};
+    use doc2einvoice_model::{Draft, DraftSource, Entry, Occurrence, Origin, bg, bt};
     use doc2einvoice_validation::Profile;
 
     use super::{HistoryDropped, VERSION, read, write};
@@ -961,7 +969,7 @@ mod tests {
     fn a_history_written_is_taken_up_as_it_was() {
         let held = edited();
         let mut again = opened(&held);
-        let Ok(history) = read(&written(&held)) else {
+        let Ok(history) = read(&written(&held), DraftSource::Pages) else {
             unreachable!("the history is read");
         };
         assert_eq!(taken_up(&mut again, history), Ok(()));
@@ -988,7 +996,7 @@ mod tests {
             Origin::User,
         ));
         let saved = Content::of(&changed);
-        let Ok(history) = read(&written(&held)) else {
+        let Ok(history) = read(&written(&held), DraftSource::Pages) else {
             unreachable!("the history is read");
         };
         assert_eq!(
@@ -1006,18 +1014,21 @@ mod tests {
         for version in [u64::from(VERSION) + 1, u64::from(u32::MAX) + 1] {
             let later = format!(r#"{{"version": {version}, "whatever": true}}"#);
             assert_eq!(
-                read(later.as_bytes()).err(),
+                read(later.as_bytes(), DraftSource::Pages).err(),
                 Some(HistoryDropped::Newer { version })
             );
         }
-        assert_eq!(read(b"not json").err(), Some(HistoryDropped::Damaged));
+        assert_eq!(
+            read(b"not json", DraftSource::Pages).err(),
+            Some(HistoryDropped::Damaged)
+        );
         // An earlier version, in which none was written.
         assert_eq!(
             read_changed(|value| value["version"] = 0.into()),
             Some(HistoryDropped::Damaged)
         );
         assert_eq!(
-            read(br#"{"version": 1}"#).err(),
+            read(br#"{"version": 1}"#, DraftSource::Pages).err(),
             Some(HistoryDropped::Damaged)
         );
     }
@@ -1031,7 +1042,7 @@ mod tests {
         let Ok(bytes) = serde_json::to_vec(&value) else {
             unreachable!("the history is written again");
         };
-        read(&bytes).err()
+        read(&bytes, DraftSource::Pages).err()
     }
 
     // The table of the module: a part that cannot be, of its order or base.
@@ -1139,6 +1150,13 @@ mod tests {
                         });
                     }
                 }
+            }),
+            damaged
+        );
+        // A value from an e-invoice in the draft of a page.
+        assert_eq!(
+            read_changed(|value| {
+                value["base"]["entries"][0]["origin"] = "invoice".into();
             }),
             damaged
         );
@@ -1256,7 +1274,7 @@ mod tests {
                 unreachable!("the entry is JSON")
             };
             change(&mut value);
-            let Ok(history) = read(value.to_string().as_bytes()) else {
+            let Ok(history) = read(value.to_string().as_bytes(), DraftSource::Pages) else {
                 unreachable!("the history is read")
             };
             (laid(&history), history.folders().to_vec())
@@ -1325,7 +1343,7 @@ mod tests {
         history::suppress(&mut held, &[suppressed], true);
         history::seek(&mut held, 3, false);
         let mut taken = opened(&held);
-        let Ok(history) = read(&written(&held)) else {
+        let Ok(history) = read(&written(&held), DraftSource::Pages) else {
             unreachable!("the history is read");
         };
         assert_eq!(taken_up(&mut taken, history), Ok(()));
@@ -1393,7 +1411,7 @@ mod tests {
         }
         assert_eq!(held.history.steps().len(), STEPS_LIMIT);
         let mut again = opened(&held);
-        let Ok(history) = read(&written(&held)) else {
+        let Ok(history) = read(&written(&held), DraftSource::Pages) else {
             unreachable!("the history is read");
         };
         assert_eq!(taken_up(&mut again, history), Ok(()));
@@ -1435,7 +1453,7 @@ mod tests {
         let held = edited();
         let mut other = opened(&held);
         other.law_kept = Some("FR".to_owned());
-        let Ok(history) = read(&written(&held)) else {
+        let Ok(history) = read(&written(&held), DraftSource::Pages) else {
             unreachable!("the history is read");
         };
         assert_eq!(taken_up(&mut other, history), Err(HistoryDropped::Differs));
@@ -1568,7 +1586,7 @@ mod tests {
         assert_eq!(place, [vec![(bg::LINE, 2)]]);
         history::seek(&mut held, 1, false);
         let mut again = opened(&held);
-        let Ok(history) = read(&written(&held)) else {
+        let Ok(history) = read(&written(&held), DraftSource::Pages) else {
             unreachable!("the history is read");
         };
         assert_eq!(taken_up(&mut again, history), Ok(()));

@@ -14,8 +14,8 @@
 //! tested beside the lists.
 
 use doc2einvoice_model::{
-    CodeList, Draft, Entry, InvoiceProfile, Occurrence, Origin, Problem, ProblemKind, Subject,
-    TERMS, code_list, example_of, invoice_from_draft, repeatable_groups,
+    CodeList, Draft, DraftSource, Entry, InvoiceProfile, Occurrence, Origin, Problem, ProblemKind,
+    Subject, TERMS, code_list, example_of, invoice_from_draft, repeatable_groups,
 };
 use doc2einvoice_validation::Profile;
 
@@ -47,7 +47,7 @@ fn form_problems(term: u16, group: Option<u16>, text: &str) -> Vec<ProblemKind> 
     let draft = Draft {
         entries: vec![Entry::new(term, text, Origin::User).in_occurrences(within)],
     };
-    let problems: Vec<Problem> = invoice_from_draft(&draft, &profile)
+    let problems: Vec<Problem> = invoice_from_draft(&draft, DraftSource::Pages, &profile)
         .err()
         .unwrap_or_default();
     problems

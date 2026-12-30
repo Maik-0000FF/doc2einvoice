@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use doc2einvoice_model::{Draft, Entry};
+use doc2einvoice_model::{Draft, DraftSource, Entry};
 use doc2einvoice_validation::Profile;
 
 use super::conversion::DEFAULT_PROFILE;
@@ -21,6 +21,7 @@ use super::legal::{self, TaxLawChoice};
 use super::numbering::Numbering;
 use super::pages::Original;
 use super::saved_history::HistoryDropped;
+use super::source::Source;
 use super::text::PageText;
 use super::view::DraftPage;
 use crate::checking::embedded::EmbeddedNote;
@@ -34,9 +35,9 @@ pub struct Held {
     pub file_name: String,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
-    /// The PDF as it was read, kept whole, so that a draft is saved with it
-    /// whether its pages can be drawn or not.
-    pub source: Arc<Vec<u8>>,
+    /// What the draft was made from, kept whole, so that it is saved with it
+    /// whether pages of it can be drawn or not.
+    pub source: Source,
     /// The file as it was read, to draw its pages from; none where it was
     /// not kept, as in tests of the draft alone.
     pub original: Option<Arc<Original>>,
@@ -94,8 +95,8 @@ pub struct Held {
     /// Whether its own history was left out when it was saved last, being too
     /// large for the file.
     pub history_left_out: bool,
-    /// The same of its backup, when that was written last.
-    pub backup_left_out: bool,
+    /// What of it was too large for its backup, when that was due last.
+    pub backup_lacks: BackupLacks,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
@@ -114,6 +115,17 @@ pub struct Held {
     pub read_only: bool,
 }
 
+/// What of a draft its backup does not hold, being too large for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackupLacks {
+    /// Nothing.
+    Nothing,
+    /// Its history.
+    History,
+    /// The draft itself: no backup was written of it as it stands.
+    Draft,
+}
+
 impl Held {
     /// A draft just read from the PDF named, given as it was read, not
     /// changed yet, written for the profile every draft starts with.
@@ -121,6 +133,18 @@ impl Held {
     pub fn read_from(
         file_name: String,
         source: Arc<Vec<u8>>,
+        pages: Vec<DraftPage>,
+        draft: Draft,
+    ) -> Self {
+        Self::made_from(file_name, Source::Pages(source), pages, draft)
+    }
+
+    /// A draft just made from what is named, not changed yet, written for the
+    /// profile every draft starts with.
+    #[must_use]
+    pub fn made_from(
+        file_name: String,
+        source: Source,
         pages: Vec<DraftPage>,
         draft: Draft,
     ) -> Self {
@@ -144,7 +168,7 @@ impl Held {
             saved_steps: None,
             history_unread: None,
             history_left_out: false,
-            backup_left_out: false,
+            backup_lacks: BackupLacks::Nothing,
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,
@@ -284,9 +308,9 @@ pub type Standing = (u64, bool);
 #[derive(Debug)]
 struct Kept {
     draft: Arc<Mutex<Held>>,
-    /// The file the user opened the draft from, a PDF or a draft file; none
-    /// for a draft taken up from a backup, whose file the user never chose.
-    opened_from: Option<PathBuf>,
+    /// The file the user opened the draft from; none for a draft taken up from
+    /// a backup, whose file the user never chose.
+    opened_from: Option<OpenedFrom>,
     /// The draft file the draft was saved to or opened from last.
     saved_as: Option<PathBuf>,
     /// The file the draft is being saved to, reserved until it is written
@@ -294,11 +318,44 @@ struct Kept {
     reserved: Option<PathBuf>,
 }
 
+/// The file a draft was opened from.
+#[derive(Debug)]
+struct OpenedFrom {
+    path: PathBuf,
+    /// What of it the draft was made from; none for a draft file, which holds
+    /// one draft whatever that was made from.
+    made_from: Option<DraftSource>,
+}
+
 impl Kept {
     /// Whether the file at `path`, as [`normalized`] names it, is one the
     /// draft stands for or reserved.
     fn is_at(&self, path: &Path) -> bool {
-        [&self.opened_from, &self.saved_as, &self.reserved]
+        self.opened_from
+            .as_ref()
+            .is_some_and(|opened| opened.path == path)
+            || self.is_saved_at(path)
+    }
+
+    /// Whether the draft is the one opened again where that file is opened to
+    /// make a draft of what is named: of a PDF an e-invoice is embedded in
+    /// there may be two, one of its pages and one of the e-invoice.
+    ///
+    /// | The draft held                             | Opened as       | The same |
+    /// |--------------------------------------------|-----------------|----------|
+    /// | made from the pages of the file            | its pages       | yes      |
+    /// | made from the pages of the file            | its e-invoice   | no       |
+    /// | made from the e-invoice of the file        | its pages       | no       |
+    /// | opened from that draft file, saved to it,  | either          | yes      |
+    /// | or being saved to it                       |                 |          |
+    fn stands_for(&self, path: &Path, made_from: DraftSource) -> bool {
+        self.opened_from.as_ref().is_some_and(|opened| {
+            opened.path == path && opened.made_from.is_none_or(|own| own == made_from)
+        }) || self.is_saved_at(path)
+    }
+
+    fn is_saved_at(&self, path: &Path) -> bool {
+        [&self.saved_as, &self.reserved]
             .into_iter()
             .any(|own| own.as_deref() == Some(path))
     }
@@ -328,6 +385,8 @@ pub enum Reserved {
 /// | saved to (the same once links are followed)  | draft held; the file is not read    |
 /// | a draft whose file another draft stands for  | not held: two tabs never hold one   |
 /// | (opened from or saved to)                    | file                                |
+/// | the e-invoice of a PDF whose pages a draft   | the new draft beside that one       |
+/// | is held of, or the other way round           |                                     |
 ///
 /// | Change of a draft                            | Done                                |
 /// |----------------------------------------------|-------------------------------------|
@@ -366,10 +425,11 @@ impl DraftSession {
         let opened_from = opened_from.map(normalized);
         let saved_as = held.saved_as.as_deref().map(normalized);
         let mut drafts = self.drafts();
+        let made_from = held.source.kind();
         let taken = [&opened_from, &saved_as]
             .into_iter()
             .flatten()
-            .find_map(|path| open_at(&drafts, path));
+            .find_map(|path| open_at(&drafts, path, made_from));
         if let Some(open) = taken {
             return Err((open, Box::new(held)));
         }
@@ -377,7 +437,10 @@ impl DraftSession {
             id,
             Kept {
                 draft: Arc::new(Mutex::new(held)),
-                opened_from,
+                opened_from: opened_from.map(|path| OpenedFrom {
+                    made_from: (saved_as.as_ref() != Some(&path)).then_some(made_from),
+                    path,
+                }),
                 saved_as,
                 reserved: None,
             },
@@ -385,12 +448,12 @@ impl DraftSession {
         Ok(())
     }
 
-    /// The draft held for the file at `path`, if one was opened from it or
-    /// saved to it last.
+    /// The draft held for the file at `path`, if one was made from what is
+    /// named of it, opened from it or saved to it last.
     #[must_use]
-    pub fn open_at(&self, path: &Path) -> Option<DocumentId> {
+    pub fn open_at(&self, path: &Path, made_from: DraftSource) -> Option<DocumentId> {
         let path = normalized(path);
-        open_at(&self.drafts(), &path)
+        open_at(&self.drafts(), &path, made_from)
     }
 
     /// Reserves the file at `path` for the draft named to be saved to: from
@@ -571,11 +634,15 @@ impl DraftSession {
 }
 
 /// The draft of the table that stands for the file at `path`, as
-/// [`normalized`] names it.
-fn open_at(drafts: &BTreeMap<DocumentId, Kept>, path: &Path) -> Option<DocumentId> {
+/// [`normalized`] names it, where a draft is made from what is named of it.
+fn open_at(
+    drafts: &BTreeMap<DocumentId, Kept>,
+    path: &Path,
+    made_from: DraftSource,
+) -> Option<DocumentId> {
     drafts
         .iter()
-        .find(|(_, entry)| entry.is_at(path))
+        .find(|(_, entry)| entry.stands_for(path, made_from))
         .map(|(id, _)| *id)
 }
 
@@ -587,7 +654,7 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
 
-    use doc2einvoice_model::{Draft, Entry, Origin, bt};
+    use doc2einvoice_model::{Draft, DraftSource, Entry, Origin, bt};
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
@@ -700,7 +767,7 @@ mod tests {
         );
 
         let detour = directory.path().join(".").join("invoice.pdf");
-        assert_eq!(session.open_at(&detour), Some(first));
+        assert_eq!(session.open_at(&detour, DraftSource::Pages), Some(first));
         let second = DocumentId::next();
         assert_eq!(
             session
@@ -722,10 +789,10 @@ mod tests {
         let other = ids[0];
         let id = DocumentId::next();
         assert_eq!(session.hold(id, held("invoice.pdf"), Some(&pdf)), Ok(()));
-        assert_eq!(session.open_at(&saved), None);
+        assert_eq!(session.open_at(&saved, DraftSource::Pages), None);
 
         let _saved = session.saved_to(id, &saved, &held("invoice.pdf"), None);
-        assert_eq!(session.open_at(&saved), Some(id));
+        assert_eq!(session.open_at(&saved, DraftSource::Pages), Some(id));
         // Saving another draft there would leave two tabs for one file.
         assert_eq!(session.reserve(other, &saved), Reserved::Taken(id));
         assert_eq!(session.reserve(id, &saved), Reserved::Yes);
@@ -783,10 +850,10 @@ mod tests {
 
         assert_eq!(session.reserve(first, &new), Reserved::Yes);
         assert_eq!(session.reserve(second, &new), Reserved::Taken(first));
-        assert_eq!(session.open_at(&new), Some(first));
+        assert_eq!(session.open_at(&new, DraftSource::Pages), Some(first));
         // Not written: the file is free again.
         session.release(first);
-        assert_eq!(session.open_at(&new), None);
+        assert_eq!(session.open_at(&new, DraftSource::Pages), None);
         assert_eq!(session.reserve(second, &new), Reserved::Yes);
         // Written: the draft stands for it, and the reservation is gone.
         let _saved = session.saved_to(second, &new, &held("invoice.pdf"), None);
@@ -801,7 +868,10 @@ mod tests {
     #[test]
     fn a_draft_taken_up_from_a_backup_is_at_no_file_of_the_user() {
         let (session, _ids) = holding(&["invoice.pdf"]);
-        assert_eq!(session.open_at(std::path::Path::new("invoice.pdf")), None);
+        assert_eq!(
+            session.open_at(std::path::Path::new("invoice.pdf"), DraftSource::Pages),
+            None
+        );
     }
 
     #[test]

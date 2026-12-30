@@ -23,6 +23,9 @@ pub struct FileBytes {
     pub bytes: Vec<u8>,
 }
 
+/// How much of a file tells what kind it is.
+pub const HEAD_BYTES: u64 = 1024;
+
 /// Why a file was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileRefusal {
@@ -180,6 +183,17 @@ fn write_to_disk(path: &Path, bytes: &[u8]) -> io::Result<()> {
 ///
 /// Returns the [`FileRefusal`] that says why the file was not read.
 pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
+    read_as(path, |_| limit_bytes)
+}
+
+/// Reads a file as [`read`] does, up to a size that what it begins with tells:
+/// `limit_of` is given its first [`HEAD_BYTES`], or all of a shorter one, before
+/// the rest is read.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_as(path: &Path, limit_of: impl FnOnce(&[u8]) -> u64) -> Result<FileBytes, FileRefusal> {
     // Asked of the path before anything is opened: some systems refuse to open
     // a directory at all, which would look like a file that may not be read.
     if !fs::metadata(path)
@@ -188,12 +202,18 @@ pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
     {
         return Err(FileRefusal::NotAFile);
     }
-    let file = File::open(path).map_err(|_| FileRefusal::Unreadable)?;
+    let mut file = File::open(path).map_err(|_| FileRefusal::Unreadable)?;
     // Asked again of what was opened: the path may lead elsewhere by now.
     let metadata = file.metadata().map_err(|_| FileRefusal::Unreadable)?;
     if !metadata.is_file() {
         return Err(FileRefusal::NotAFile);
     }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(HEAD_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(|_| FileRefusal::Unreadable)?;
+    let limit_bytes = limit_of(&bytes);
     let too_large = FileRefusal::TooLarge { limit_bytes };
     if metadata.len() > limit_bytes {
         return Err(too_large);
@@ -202,8 +222,10 @@ pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
     // One byte more than allowed is asked for, so that a file that grew after
     // its size was read is noticed. A limit of the largest number there is
     // has no byte more, and no file reaches it.
-    let mut bytes = Vec::new();
-    file.take(limit_bytes.saturating_add(1))
+    let rest = limit_bytes
+        .saturating_add(1)
+        .saturating_sub(bytes.len() as u64);
+    file.take(rest)
         .read_to_end(&mut bytes)
         .map_err(|_| FileRefusal::Unreadable)?;
     if u64::try_from(bytes.len()).map_or(true, |length| length > limit_bytes) {
@@ -610,6 +632,36 @@ mod tests {
             read(&directory.path().join("missing.bin"), LIMIT),
             Err(FileRefusal::Unreadable)
         );
+        Ok(())
+    }
+
+    /// The limit is told by what the file begins with, and all of the file is
+    /// read all the same.
+    #[test]
+    fn a_file_is_read_as_far_as_its_beginning_lets_it() -> io::Result<()> {
+        let folder = tempfile::TempDir::new()?;
+        let path = folder.path().join("file");
+        let long = usize::try_from(super::HEAD_BYTES).map_err(io::Error::other)? + 10;
+        for (first, size) in [(b'a', long), (b'b', long), (b'b', 3), (b'b', 0)] {
+            let mut content = vec![b'x'; size];
+            if let Some(byte) = content.first_mut() {
+                *byte = first;
+            }
+            fs::write(&path, &content)?;
+            let limit_bytes = 5;
+            let read = super::read_as(&path, |head| {
+                if head.first() == Some(&b'a') {
+                    u64::MAX
+                } else {
+                    limit_bytes
+                }
+            });
+            if first == b'a' || size <= 5 {
+                assert_eq!(read.map(|read| read.bytes), Ok(content));
+            } else {
+                assert_eq!(read, Err(super::FileRefusal::TooLarge { limit_bytes }));
+            }
+        }
         Ok(())
     }
 }

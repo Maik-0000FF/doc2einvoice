@@ -67,8 +67,8 @@ pub fn needed_at_least_once(group: u16, profile: Profile) -> bool {
 /// |                                               | there (see [`contexts_of`])    |
 /// | a demand under a condition it does not meet   | none                           |
 /// | a demand of the other profile alone           | none                           |
-/// | a value the profile gives itself: BT-24, and  | none: the draft holds no value |
-/// | BT-23 under XRechnung                         | of its own there               |
+/// | a value the profile gives itself: BT-24, and  | none: the invoice has one      |
+/// | BT-23 under XRechnung                         | without a value of the draft   |
 #[must_use]
 pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
     demanded_places_beside(entries, &[], profile)
@@ -588,8 +588,8 @@ fn deciding_groups(term: u16, profile: Profile) -> BTreeSet<u16> {
 }
 
 /// Whether the profile gives the value of a term itself, so that the draft
-/// holds none of its own: the specification (BT-24) always, the business
-/// process (BT-23) where the profile names one.
+/// lacks none without one of its own: the specification (BT-24) always, the
+/// business process (BT-23) where the profile names one.
 fn given_by_profile(term: u16, profile: Profile) -> bool {
     term == bt::SPECIFICATION_IDENTIFIER
         || (term == bt::BUSINESS_PROCESS_TYPE && profile.business_process().is_some())

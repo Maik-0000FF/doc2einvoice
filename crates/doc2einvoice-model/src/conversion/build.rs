@@ -16,7 +16,7 @@ use super::reader::{Found, Reader};
 use super::sign::{Sign, base_sign, sign_by_sum, sign_by_totals, sum_of};
 use super::{Adjustment, AdjustmentReason, InvoiceProfile, Problem, ProblemKind, Subject};
 use crate::delivery::{DeliveryInformation, Period};
-use crate::draft::{Entry, Occurrence};
+use crate::draft::{DraftSource, Entry, Occurrence};
 use crate::examples::CodeList;
 use crate::invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,
@@ -401,7 +401,7 @@ fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
 
 /// Whether a value the user gives for a business term is one the conversion
 /// takes, judged as the conversion judges it: by the form of the term
-/// ([`Term::form`]) and by what the profile gives. Asked for a value that is
+/// ([`Term::form`]). Asked for a value that is
 /// not empty: an emptied field holds no value at all. Rules over several
 /// values (the signs of a credit note, the totals) stay the conversion's.
 ///
@@ -410,8 +410,7 @@ fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
 /// | any                                     | only spaces                   | blank                      |
 /// | any                                     | a control character in it     | forbidden character        |
 /// | BT-24                                   | any                           | given by the profile       |
-/// | BT-23, the profile states a process     | any                           | given by the profile       |
-/// | BT-23, the profile states none          | `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` | taken      |
+/// | BT-23                                   | `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` | taken, whatever the profile states |
 /// | date                                    | `2026-11-21`                  | taken                      |
 /// | date                                    | `21.11.2026`, `2026-02-30`    | not a date: the field turns the notation of the user into this form first; arriving raw, it is none |
 /// | amount                                  | `100`, `-100`, `100.50`       | taken: the sign is the conversion's, also with 381 and 384 |
@@ -441,15 +440,8 @@ fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
 /// # Errors
 ///
 /// The problem the conversion notes for the value.
-pub fn check_value(
-    term: &Term,
-    entry: &Entry,
-    profile: &InvoiceProfile<'_>,
-) -> Result<(), ProblemKind> {
+pub fn check_value(term: &Term, entry: &Entry) -> Result<(), ProblemKind> {
     takeable(entry)?;
-    if term.number == bt::BUSINESS_PROCESS_TYPE && profile.business_process.is_some() {
-        return Err(ProblemKind::GivenByProfile);
-    }
     term.form.check(entry)
 }
 
@@ -634,6 +626,8 @@ fn signs_disagree(line: &LineSum) -> bool {
 /// Builds an invoice from the entries of a draft.
 pub struct Builder<'a> {
     reader: Reader<'a>,
+    /// What the draft was made from.
+    source: DraftSource,
     /// Whether the signs of a credit note are reversed: that of every amount
     /// and of every invoiced quantity, all together. A price of one unit is
     /// never reversed; a negative one is refused on every invoice.
@@ -644,9 +638,10 @@ pub struct Builder<'a> {
 impl<'a> Builder<'a> {
     /// A builder that reads the given entries and reverses the signs of a
     /// credit note where that is asked for.
-    pub fn new(reader: Reader<'a>, reverse: bool) -> Self {
+    pub fn new(reader: Reader<'a>, source: DraftSource, reverse: bool) -> Self {
         Self {
             reader,
+            source,
             reverse,
             adjustments: Vec::new(),
         }
@@ -845,6 +840,7 @@ impl<'a> Builder<'a> {
             ]),
             self.written_amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]),
         )
+        .of(self.source)
     }
 
     /// What the amount due says about the sign of the paid amount: it is the
@@ -859,6 +855,7 @@ impl<'a> Builder<'a> {
             ]),
             self.written_amount(bt::PAID_AMOUNT, &[]),
         )
+        .of(self.source)
     }
 
     /// What the sum of allowances says about the sign of the single
@@ -876,7 +873,7 @@ impl<'a> Builder<'a> {
                 &deeper(&[], bg::ALLOWANCE, *index),
             )
         }));
-        sign_by_sum(sum, parts)
+        sign_by_sum(self.source, sum, parts)
     }
 
     /// Refuses totals that add up with neither sign of the value taken off
@@ -1023,19 +1020,18 @@ impl<'a> Builder<'a> {
     /// | none                            | no                | none                      |
     /// | none                            | yes               | the value of the draft    |
     /// | a text                          | no                | the value of the profile  |
-    /// | a text                          | yes, also the same text | refused: given by profile |
+    /// | a text                          | yes               | the value of the draft    |
     /// | empty, or only spaces           | no                | refused: blank            |
-    /// | empty, or only spaces           | yes               | refused: given by profile, and blank |
+    /// | empty, or only spaces           | yes               | the value of the draft    |
     ///
     /// An empty specification is named as missing and an empty business
     /// process as blank: the standard asks for the specification, so an
     /// empty one leaves out a value every invoice has; it does not ask for
     /// the business process, so an empty one is a value that says nothing.
     fn process_control(&mut self, profile: &InvoiceProfile<'_>) -> Option<ProcessControl> {
+        let held = self.reader.has(bt::BUSINESS_PROCESS_TYPE, &[]);
         let business_process = match profile.business_process {
-            None => self.optional(bt::BUSINESS_PROCESS_TYPE, &[], TEXT),
-            Some(stated) => {
-                self.refuse_what_the_profile_gives(bt::BUSINESS_PROCESS_TYPE);
+            Some(stated) if !held => {
                 if stated.trim().is_empty() {
                     self.note(bt::BUSINESS_PROCESS_TYPE, &[], ProblemKind::Blank);
                     None
@@ -1043,6 +1039,7 @@ impl<'a> Builder<'a> {
                     Some(stated.to_owned())
                 }
             }
+            _ => self.optional(bt::BUSINESS_PROCESS_TYPE, &[], TEXT),
         };
         self.refuse_what_the_profile_gives(bt::SPECIFICATION_IDENTIFIER);
         if profile.specification.trim().is_empty() {
@@ -1553,6 +1550,7 @@ impl<'a> Builder<'a> {
     /// | none                                                   | yes                     |
     /// | for values the amount is not made of, as the VAT category or the name of the item | yes: everything is named in one run |
     /// | for a value the amount is made of ([`LINE_SUM_TERMS`]) | no: there is nothing to reckon with |
+    /// | any, the draft made from an e-invoice                  | no: the recalculation names the difference |
     fn refuse_signs_that_disagree(
         &mut self,
         line: &[Occurrence],
@@ -1562,7 +1560,7 @@ impl<'a> Builder<'a> {
         let sum_was_read = !self.reader.problems[noted_before..].iter().any(|problem| {
             matches!(problem.subject, Subject::Term(term) if LINE_SUM_TERMS.contains(&term))
         });
-        if sum_was_read && sum.is_some_and(signs_disagree) {
+        if self.source == DraftSource::Pages && sum_was_read && sum.is_some_and(signs_disagree) {
             self.note(bt::INVOICED_QUANTITY, line, ProblemKind::LineSignsDisagree);
             self.note(
                 bt::INVOICE_LINE_NET_AMOUNT,
