@@ -26,8 +26,8 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use doc2einvoice_model::{
-    DATE_FORMAT, Draft, Entry, Occurrence, Origin, Scheme, Term, ValueForm, bg, bt, group_number,
-    repeatable_groups, term_by_id,
+    DATE_FORMAT, Draft, Entry, Occurrence, Origin, Scheme, Term, ValueForm, WHITE_SPACE, bg, bt,
+    group_number, repeatable_groups, term_by_id,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -38,22 +38,17 @@ use xot::{Node, Xot};
 use crate::bindings::{Binding, PREFIXES, bindings};
 use crate::cii::{self, names as cii_names};
 use crate::error::Syntax;
-use crate::format::{CII_DATE_FORMAT, CII_DATE_PATTERN, WHITE_SPACE};
+use crate::format::{CII_DATE_FORMAT, CII_DATE_PATTERN};
 use crate::names::{
     CURRENCY_ID, FALSE, FILENAME, INVOICED_OBJECT_TYPE, LIST_ID, LIST_VERSION_ID, MIME_CODE,
     SCHEME_ID, TRUE, VAT,
 };
 use crate::namespaces::{CII_INVOICE, UBL_CREDIT_NOTE, UBL_INVOICE};
+use crate::shared;
 use crate::ubl::{self, UblDocument, names as ubl_names};
 
 /// The namespace of the attributes that tell a program where a schema lies.
 const SCHEMA_INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
-
-/// What the lines of the payment terms (BT-20) begin and end with that state a
-/// discount for paying early, as in `#SKONTO#TAGE=14#PROZENT=2.00#`. The rules
-/// ask for a line break behind each of them, the last one too (BR-DE-18), so
-/// that one is not white space around the value.
-const TERMS_LINE_MARK: char = '#';
 
 /// The other words of XML for a truth value.
 const TRUE_AS_NUMBER: &str = "1";
@@ -338,8 +333,11 @@ fn made_comparable(xot: &mut Xot, root: Node) -> Rewritten {
         if let Some(read) = read {
             rewritten.insert(element, value.to_owned());
             set_text(xot, *first, read);
-        } else if is_payment_terms(xot, element) && ends_with_terms_line(&written, value) {
-            set_text(xot, *first, &format!("{value}\n"));
+        } else if is_payment_terms(xot, element)
+            && shared::asks_for_break(value)
+            && shared::ends_with_break(&written)
+        {
+            set_text(xot, *first, &format!("{value}{}", shared::TERMS_BREAK));
         } else {
             set_text(xot, *first, value);
         }
@@ -383,38 +381,6 @@ fn is_payment_terms(xot: &Xot, element: Node) -> bool {
     ]
     .map(|(around, name)| (local(around), local(name)))
     .contains(&(name_around(xot, element), name_of(xot, element).0))
-}
-
-/// Whether a text ends with what the rule on the lines of a discount ends one
-/// by (BR-DE-18), and a line break follows; `value` is the text without the
-/// white space around it. The rule looks for the break behind the last two marks
-/// of the text, once a line begins with one, whatever line they are in.
-///
-/// | Written                                   | Ends so                       |
-/// |-------------------------------------------|-------------------------------|
-/// | `#SKONTO#TAGE=14#PROZENT=2.00#`, a break  | yes                           |
-/// | the same with spaces before the break     | yes                           |
-/// | the same behind other lines               | yes                           |
-/// | such a line, then `Ref #1#` and a break   | yes                           |
-/// | the same without a break                  | no: the document breaks the   |
-/// |                                           | rule, and is taken as it is   |
-/// | such a line, then `30 Tage` and a break   | no                            |
-/// | `Ref #1#` alone, a break                  | no: no line begins with a mark |
-/// | `Los #`, a break                          | no: not between two marks     |
-/// | `#`, a break                              | no: one mark                  |
-/// | `##`, a break                             | no: nothing between them      |
-fn ends_with_terms_line(written: &str, value: &str) -> bool {
-    let begins = value
-        .lines()
-        .any(|line| line.trim_start().starts_with(TERMS_LINE_MARK));
-    let between_marks = value
-        .lines()
-        .next_back()
-        .and_then(|last| last.strip_suffix(TERMS_LINE_MARK))
-        .and_then(|last| last.split_once(TERMS_LINE_MARK))
-        .is_some_and(|(_, between)| !between.is_empty());
-    let behind = written.trim_start_matches(WHITE_SPACE).get(value.len()..);
-    begins && between_marks && behind.is_some_and(|behind| behind.contains('\n'))
 }
 
 fn set_text(xot: &mut Xot, node: Node, text: &str) {
@@ -1163,9 +1129,7 @@ mod tests {
     use xee_xpath::Queries;
     use xee_xpath::context::StaticContextBuilder;
 
-    use super::{
-        InvoiceDocument, WHITE_SPACE, day, ends_with_terms_line, is_time_zone, number, same_value,
-    };
+    use super::{InvoiceDocument, day, is_time_zone, number, same_value};
     use crate::bindings::{PREFIXES, bindings};
     use crate::error::Syntax;
     use crate::ubl::UblDocument;
@@ -1190,29 +1154,6 @@ mod tests {
         // UBL has no day without its marks.
         assert_eq!(day("20261121", Syntax::Ubl), "20261121");
         assert_eq!(day("2026-11-21Z", Syntax::Ubl), "2026-11-21");
-    }
-
-    // The table of ends_with_terms_line, row by row.
-    #[test]
-    fn a_line_of_the_payment_terms_ends_with_a_break() {
-        let discount = "#SKONTO#TAGE=14#PROZENT=2.00#";
-        for (written, ends) in [
-            (format!("{discount}\n"), true),
-            (format!("\n {discount}  \n "), true),
-            (format!("30 Tage\n{discount}\n"), true),
-            (discount.to_owned(), false),
-            (format!("{discount}  "), false),
-            (format!("{discount}\nRef #1#\n"), true),
-            (format!("{discount}\n30 Tage\n"), false),
-            ("Ref #1#\n".to_owned(), false),
-            ("Los #\n".to_owned(), false),
-            ("#\n".to_owned(), false),
-            ("##\n".to_owned(), false),
-            ("\n".to_owned(), false),
-        ] {
-            let value = written.trim_matches(WHITE_SPACE);
-            assert_eq!(ends_with_terms_line(&written, value), ends, "{written:?}");
-        }
     }
 
     // The table of is_time_zone, row by row.

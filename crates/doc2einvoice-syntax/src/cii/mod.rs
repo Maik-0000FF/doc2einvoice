@@ -393,7 +393,9 @@ impl CiiWriter<'_> {
             return Ok(());
         }
         xml.element(n::SPECIFIED_TRADE_PAYMENT_TERMS, &[], |xml| {
-            xml.optional_text(n::DESCRIPTION, invoice.payment_terms.as_deref())?;
+            if let Some(terms) = &invoice.payment_terms {
+                xml.text(n::DESCRIPTION, &[], &shared::payment_terms(terms))?;
+            }
             if let Some(due) = invoice.payment_due_date {
                 date(xml, n::DUE_DATE_DATE_TIME, n::DATE_TIME_STRING, due)?;
             }

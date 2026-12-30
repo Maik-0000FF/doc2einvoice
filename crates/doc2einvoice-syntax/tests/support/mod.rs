@@ -357,8 +357,14 @@ pub fn complete(kind: Payment, specification: &str) -> Invoice {
 /// Validates `document` and returns every finding of the XML Schema and of
 /// the rules, of any severity, as one text per finding.
 pub fn findings(document: &[u8], profile: Profile) -> Vec<String> {
+    findings_of(&mut Validator::new(), document, profile)
+}
+
+/// [`findings`] of a validator that is there already: it compiles the rules
+/// once, which takes most of the time where many documents are checked.
+pub fn findings_of(validator: &mut Validator, document: &[u8], profile: Profile) -> Vec<String> {
     let text = std::str::from_utf8(document).unwrap_or_else(|error| unreachable!("{error}"));
-    let report: ValidationReport = Validator::new()
+    let report: ValidationReport = validator
         .validate(text, profile)
         .unwrap_or_else(|error| unreachable!("not validated: {error}\n{text}"));
     let mut all: Vec<String> = Vec::new();

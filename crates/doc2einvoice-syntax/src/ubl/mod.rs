@@ -14,7 +14,7 @@ use doc2einvoice_model::{
     Amount, Buyer, Contact, DocumentAdjustment, Invoice, InvoiceLine, InvoiceNote, ItemInformation,
     LineAdjustment, OptionalSchemeIdentifier, Payee, PaymentInstructions, Percentage, Period,
     PostalAddress, PriceDetails, Seller, SupportingDocument, TaxRepresentative, VatBreakdown,
-    VatCategory, VatPoint,
+    VatCategory, VatPoint, WHITE_SPACE,
 };
 
 use self::names as n;
@@ -160,7 +160,7 @@ fn reads_like_subject(text: &str) -> bool {
 /// The subject a note begins with and the text after it: a code between its
 /// marks is one by its length, as the rules tell it (BR-CL-08).
 pub(crate) fn subject_and_text(note: &str) -> Option<(&str, &str)> {
-    note.trim_start_matches(format::WHITE_SPACE)
+    note.trim_start_matches(WHITE_SPACE)
         .strip_prefix(n::NOTE_SUBJECT_DELIMITER)
         .and_then(|rest| rest.split_once(n::NOTE_SUBJECT_DELIMITER))
         .filter(|(subject, _)| is_subject(subject))
@@ -252,7 +252,9 @@ impl UblWriter<'_> {
             self.payment_means(xml, payment)?;
         }
         if let Some(terms) = &invoice.payment_terms {
-            xml.element(n::PAYMENT_TERMS, &[], |xml| xml.text(n::NOTE, &[], terms))?;
+            xml.element(n::PAYMENT_TERMS, &[], |xml| {
+                xml.text(n::NOTE, &[], &shared::payment_terms(terms))
+            })?;
         }
         for allowance in &invoice.allowances {
             self.document_adjustment(xml, allowance, false)?;

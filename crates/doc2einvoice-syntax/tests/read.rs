@@ -1108,6 +1108,48 @@ fn a_line_break_is_kept_in_the_payment_terms_alone() {
     );
 }
 
+/// The break added behind the line of a discount is read again as part of the
+/// terms, and none is added to it. The white space around a text is not read,
+/// so the first document may differ from the second, never that from a third.
+#[test]
+fn the_break_behind_a_discount_is_added_once() {
+    let discount = "#SKONTO#TAGE=14#PROZENT=2.00#";
+    let table = [
+        (discount.to_owned(), format!("{discount}\n")),
+        (format!(" {discount}  "), format!("{discount}\n")),
+        (format!("{discount}\n\n"), format!("{discount}\n")),
+        (
+            format!("{discount}\nRef #1#"),
+            format!("{discount}\nRef #1#\n"),
+        ),
+        (
+            format!("{discount}\n30 Tage"),
+            format!("{discount}\n30 Tage"),
+        ),
+    ];
+    for (terms, expected) in table {
+        for document in DOCUMENTS {
+            let again = |invoice: &Invoice| {
+                let xml = write(invoice, document).unwrap_or_else(|error| unreachable!("{error}"));
+                let made = made(&read(&xml));
+                (
+                    xml,
+                    made.unwrap_or_else(|| unreachable!("no invoice: {terms:?}")),
+                )
+            };
+            let given = Invoice {
+                payment_terms: Some(terms.clone()),
+                ..minimal()
+            };
+            let (_, first) = again(&given);
+            assert_eq!(first.payment_terms.as_ref(), Some(&expected), "{terms:?}");
+            let (second_xml, second) = again(&first);
+            let (third_xml, _) = again(&second);
+            assert_eq!(second_xml, third_xml, "{terms:?}");
+        }
+    }
+}
+
 #[test]
 fn what_is_no_invoice_is_not_read() {
     for (xml, malformed) in [

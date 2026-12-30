@@ -11,8 +11,8 @@ use doc2einvoice_model::{
     Draft, Entry, Invoice, InvoiceProfile, Occurrence, Origin, Scheme, bg, bt, invoice_from_draft,
 };
 use doc2einvoice_syntax::{UblDocument, write_cii, write_ubl};
-use doc2einvoice_validation::Profile;
-use support::{BUSINESS_PROCESS, CREDIT_NOTE, EN16931, XRECHNUNG, findings};
+use doc2einvoice_validation::{Profile, Validator};
+use support::{BUSINESS_PROCESS, CREDIT_NOTE, EN16931, XRECHNUNG, findings, findings_of};
 
 /// The kind of invoice that is a commercial invoice (UNTDID 1001).
 const INVOICE: &str = "380";
@@ -162,6 +162,62 @@ fn an_invoice_from_a_draft_conforms_to_xrechnung() {
 
     assert_clean(&ubl(&invoice, UblDocument::Invoice), Profile::XRechnung);
     assert_clean(&cii(&invoice), Profile::XRechnung);
+}
+
+/// Payment terms with a line of a discount, typed without the line break the
+/// rule asks for behind it (BR-DE-18). What no break at the end would heal is
+/// written as it was typed, and refused.
+#[test]
+fn the_line_of_a_discount_passes_the_rule_as_it_is_typed() {
+    const RULE: &str = "BR-DE-18";
+    const DISCOUNT: &str = "#SKONTO#TAGE=14#PROZENT=2.00#";
+    let profile = InvoiceProfile {
+        specification: XRECHNUNG,
+        business_process: Some(BUSINESS_PROCESS),
+    };
+    let table = [
+        (DISCOUNT.to_owned(), true),
+        (format!("{DISCOUNT}\n"), true),
+        (format!("{DISCOUNT}  "), true),
+        (format!("{DISCOUNT}  \n"), true),
+        (format!("{DISCOUNT}\r"), true),
+        (format!("30 Tage\n{DISCOUNT}"), true),
+        (format!("30 Tage\r{DISCOUNT}"), true),
+        (format!("30 Tage\r\n{DISCOUNT}"), true),
+        (format!("{DISCOUNT}\n{DISCOUNT}"), true),
+        (format!("{DISCOUNT}\nRef #1#"), true),
+        (format!("{DISCOUNT}\n30 Tage"), true),
+        (format!("{DISCOUNT}\n30 Tage\n"), true),
+        (format!("\u{A0}{DISCOUNT}"), true),
+        ("Ref #1#".to_owned(), true),
+        ("Ref #1#\n".to_owned(), true),
+        ("30 Tage".to_owned(), true),
+        (format!("{DISCOUNT}\nRef #1# bis Ende"), false),
+        ("#a#".to_owned(), false),
+        ("# 1 Zahlbar".to_owned(), false),
+    ];
+    let mut validator = Validator::new();
+    for (terms, passes) in table {
+        for (kind, document) in [
+            (INVOICE, UblDocument::Invoice),
+            (CREDIT_NOTE, UblDocument::CreditNote),
+        ] {
+            let mut draft = draft(kind, "");
+            draft.entries.extend([
+                entry(bt::ACTUAL_DELIVERY_DATE, &[], "2026-11-20"),
+                entry(bt::PAYMENT_TERMS, &[], &terms),
+            ]);
+            let invoice = made(&draft, &profile);
+            for written in [ubl(&invoice, document), cii(&invoice)] {
+                let found = findings_of(&mut validator, &written, Profile::XRechnung);
+                assert_eq!(found.is_empty(), passes, "{terms:?}: {found:?}");
+                assert!(
+                    found.iter().all(|finding| finding.contains(RULE)),
+                    "{terms:?}: {found:?}"
+                );
+            }
+        }
+    }
 }
 
 /// A credit note printed with negative amounts is written with positive
