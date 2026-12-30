@@ -26,7 +26,8 @@
 //
 // Attributes spread onto an element cannot be read here: `Overlay.svelte`
 // takes no `title` by its type, which the check of the types holds, and
-// `TextField.svelte` spreads what it lists itself. A test file is no component and is not read.
+// `TextField.svelte` spreads what it lists itself. A test file is no
+// component and is not read.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

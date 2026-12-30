@@ -13,6 +13,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ---------------------------------------- | --------------------------------- |
   // | a right click, the key of the menu or    | opens at the field, the entries   |
   // | Shift+F10 in the field                   | as its text and selection are     |
+  // | a right click in a field of several      | opens at the pointer: the edge of |
+  // | lines                                    | the field may be far from it      |
   // | the field disabled                       | does not open                     |
   // | while the clipboard is being read        | Paste disabled                    |
   // | the clipboard read, holding text         | Paste offered                     |
@@ -29,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { MAC_OS, type Say } from './actions.ts';
   import Menu from './Menu.svelte';
+  import { asksForMenu } from './pointer.ts';
   import { edited, type FieldText, type TextEdit, textEntries } from './text-menu.ts';
 
   const {
@@ -44,6 +47,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   let menu = $state<{ openMenu: () => boolean }>();
+  // Where the pointer asked for the menu of a field of several lines, within
+  // what holds the field, and the element that stands there.
+  let pointer = $state.raw<{ readonly left: number; readonly top: number }>();
+  let point = $state<HTMLElement | null>();
 
   // The text and selection of the field when the menu was asked for, while
   // it is open; kept as it is, so that the reading of the clipboard knows
@@ -53,8 +60,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let pasted = $state<string | null>(null);
   const entries = $derived(asked === undefined ? [] : textEntries(asked, pasted, say, MAC_OS));
 
+  // Where the pointer asked at, within what holds the field; none where a key
+  // asked.
+  function pointerOf(event: MouseEvent, at: HTMLElement): typeof pointer {
+    const holder = at.offsetParent?.getBoundingClientRect();
+    if (holder === undefined || !asksForMenu(event, MAC_OS)) {
+      return undefined;
+    }
+    return { left: event.clientX - holder.left, top: event.clientY - holder.top };
+  }
+
   // Opens the menu at once, and offers Paste once the clipboard is read.
-  async function open(at: HTMLInputElement | HTMLTextAreaElement): Promise<void> {
+  async function open(
+    event: MouseEvent,
+    at: HTMLInputElement | HTMLTextAreaElement,
+  ): Promise<void> {
     const text: FieldText = {
       value: at.value,
       start: at.selectionStart ?? 0,
@@ -64,8 +84,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
     pasted = null;
     flushSync(() => {
+      pointer = at instanceof HTMLTextAreaElement ? pointerOf(event, at) : undefined;
       asked = text;
     });
+    // The point is there after the first pass, its menu after the second.
+    flushSync();
     menu?.openMenu();
     if (text.readOnly) {
       return;
@@ -128,11 +151,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const onmenu = (event: Event): void => {
-      if (at.disabled) {
+      if (at.disabled || !(event instanceof MouseEvent)) {
         return;
       }
       event.preventDefault();
-      void open(at);
+      void open(event, at);
     };
     at.addEventListener('contextmenu', onmenu);
     return () => {
@@ -144,16 +167,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#if asked !== undefined && field !== undefined}
   {@const text = asked}
   {@const at = field}
-  <Menu
-    bind:this={menu}
-    label={say('textMenu.label')}
-    opensAt={at}
-    {entries}
-    onchoose={(edit: TextEdit) => {
-      void choose(edit, text, at);
-    }}
-    onclose={() => {
-      asked = undefined;
-    }}
-  />
+  {#if pointer !== undefined}
+    <div
+      class="text-menu__point"
+      style:left="{pointer.left}px"
+      style:top="{pointer.top}px"
+      bind:this={point}
+    ></div>
+  {/if}
+  {#if pointer === undefined || point}
+    <Menu
+      bind:this={menu}
+      label={say('textMenu.label')}
+      opensAt={pointer === undefined ? at : (point ?? at)}
+      {entries}
+      onchoose={(edit: TextEdit) => {
+        void choose(edit, text, at);
+      }}
+      onclose={() => {
+        asked = undefined;
+      }}
+    />
+  {/if}
 {/if}
+
+<style>
+  .text-menu__point {
+    position: absolute;
+    pointer-events: none;
+  }
+</style>

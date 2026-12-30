@@ -12,6 +12,14 @@
 // | the same, given a next field              | the focus on it                   |
 // | the field left                            | the text reported                 |
 // | Escape                                    | the value shown, nothing reported |
+// | Enter alone in an empty field, then left  | nothing reported, the field empty |
+// | a value emptied but for a line break      | the empty text reported           |
+// | a right click                             | the menu at the pointer           |
+// | the key of the menu                       | the menu below the field          |
+// | the hint                                  | ends with the keys, but in a      |
+// |                                           | field of one line or disabled     |
+// | disabled, a long text                     | as high as its text, no bar       |
+// | focused by the pointer                    | its frame in the accent           |
 // | a value with `\r\n` or `\r`, typed in and | nothing reported                  |
 // | typed back                                |                                   |
 // | text with line breaks pasted by the menu  | each a line feed; Ctrl+Z takes it |
@@ -29,9 +37,7 @@
 // | the mark of a value sent                  | at the first line, clear of the   |
 // |                                           | bar                               |
 
-import '#lib/styles/base.css';
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
+import '#lib/styles/window.ts';
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,6 +68,7 @@ let owner: {
   lines: FieldLines;
   movesOn: boolean;
   answers: boolean;
+  disabled: boolean;
   suggestions: readonly Suggestion[] | undefined;
 };
 
@@ -71,6 +78,7 @@ function draw(part: Partial<typeof owner> = {}): void {
     lines: 'several',
     movesOn: false,
     answers: true,
+    disabled: false,
     suggestions: undefined,
     ...part,
   });
@@ -88,6 +96,10 @@ function draw(part: Partial<typeof owner> = {}): void {
       get lines() {
         return held.lines;
       },
+      get disabled() {
+        return held.disabled;
+      },
+      hint: 'What it is.',
       get suggestions() {
         return held.suggestions === undefined
           ? undefined
@@ -186,6 +198,26 @@ describe('the keys of a field of several lines', () => {
     expect(reported).toEqual(['new\n']);
   });
 
+  it('takes line breaks alone for an empty field', async () => {
+    draw();
+    await userEvent.click(area());
+    await userEvent.keyboard('{Enter}');
+    next.focus();
+    await settled();
+    expect(reported).toEqual([]);
+    expect(area().value).toBe('');
+  });
+
+  it('empties the value where a line break alone is left of it', async () => {
+    draw({ value: 'old' });
+    await userEvent.click(area());
+    await userEvent.keyboard('{Control>}a{/Control}{Enter}');
+    next.focus();
+    await settled();
+    expect(reported).toEqual(['']);
+    expect(area().value).toBe('');
+  });
+
   it.each(['a\r\nb', 'a\rb'])('takes %j typed back for no change', async (value) => {
     draw({ value });
     expect(area().value).toBe('a\nb');
@@ -213,6 +245,68 @@ describe('the keys of a field of several lines', () => {
     });
     await userEvent.keyboard('{Control>}z{/Control}');
     expect(area().value).toBe('');
+  });
+});
+
+describe('the menu of a field of several lines', () => {
+  const shownMenu = (): DOMRect => {
+    const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+    if (menu === undefined) {
+      throw new Error('No menu');
+    }
+    return menu;
+  };
+  const ask = (at: { button: number; clientX: number; clientY: number }): void => {
+    area().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }));
+  };
+
+  it('opens at the pointer, and gives the focus back to the field', async () => {
+    draw({ value: MANY });
+    await settled();
+    area().focus();
+    const box = area().getBoundingClientRect();
+    const clientY = box.top + 20;
+    ask({ button: 2, clientX: box.left + 40, clientY });
+    await settled();
+    expect(Math.abs(shownMenu().left - (box.left + 40))).toBeLessThan(10);
+    expect(Math.abs(shownMenu().top - clientY)).toBeLessThan(10);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(area());
+  });
+
+  it('opens below the field where a key asked', async () => {
+    draw({ value: 'a\nb' });
+    await settled();
+    area().focus();
+    const box = area().getBoundingClientRect();
+    ask({ button: 0, clientX: box.left + 40, clientY: box.top + 5 });
+    await settled();
+    expect(shownMenu().top).toBeGreaterThanOrEqual(box.bottom);
+  });
+});
+
+describe('the hint of a field', () => {
+  const hint = (): string =>
+    document.getElementById(
+      target.querySelector('[data-field-value]')?.getAttribute('aria-describedby') ?? '',
+    )?.textContent ?? '';
+
+  it('says what the keys do as long as the field holds several lines', async () => {
+    draw({ value: 'Mr Max', lines: 'asNeeded' });
+    expect(hint()).toContain('What it is.');
+    expect(hint()).not.toContain('textField.lines');
+    owner.value = 'Mr\nMax';
+    flushSync();
+    await settled();
+    expect(hint()).toContain('textField.lines');
+    owner.value = 'Mr Max';
+    flushSync();
+    expect(hint()).toContain('textField.lines');
+    owner.disabled = true;
+    flushSync();
+    expect(hint()).toContain('What it is.');
+    expect(hint()).not.toContain('textField.lines');
   });
 });
 
@@ -290,6 +384,23 @@ describe('the size of a field of several lines', () => {
     await userEvent.clear(area());
     await settled();
     expect(bar()?.hidden).toBe(true);
+  });
+
+  it('shows all of its text while it is disabled', async () => {
+    draw({ value: MANY });
+    await settled();
+    const most = area().offsetHeight;
+    owner.disabled = true;
+    flushSync();
+    await settled();
+    expect(area().offsetHeight).toBeGreaterThan(most);
+    expect(bar()?.hidden).toBe(true);
+  });
+
+  it('shows its frame once the pointer brings the focus, as every field', async () => {
+    draw();
+    await userEvent.click(area());
+    expect(getComputedStyle(area()).outlineStyle).toBe('solid');
   });
 
   it('shows its mark at the first line, clear of the bar', async () => {

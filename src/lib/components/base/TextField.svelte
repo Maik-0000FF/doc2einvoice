@@ -92,13 +92,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ----------------------------------------- | ----------------------------------------- |
   // | Enter, with Shift or without              | a new line, nothing reported              |
   // | Ctrl+Enter, Command+Enter on macOS        | what Enter does in a field of one line    |
-  // | the value holds `\r\n` or `\r`          | shown and compared as `\n`, as the web    |
+  // | nothing but line breaks and spaces in it, | taken as empty: the value is emptied, or  |
+  // | on Ctrl+Enter or leaving                  | nothing reported where it is empty        |
+  // | the value holds `\r\n` or `\r`            | shown and compared as `\n`, as the web    |
   // |                                           | view gives it back: no change of its own  |
   // | `asNeeded`, the value comes to hold a     | from one line to several, once nothing is |
   // | line break                                | typed in it; the focus stays in it        |
   // | `asNeeded`, the last line break goes      | stays of several lines until it is drawn  |
   // |                                           | anew: the cursor would be lost with it    |
   // | suggestions given                         | one line, whatever is asked for           |
+  // | always, unless disabled                   | its hint ends with what the keys do       |
+  // | disabled                                  | as high as its text, however long: it     |
+  // |                                           | lets the wheel through, so that it could  |
+  // |                                           | not be scrolled                           |
   //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
   // "listbox"): it suggests the codes of a list while the user types, in a
@@ -131,7 +137,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { tick } from 'svelte';
   import type { SvelteHTMLElements } from 'svelte/elements';
 
-  import { actionOfKey, type Say } from './actions.ts';
+  import { actionOfKey, keysOf, MAC_OS, type Say } from './actions.ts';
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
   import {
@@ -384,6 +390,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       moveOnFrom(moveOn);
       return;
     }
+    // Line breaks and spaces alone cannot be seen in a field of several lines,
+    // and the core takes no such text: it stands for an empty field.
+    const meant = severalLines && text.trim() === '' ? '' : text;
     if (text === waiting?.text) {
       if (moveOn !== undefined) {
         waiting.moveOn = moveOn;
@@ -392,14 +401,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     // What is sent stays sent: while the field waits, the value shown is
     // about to give way to the text sent, so typing it back is a change.
-    if (waiting === undefined && text === shownValue) {
+    if (waiting === undefined && meant === shownValue) {
       typed = false;
       retyping = false;
       onrevert?.('unchanged');
       moveOnFrom(moveOn);
       return;
     }
-    const result = read(text);
+    const result = read(meant);
     if ('refused' in result) {
       // What cannot be read stays in the field, to be corrected.
       onrefuse?.(result.refused);
@@ -597,6 +606,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onblur,
     onkeydown,
   } satisfies SvelteHTMLElements['input'] & SvelteHTMLElements['textarea']);
+  // The hint of the field, and in one of several lines what its keys do there.
+  const wholeHint = $derived(
+    severalLines && !disabled
+      ? [hint, say('textField.lines', { keys: keysOf(LINES_ACTIONS.apply, say, MAC_OS) ?? '' })]
+          .filter((part) => part !== undefined)
+          .join('\n')
+      : hint,
+  );
   const markSize = $derived(
     taken === undefined ? undefined : `var(--icon-size-${FIELD_MARK_SIZE})`,
   );
@@ -608,6 +625,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={input}
       class="control-text-field control-text-field--lines field-box"
       class:control-text-field--marked={taken !== undefined}
+      class:control-text-field--whole={disabled}
       style:--field-mark-size={markSize}
       {...common}
       aria-describedby={describedBy}
@@ -637,10 +655,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <span class="text-field" class:text-field--lines={severalLines} bind:this={around}>
-  {#if hint === undefined}
+  {#if wholeHint === undefined}
     {@render control(undefined)}
   {:else}
-    <Tooltip text={hint} wide quiet={shownList}>
+    <Tooltip text={wholeHint} wide quiet={shownList}>
       {#snippet children(id: string)}{@render control(id)}{/snippet}
     </Tooltip>
   {/if}
@@ -720,6 +738,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     resize: none;
     min-height: calc(var(--text-field-lines-least) + var(--text-field-lines-edge));
     max-height: calc(var(--text-field-lines-most) + var(--text-field-lines-edge));
+  }
+
+  /* Disabled, it lets the wheel through to the form, so that it could not be
+     scrolled: it shows all of its text. */
+  .control-text-field--whole {
+    max-height: none;
   }
 
   /* A suggestion as the model lists them: the code in a fixed width on the

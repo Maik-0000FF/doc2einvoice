@@ -129,6 +129,9 @@ const VALUE_SHOWN = 32;
 /** What stands for the rest of a value cut short. */
 const CUT = '…';
 
+/** How many letters are shown before the place two long values differ at. */
+const BEFORE_CHANGE = 12;
+
 /** What stands for a line break in a value shown on one line. */
 const BREAK = '↵';
 
@@ -256,21 +259,62 @@ export function historyEntries(
   ];
 }
 
+/** The letters of a value on one line, each line break as "↵". */
+function lettersOf(value: string): string[] {
+  const line = withLineBreaks(value, ` ${BREAK} `).replace(/\s+/gu, ' ').trim();
+  return Array.from(LETTERS.segment(line), (each) => each.segment);
+}
+
+/** The letters from `from` on, as many as there is room for, "…" where some are left out. */
+function cutFrom(letters: readonly string[], from: number): string {
+  const to = from + VALUE_SHOWN;
+  const shown = letters.slice(from, to).join('');
+  return (from > 0 ? CUT + shown.trimStart() : shown).trimEnd() + (letters.length > to ? CUT : '');
+}
+
 /**
- * A value as the hint of a step of the history shows it, before and after
- * the change.
+ * A value as the list of the changes shows it.
  *
  * | The value                              | Shown                             |
  * | -------------------------------------- | --------------------------------- |
  * | short                                  | whole                             |
  * | longer than there is room for          | its beginning, the rest as "…"    |
- * | over several lines                     | on one line, each break as "↵":   |
- * |                                        | a change of a break alone shows   |
+ * | over several lines                     | on one line, each break as "↵"    |
  */
 export function shortValue(value: string): string {
-  const line = withLineBreaks(value, ` ${BREAK} `).replace(/\s+/gu, ' ').trim();
-  const characters = Array.from(LETTERS.segment(line), (each) => each.segment);
-  return characters.length <= VALUE_SHOWN
-    ? line
-    : characters.slice(0, VALUE_SHOWN).join('').trimEnd() + CUT;
+  return cutFrom(lettersOf(value), 0);
+}
+
+/**
+ * The values before and after a change as the hint of a step of the history
+ * shows them, each as `shortValue` shows one, but so that the change can be
+ * seen: both are cut at the same place.
+ *
+ * | The values                             | Shown                             |
+ * | -------------------------------------- | --------------------------------- |
+ * | one of them is none                    | none, and the other's beginning   |
+ * | they differ within what is shown       | the beginning of both             |
+ * | they differ further on                 | both from shortly before the      |
+ * |                                        | first difference on, after "…"    |
+ * | they are the same as shown             | the beginning of both             |
+ */
+export function shortChange(
+  before: string | undefined,
+  after: string | undefined,
+): { before: string | undefined; after: string | undefined } {
+  const old = before === undefined ? undefined : lettersOf(before);
+  const now = after === undefined ? undefined : lettersOf(after);
+  let from = 0;
+  if (old !== undefined && now !== undefined) {
+    const longest = Math.max(old.length, now.length);
+    let differs = 0;
+    while (differs < longest && old[differs] === now[differs]) {
+      differs += 1;
+    }
+    from = differs < VALUE_SHOWN || differs === longest ? 0 : differs - BEFORE_CHANGE;
+  }
+  return {
+    before: old === undefined ? undefined : cutFrom(old, from),
+    after: now === undefined ? undefined : cutFrom(now, from),
+  };
 }

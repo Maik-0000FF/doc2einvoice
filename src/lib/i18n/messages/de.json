@@ -735,7 +735,7 @@
   "draft.row.missingNamed": "{name} fehlt",
   "draft.sections.openAll": "Alle aufklappen",
   "draft.sections.closeAll": "Alle zuklappen",
-  "draft.field.lines": "Eingabetaste: neue Zeile. {keys}: Wert übernehmen.",
+  "textField.lines": "Eingabetaste: neue Zeile. {keys}: Wert übernehmen.",
   "draft.field.meta": "{origin} · Seite {pages}",
   "draft.field.notSettable": "Dieser Wert steht außerhalb der Gruppen, zu denen sein Begriff gehört. Er kann nur entfernt werden.",
   "draft.field.taken": "Wert übernommen.",

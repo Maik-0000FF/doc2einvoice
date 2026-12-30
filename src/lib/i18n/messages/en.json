@@ -735,7 +735,7 @@
   "draft.row.missingNamed": "{name} is missing",
   "draft.sections.openAll": "Expand all",
   "draft.sections.closeAll": "Collapse all",
-  "draft.field.lines": "Enter: new line. {keys}: apply value.",
+  "textField.lines": "Enter: new line. {keys}: apply value.",
   "draft.field.meta": "{origin} · page {pages}",
   "draft.field.notSettable": "This value stands outside the groups its term belongs to. It can only be removed.",
   "draft.field.taken": "Value applied.",
