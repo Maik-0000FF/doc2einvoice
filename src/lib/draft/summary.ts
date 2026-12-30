@@ -1082,6 +1082,7 @@ export function isSystemNamedList(list: string): list is SystemNamedCodeList {
 /** What the window says where a draft was not saved, by the reason. */
 export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
   unwritable: 'app.saveFailed',
+  tooLarge: 'app.saveTooLarge',
   openElsewhere: 'app.saveOpenElsewhere',
   heldElsewhere: 'app.saveHeldElsewhere',
   internal: 'app.saveInternal',
@@ -1094,6 +1095,7 @@ export const HISTORY_NOTE_TEXT: Readonly<Record<HistoryNote, MessageKey>> = {
   differs: 'draft.historyNote.differs',
   leftOut: 'draft.historyNote.leftOut',
   backupLeftOut: 'draft.historyNote.backupLeftOut',
+  noBackup: 'draft.historyNote.noBackup',
 };
 
 /**

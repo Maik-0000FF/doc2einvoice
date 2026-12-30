@@ -41,7 +41,7 @@ use crate::error::Syntax;
 use crate::format::{CII_DATE_FORMAT, CII_DATE_PATTERN};
 use crate::names::{
     CURRENCY_ID, FALSE, FILENAME, INVOICED_OBJECT_TYPE, LIST_ID, LIST_VERSION_ID, MIME_CODE,
-    SCHEME_ID, TRUE, VAT,
+    SCHEME_ID, TRUE, UNIT_CODE, VAT,
 };
 use crate::namespaces::{CII_INVOICE, UBL_CREDIT_NOTE, UBL_INVOICE};
 use crate::shared;
@@ -519,12 +519,14 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
 }
 
 /// The gross prices of CII that are stated for another quantity than the net
-/// price beside them.
+/// price beside them, or for as many of another unit.
 ///
 /// | Quantity of the gross price | Of the net price | Set apart |
 /// |-----------------------------|------------------|-----------|
 /// | `1`                         | `1`, `1.00`      | no        |
 /// | `1.1`                       | `1`              | yes       |
+/// | `1` of `DZN`                | `1` of `C62`     | yes       |
+/// | `1` of `DZN`                | `1` of no unit   | no        |
 /// | none, or one alone          | any, or none     | no        |
 fn prices_for_another_quantity(xot: &Xot, root: Node) -> HashSet<Node> {
     let child = |element: Node, name: &str| {
@@ -532,9 +534,12 @@ fn prices_for_another_quantity(xot: &Xot, root: Node) -> HashSet<Node> {
             .find(|child| xot.is_element(*child) && name_of(xot, *child).0 == local(name))
     };
     let quantity = |price: Node| {
-        child(price, cii_names::BASIS_QUANTITY)
-            .and_then(|quantity| value_of(xot, quantity))
-            .map(|written| number(&written))
+        let quantity = child(price, cii_names::BASIS_QUANTITY)?;
+        let unit = xot
+            .attribute_nodes(quantity)
+            .find(|attribute| name_of(xot, *attribute).0 == UNIT_CODE)
+            .and_then(|attribute| value_of(xot, attribute));
+        Some((number(&value_of(xot, quantity)?), unit))
     };
     xot.descendants(root)
         .filter(|element| {
@@ -544,8 +549,10 @@ fn prices_for_another_quantity(xot: &Xot, root: Node) -> HashSet<Node> {
         .filter_map(|agreement| {
             let gross = child(agreement, cii_names::GROSS_PRICE_PRODUCT_TRADE_PRICE)?;
             let net = child(agreement, cii_names::NET_PRICE_PRODUCT_TRADE_PRICE)?;
-            let (of_gross, of_net) = (quantity(gross)?, quantity(net)?);
-            (!same_value(ValueForm::BaseQuantity, &of_gross, &of_net)).then_some(gross)
+            let ((of_gross, unit), (of_net, net_unit)) = (quantity(gross)?, quantity(net)?);
+            let of_one_unit = unit.is_none() || net_unit.is_none() || unit == net_unit;
+            let same = same_value(ValueForm::BaseQuantity, &of_gross, &of_net) && of_one_unit;
+            (!same).then_some(gross)
         })
         .collect()
 }

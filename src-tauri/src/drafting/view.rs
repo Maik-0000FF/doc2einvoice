@@ -35,7 +35,7 @@ use super::legal::{
 };
 use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
 use super::saved_history::HistoryDropped;
-use super::session::Held;
+use super::session::{BackupLacks, Held};
 use crate::checking::embedded::EmbeddedNote;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -720,6 +720,8 @@ pub enum HistoryNote {
     LeftOut,
     /// Its own was too large for the automatic backup and left out of it.
     BackupLeftOut,
+    /// The draft itself is too large for the automatic backup: none is written.
+    NoBackup,
 }
 
 impl HistoryNote {
@@ -737,15 +739,22 @@ impl HistoryNote {
     /// | damaged, too large      | any                   | damaged             |
     /// | newer                   | any                   | newer               |
     /// | differs                 | any                   | differs             |
+    ///
+    /// A draft too large for the backup itself is told before what was left out
+    /// of it, also without a history, as long as anything is unsaved.
     #[must_use]
     pub fn of(held: &Held) -> Option<Self> {
         match held.history_unread {
             Some(HistoryDropped::Damaged | HistoryDropped::TooLarge) => Some(Self::Damaged),
             Some(HistoryDropped::Newer { .. }) => Some(Self::Newer),
             Some(HistoryDropped::Differs) => Some(Self::Differs),
+            None if held.backup_lacks == BackupLacks::Draft && held.unsaved() => {
+                Some(Self::NoBackup)
+            }
             None if held.history.steps().is_empty() => None,
             None if held.history_left_out => Some(Self::LeftOut),
-            None => (held.backup_left_out && held.unsaved()).then_some(Self::BackupLeftOut),
+            None => (held.backup_lacks == BackupLacks::History && held.unsaved())
+                .then_some(Self::BackupLeftOut),
         }
     }
 }
@@ -1554,6 +1563,8 @@ pub enum SaveFailure {
     /// The file could not be written, as where the folder may not be
     /// written to or the disk is full.
     Unwritable,
+    /// The draft holds more than a draft file is opened with again.
+    TooLarge,
     /// Another draft held was opened from the file or saved to it last: two
     /// tabs would hold one file.
     OpenElsewhere,

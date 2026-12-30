@@ -43,7 +43,7 @@ pub mod text;
 pub mod view;
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
 use self::saved_history::HistoryDropped;
-use self::session::{DraftSession, Held, Reserved};
+use self::session::{BackupLacks, DraftSession, Held, Reserved};
 use self::source::{InvoiceSource, Source};
 use self::text::PageText;
 use self::view::{
@@ -571,14 +571,15 @@ fn guarded<Value>(work: impl FnOnce() -> Value) -> Result<Value, DraftRefusal> {
 /// | anything else, or too large             | refused, as a PDF would be     |
 fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
     let largest = document::largest_bytes();
-    let read = file::read(path, saved::largest_file(largest))?;
+    let read = file::read_as(path, |head| {
+        if saved::looks_like(head) {
+            saved::largest_file(largest)
+        } else {
+            largest
+        }
+    })?;
     if saved::looks_like(&read.bytes) {
         return reopened(path, &read.bytes);
-    }
-    if read.bytes.len() as u64 > largest {
-        return Err(DraftRefusal::TooLarge {
-            limit_bytes: largest,
-        });
     }
     // What stands in the way of reading it is named by the reading below.
     let embedded = match embedded::find(&read.bytes) {
@@ -646,9 +647,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         OpenRefusal::NotADraft => DraftRefusal::NotAPdf,
         OpenRefusal::Newer { format } => DraftRefusal::NewerDraftFile { format },
         OpenRefusal::Damaged => DraftRefusal::DamagedDraftFile,
-        OpenRefusal::TooLarge => DraftRefusal::TooLarge {
-            limit_bytes: document::largest_bytes(),
-        },
+        OpenRefusal::TooLarge { limit_bytes } => DraftRefusal::TooLarge { limit_bytes },
     })?;
     let Saved {
         file_name,
@@ -807,11 +806,18 @@ pub fn save_draft(
     let copy = as_left(&asked);
     let written = saved::write_told(&saved_of(&copy, with_history))
         .and_then(|written| file::write_whole(path, &written.bytes).map(|()| written));
-    let Ok(written) = written else {
-        session.release(id);
-        return SaveOutcome::Failed {
-            reason: SaveFailure::Unwritable,
-        };
+    let written = match written {
+        Ok(written) => written,
+        Err(error) => {
+            session.release(id);
+            return SaveOutcome::Failed {
+                reason: if error.kind() == ErrorKind::FileTooLarge {
+                    SaveFailure::TooLarge
+                } else {
+                    SaveFailure::Unwritable
+                },
+            };
+        }
     };
     let stamp = file::stamp_holding(path, &written.bytes);
     if session.saved_to(id, path, &copy, stamp).is_none() {
@@ -867,7 +873,7 @@ fn after_writing(
         }
         held.history_unread = None;
         held.history_left_out = history_left_out;
-        held.backup_left_out = false;
+        held.backup_lacks = BackupLacks::Nothing;
         held.clone()
     })
 }
@@ -1012,7 +1018,7 @@ mod tests {
     use super::legal::TaxLawChoice;
     use super::numbering::Named;
     use super::saved::LARGEST_DRAFT_BYTES;
-    use super::session::{DraftSession, Reserved};
+    use super::session::{BackupLacks, DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{
         DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, HistoryNote, InvoiceDraft,
@@ -1845,7 +1851,11 @@ mod tests {
             let noted = session.change(id, |held| {
                 held.history_unread = unread;
                 held.history_left_out = left_out;
-                held.backup_left_out = of_backup;
+                held.backup_lacks = if of_backup {
+                    BackupLacks::History
+                } else {
+                    BackupLacks::Nothing
+                };
                 HistoryNote::of(held)
             });
             noted.flatten()
@@ -2458,6 +2468,60 @@ mod tests {
         assert_eq!(
             opened.source.pdf().map(|pdf| pdf.as_slice()),
             Some(scan.as_slice())
+        );
+        Ok(())
+    }
+
+    /// A draft larger than its file is opened with again is not saved, and is
+    /// backed up no more until it is changed: both are told.
+    #[test]
+    fn a_draft_too_large_for_its_file_is_told_so() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &invoice(&directory, "invoice.pdf", "RE-1")?);
+        let _changed = change_value(&session, id, &number(), set("RE-2"));
+        let largest = usize::try_from(LARGEST_DRAFT_BYTES).map_err(io::Error::other)?;
+        let _large = session.change(id, |held| {
+            held.draft.entries[0].text = "a".repeat(largest);
+        });
+        let path = directory.path().join("draft.d2e");
+        assert_eq!(
+            super::save_draft(&session, id, &path, true),
+            SaveOutcome::Failed {
+                reason: SaveFailure::TooLarge
+            }
+        );
+        assert!(!path.exists());
+        let backups = super::backup::Backups::open(Some(directory.path().join("backups")));
+        // It is not written: a backup left behind would stay.
+        assert!(!backups.write_now(&session, id, true));
+        let note = |held: &mut super::session::Held| HistoryNote::of(held);
+        assert_eq!(
+            session.change(id, note).flatten(),
+            Some(HistoryNote::NoBackup)
+        );
+        Ok(())
+    }
+
+    /// What of a file is too large is told with the limit of that: a PDF with
+    /// that of a PDF, a draft file with that of the part.
+    #[test]
+    fn a_file_too_large_is_told_with_its_own_limit() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let largest = super::document::largest_bytes();
+        let pdf = directory.path().join("large.pdf");
+        fs::write(&pdf, b"%PDF-1.7")?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&pdf)?
+            .set_len(largest + 1)?;
+        assert_eq!(
+            draft_file(&DraftSession::default(), Some(&pdf)),
+            DraftOutcome::Refused {
+                refusal: DraftRefusal::TooLarge {
+                    limit_bytes: largest
+                }
+            }
         );
         Ok(())
     }

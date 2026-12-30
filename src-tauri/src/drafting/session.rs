@@ -95,8 +95,8 @@ pub struct Held {
     /// Whether its own history was left out when it was saved last, being too
     /// large for the file.
     pub history_left_out: bool,
-    /// The same of its backup, when that was written last.
-    pub backup_left_out: bool,
+    /// What of it was too large for its backup, when that was due last.
+    pub backup_lacks: BackupLacks,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
@@ -113,6 +113,17 @@ pub struct Held {
     /// draft file. It is never saved over that file and holds no lock on
     /// it; saving asks for a new file, and the draft is its own from then.
     pub read_only: bool,
+}
+
+/// What of a draft its backup does not hold, being too large for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackupLacks {
+    /// Nothing.
+    Nothing,
+    /// Its history.
+    History,
+    /// The draft itself: no backup was written of it as it stands.
+    Draft,
 }
 
 impl Held {
@@ -157,7 +168,7 @@ impl Held {
             saved_steps: None,
             history_unread: None,
             history_left_out: false,
-            backup_left_out: false,
+            backup_lacks: BackupLacks::Nothing,
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,

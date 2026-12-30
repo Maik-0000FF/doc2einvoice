@@ -71,8 +71,7 @@ pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
     of_bytes(read.file_name, read.bytes)
 }
 
-/// Reads a PDF held in memory, as [`load`] reads one from a file: from a
-/// draft file, which holds the PDF it was read from.
+/// Reads a PDF held in memory, as [`load`] reads one from a file.
 ///
 /// # Errors
 ///

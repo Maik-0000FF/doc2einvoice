@@ -845,9 +845,13 @@ fn cii_line(prices: &str) -> ReadInvoice {
 #[test]
 fn a_gross_price_for_another_quantity_is_not_taken() {
     let prices = |gross: &str, net: &str| {
-        let quantity = |text: &str| match text {
-            "" => String::new(),
-            text => format!("<ram:BasisQuantity unitCode='C62'>{text}</ram:BasisQuantity>"),
+        let quantity = |text: &str| match text.split_once(' ') {
+            _ if text.is_empty() => String::new(),
+            Some((text, "")) => format!("<ram:BasisQuantity>{text}</ram:BasisQuantity>"),
+            Some((text, unit)) => {
+                format!("<ram:BasisQuantity unitCode='{unit}'>{text}</ram:BasisQuantity>")
+            }
+            None => format!("<ram:BasisQuantity unitCode='C62'>{text}</ram:BasisQuantity>"),
         };
         shown(&cii_line(&format!(
             "<ram:GrossPriceProductTradePrice><ram:ChargeAmount>12</ram:ChargeAmount>{}\
@@ -871,6 +875,8 @@ fn a_gross_price_for_another_quantity_is_not_taken() {
     assert_eq!(prices("5", "5.00"), taken("5"));
     assert_eq!(prices("5", ""), taken("5"));
     assert_eq!(prices("", "5"), taken("5"));
+    // One of the two names no unit: nothing says that it means another.
+    assert_eq!(prices("5 ", "5"), taken("5"));
     let gross = "- /CrossIndustryInvoice[1]/SupplyChainTradeTransaction[1]\
                  /IncludedSupplyChainTradeLineItem[1]/SpecifiedLineTradeAgreement[1]\
                  /GrossPriceProductTradePrice[1]";
@@ -883,6 +889,19 @@ fn a_gross_price_for_another_quantity_is_not_taken() {
             format!("{gross}/ChargeAmount[1] = 12"),
             format!("{gross}/BasisQuantity[1]/@unitCode = C62"),
             format!("{gross}/BasisQuantity[1] = 1.1"),
+            format!("{gross}/AppliedTradeAllowanceCharge[1]/ActualAmount[1] = 2"),
+        ]
+    );
+    // As many, but of another unit.
+    assert_eq!(
+        prices("1 DZN", "1"),
+        [
+            "146 25.0: 10".to_owned(),
+            "149 25.0: 1".to_owned(),
+            "150 25.0: C62".to_owned(),
+            format!("{gross}/ChargeAmount[1] = 12"),
+            format!("{gross}/BasisQuantity[1]/@unitCode = DZN"),
+            format!("{gross}/BasisQuantity[1] = 1"),
             format!("{gross}/AppliedTradeAllowanceCharge[1]/ActualAmount[1] = 2"),
         ]
     );

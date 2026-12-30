@@ -46,7 +46,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
 
-use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, stands_at};
+use doc2einvoice_model::{
+    Draft, DraftSource, Entry, Location, Occurrence, Origin, Scheme, stands_at,
+};
 use doc2einvoice_syntax::Untaken;
 use doc2einvoice_validation::{Profile, sha256_hex};
 use serde::de::DeserializeOwned;
@@ -58,7 +60,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use super::edit::Slot;
 use super::history::History;
 use super::legal::{TaxLawChoice, country_code};
-use super::numbering::can_be_counted;
+use super::numbering::{can_be_counted, count_of, most_occurrences};
 use super::saved_history::{self, HistoryDropped};
 use super::source::{InvoiceSource, Source};
 use crate::checking::document::MAX_DOCUMENT_BYTES;
@@ -90,8 +92,8 @@ const HISTORY_ENTRY: &str = "history.json";
 /// The most entries a draft file is read with; it writes four to seven.
 const MOST_ENTRIES: usize = 16;
 
-/// The largest the entries other than the PDF are read: the draft of an
-/// invoice of many lines is some hundred kilobytes.
+/// The largest the draft read from pages is written and read, and the history
+/// of any draft: that of an invoice of many lines is some hundred kilobytes.
 pub(super) const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The largest the draft of an e-invoice is written and read, and the list of
@@ -100,9 +102,10 @@ pub(super) const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 /// has there.
 const LARGEST_INVOICE_DRAFT_BYTES: u64 = 128 * 1024 * 1024;
 
-/// The room a draft just made from an e-invoice has to leave below that, for
-/// what the user changes and adds.
-const ROOM_FOR_CHANGES: u64 = LARGEST_INVOICE_DRAFT_BYTES / 8;
+/// The share of what a draft file may hold that a draft just made from an
+/// e-invoice has to leave free, for what the user changes and adds: one part of
+/// so many.
+const ROOM_FOR_CHANGES: u64 = 8;
 
 /// The most the draft and its history take together in a file written: what
 /// a program before the history read beside the PDF, less the room for the
@@ -173,8 +176,11 @@ pub enum OpenRefusal {
     /// The file is a draft file, but an entry is missing, cannot be read, or
     /// the PDF is not the one the draft was read from.
     Damaged,
-    /// An entry is larger than a draft file is read with.
-    TooLarge,
+    /// An entry is larger than it is read.
+    TooLarge {
+        /// The largest size that entry is read, in bytes.
+        limit_bytes: u64,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -367,6 +373,10 @@ pub fn write(saved: &Saved) -> std::io::Result<Vec<u8>> {
 /// Fails where the archive cannot be put together in memory, and where the
 /// draft is larger than it is read again.
 pub fn write_told(saved: &Saved) -> std::io::Result<Written> {
+    let named = places_named(&saved.draft, &saved.read, &saved.added);
+    if !can_be_counted(named, saved.source.kind()) {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
     write_as(saved, format_of(&saved.source))
 }
 
@@ -408,7 +418,10 @@ pub fn can_be_saved(saved: &Saved) -> bool {
     let Source::Invoice(invoice) = &saved.source else {
         return true;
     };
+    let counted = count_of(places_named(&saved.draft, &saved.read, &saved.added));
+    let most = most_occurrences(saved.source.kind());
     invoice.xml.len() as u64 <= MAX_DOCUMENT_BYTES
+        && counted as u64 <= room_left(most as u64)
         && leaves_room(&saved_draft(saved))
         && leaves_room(&untaken_of(invoice))
 }
@@ -417,7 +430,12 @@ pub fn can_be_saved(saved: &Saved) -> bool {
 fn leaves_room<Part: Serialize>(part: &Part) -> bool {
     let mut counted = Counted(0);
     serde_json::to_writer(&mut counted, part).is_ok()
-        && counted.0 <= LARGEST_INVOICE_DRAFT_BYTES - ROOM_FOR_CHANGES
+        && counted.0 <= room_left(LARGEST_INVOICE_DRAFT_BYTES)
+}
+
+/// What of the most a draft file may hold a draft just made may take.
+const fn room_left(most: u64) -> u64 {
+    most - most / ROOM_FOR_CHANGES
 }
 
 /// The draft as the file holds it.
@@ -552,8 +570,8 @@ pub fn looks_like(bytes: &[u8]) -> bool {
 /// | not know, or in groups it cannot stand in         |                      |
 /// | a value kept as read at another place than its    | refused: damaged     |
 /// | own                                               |                      |
-/// | more entries than a draft file has, or an entry   | refused: too large   |
-/// | larger than it is read                            |                      |
+/// | more entries than a draft file has                | refused: damaged     |
+/// | an entry larger than it is read                   | refused: too large   |
 ///
 /// No entry is written anywhere: the archive is read into memory alone, so
 /// that no path in it reaches the disk.
@@ -567,7 +585,7 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
     }
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| OpenRefusal::NotADraft)?;
     if archive.len() > MOST_ENTRIES {
-        return Err(OpenRefusal::TooLarge);
+        return Err(OpenRefusal::Damaged);
     }
     let manifest: Manifest =
         serde_json::from_slice(&entry(&mut archive, MANIFEST_ENTRY, LARGEST_DRAFT_BYTES)?)
@@ -607,19 +625,11 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
         history: History::default(),
         history_dropped: None,
     };
-    let from_pages = |entry: &Entry| entry.origin != Origin::Invoice;
-    let as_its_format = of_invoice
-        || saved
-            .draft
-            .entries
-            .iter()
-            .chain(saved.read.values().flatten())
-            .all(from_pages);
-    if !as_its_format || !is_sound(&saved.draft, &saved.read, &saved.added) {
+    if !is_sound(&saved.draft, &saved.read, &saved.added, saved.source.kind()) {
         return Err(OpenRefusal::Damaged);
     }
     let mut saved = saved;
-    match history_entry(&mut archive) {
+    match history_entry(&mut archive, saved.source.kind()) {
         Ok(None) => {}
         Ok(Some(history)) => saved.history = history,
         Err(dropped) => saved.history_dropped = Some(dropped),
@@ -633,15 +643,18 @@ type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 /// An entry of the archive, at most `largest` bytes.
 fn entry(archive: &mut Archive<'_>, name: &str, largest: u64) -> Result<Vec<u8>, OpenRefusal> {
     let file = archive.by_name(name).map_err(|_| OpenRefusal::Damaged)?;
+    let too_large = OpenRefusal::TooLarge {
+        limit_bytes: largest,
+    };
     if file.size() > largest {
-        return Err(OpenRefusal::TooLarge);
+        return Err(too_large);
     }
     let mut read = Vec::new();
     file.take(largest + 1)
         .read_to_end(&mut read)
         .map_err(|_| OpenRefusal::Damaged)?;
     if read.len() as u64 > largest {
-        return Err(OpenRefusal::TooLarge);
+        return Err(too_large);
     }
     Ok(read)
 }
@@ -708,7 +721,10 @@ fn source_entries(
 
 /// The history the archive keeps, if it keeps one; why it is left out
 /// where it cannot be taken: the draft opens all the same.
-fn history_entry(archive: &mut Archive<'_>) -> Result<Option<History>, HistoryDropped> {
+fn history_entry(
+    archive: &mut Archive<'_>,
+    source: DraftSource,
+) -> Result<Option<History>, HistoryDropped> {
     // Only an archive without the entry has no history: one whose entry
     // cannot be read is damaged, and noted so.
     let file = match archive.by_name(HISTORY_ENTRY) {
@@ -726,7 +742,7 @@ fn history_entry(archive: &mut Archive<'_>) -> Result<Option<History>, HistoryDr
     if read.len() as u64 > LARGEST_DRAFT_BYTES {
         return Err(HistoryDropped::TooLarge);
     }
-    saved_history::read(&read).map(Some)
+    saved_history::read(&read, source).map(Some)
 }
 
 /// What is read where this program knows its form, else nothing: for what a
@@ -773,13 +789,17 @@ pub(super) fn into_reads(read: Vec<SavedRead>) -> BTreeMap<Slot, Vec<Entry>> {
 
 /// Whether every value and every place of a draft read from a file stands
 /// where the standard lets it, in occurrences that can be counted
-/// ([`can_be_counted`]): the file comes from outside, and nothing the reader
+/// ([`can_be_counted`]), and whether none of a draft read from pages is said to
+/// come from an e-invoice: the file comes from outside, and nothing the reader
 /// of the program would not have made is taken in.
 pub(super) fn is_sound(
     draft: &Draft,
     read: &BTreeMap<Slot, Vec<Entry>>,
     added: &BTreeSet<Slot>,
+    source: DraftSource,
 ) -> bool {
+    let of_source =
+        |entry: &Entry| source == DraftSource::Invoice || entry.origin != Origin::Invoice;
     let placed = |term: u16, within: &[Occurrence]| stands_at(term, within).is_ok();
     let entry_placed = |entry: &Entry| placed(entry.term, &entry.within);
     draft.entries.iter().all(entry_placed)
@@ -790,12 +810,24 @@ pub(super) fn is_sound(
                     .iter()
                     .all(|entry| entry.term == slot.term && entry.within == slot.within)
         })
-        && can_be_counted(
-            (draft.entries.iter().map(|entry| &entry.within))
-                .chain(added.iter().map(|slot| &slot.within))
-                .chain(read.keys().map(|slot| &slot.within))
-                .map(Vec::as_slice),
-        )
+        && draft
+            .entries
+            .iter()
+            .chain(read.values().flatten())
+            .all(of_source)
+        && can_be_counted(places_named(draft, read, added), source)
+}
+
+/// The occurrences every value and every place of a draft names.
+fn places_named<'a>(
+    draft: &'a Draft,
+    read: &'a BTreeMap<Slot, Vec<Entry>>,
+    added: &'a BTreeSet<Slot>,
+) -> impl Iterator<Item = &'a [Occurrence]> {
+    (draft.entries.iter().map(|entry| &entry.within))
+        .chain(added.iter().map(|slot| &slot.within))
+        .chain(read.keys().map(|slot| &slot.within))
+        .map(Vec::as_slice)
 }
 
 impl SavedOrigin {
@@ -913,14 +945,16 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, bg, bt};
+    use doc2einvoice_model::{
+        Draft, DraftSource, Entry, Location, Occurrence, Origin, Scheme, bg, bt,
+    };
     use doc2einvoice_syntax::Untaken;
     use doc2einvoice_validation::Profile;
 
     use super::{
         INVOICE_FORMAT, InvoiceSource, LARGEST_DRAFT_BYTES, LARGEST_INVOICE_DRAFT_BYTES,
-        LATEST_FORMAT, OpenRefusal, PAGES_FORMAT, ROOM_FOR_CHANGES, Saved, Slot, Source,
-        TaxLawChoice, automatic, can_be_saved, chosen_tax_law, looks_like, read, saved_tax_law,
+        LATEST_FORMAT, OpenRefusal, PAGES_FORMAT, Saved, Slot, Source, TaxLawChoice, automatic,
+        can_be_saved, chosen_tax_law, looks_like, most_occurrences, read, room_left, saved_tax_law,
         write, write_as,
     };
     use crate::drafting::demands::demanded_places_beside;
@@ -1278,9 +1312,9 @@ mod tests {
             read(&write(&large)?, LARGEST_PDF) == Ok(large),
             "read otherwise"
         );
-        assert!(!can_be_saved(&of_size(
-            LARGEST_INVOICE_DRAFT_BYTES - ROOM_FOR_CHANGES
-        )?));
+        assert!(!can_be_saved(&of_size(room_left(
+            LARGEST_INVOICE_DRAFT_BYTES
+        ))?));
         let refused = write(&of_size(LARGEST_INVOICE_DRAFT_BYTES)?).err();
         assert_eq!(
             refused.map(|error| error.kind()),
@@ -1384,8 +1418,9 @@ mod tests {
             let mut aside = sample();
             aside.read.insert(far, Vec::new());
             for saved in [added, aside] {
+                assert!(write(&saved).is_err());
                 assert_eq!(
-                    read(&write(&saved)?, LARGEST_PDF),
+                    read(&write_as(&saved, PAGES_FORMAT)?.bytes, LARGEST_PDF),
                     Err(OpenRefusal::Damaged)
                 );
             }
@@ -1424,10 +1459,41 @@ mod tests {
         Ok(())
     }
 
+    /// An invoice may have more lines and attributes than a page ever shows; a
+    /// draft of more than are counted is never written.
+    #[test]
+    fn a_draft_is_written_only_with_as_many_groups_as_are_counted() -> std::io::Result<()> {
+        let of_lines = |lines: usize| {
+            let mut saved = sample_of_invoice(false);
+            saved.draft.entries.push(
+                Entry::new(bt::ITEM_NAME, "x", Origin::Invoice).in_occurrences(vec![Occurrence {
+                    group: bg::LINE,
+                    index: lines - 1,
+                }]),
+            );
+            saved
+        };
+        let most = most_occurrences(DraftSource::Invoice);
+        let many = of_lines(most / 2);
+        assert!(can_be_saved(&many));
+        assert_eq!(read(&write(&many)?, LARGEST_PDF), Ok(many));
+        assert!(!can_be_saved(&of_lines(most)));
+        assert!(write(&of_lines(most)).is_ok());
+        let refused = write(&of_lines(most + 1)).err();
+        assert_eq!(
+            refused.map(|error| error.kind()),
+            Some(std::io::ErrorKind::FileTooLarge)
+        );
+        Ok(())
+    }
+
     #[test]
     fn a_pdf_larger_than_is_read_is_refused() -> std::io::Result<()> {
         let bytes = write(&sample())?;
-        assert_eq!(read(&bytes, 4), Err(OpenRefusal::TooLarge));
+        assert_eq!(
+            read(&bytes, 4),
+            Err(OpenRefusal::TooLarge { limit_bytes: 4 })
+        );
         Ok(())
     }
 

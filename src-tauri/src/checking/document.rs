@@ -35,7 +35,8 @@ pub struct Document {
     /// The invoice: the content of the file, or of the one embedded in it.
     pub text: Arc<str>,
     /// Whether the file had the mark of UTF-8 in front, which the text leaves
-    /// out.
+    /// out. Of an e-invoice embedded in a PDF that is not told: the PDF, kept
+    /// beside it, holds it as it was.
     pub marked: bool,
     /// The PDF it was embedded in, as it was read: its pages may show
     /// something else, and are shown beside it to compare the two.

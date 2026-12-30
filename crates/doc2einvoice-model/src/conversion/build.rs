@@ -401,7 +401,7 @@ fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
 
 /// Whether a value the user gives for a business term is one the conversion
 /// takes, judged as the conversion judges it: by the form of the term
-/// ([`Term::form`]) and by what the profile gives. Asked for a value that is
+/// ([`Term::form`]). Asked for a value that is
 /// not empty: an emptied field holds no value at all. Rules over several
 /// values (the signs of a credit note, the totals) stay the conversion's.
 ///
@@ -410,8 +410,7 @@ fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
 /// | any                                     | only spaces                   | blank                      |
 /// | any                                     | a control character in it     | forbidden character        |
 /// | BT-24                                   | any                           | given by the profile       |
-/// | BT-23, the profile states a process     | any                           | given by the profile       |
-/// | BT-23, the profile states none          | `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` | taken      |
+/// | BT-23                                   | `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` | taken, whatever the profile states |
 /// | date                                    | `2026-11-21`                  | taken                      |
 /// | date                                    | `21.11.2026`, `2026-02-30`    | not a date: the field turns the notation of the user into this form first; arriving raw, it is none |
 /// | amount                                  | `100`, `-100`, `100.50`       | taken: the sign is the conversion's, also with 381 and 384 |

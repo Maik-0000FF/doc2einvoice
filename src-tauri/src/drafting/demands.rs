@@ -67,8 +67,8 @@ pub fn needed_at_least_once(group: u16, profile: Profile) -> bool {
 /// |                                               | there (see [`contexts_of`])    |
 /// | a demand under a condition it does not meet   | none                           |
 /// | a demand of the other profile alone           | none                           |
-/// | a value the profile gives itself: BT-24, and  | none: the draft holds no value |
-/// | BT-23 under XRechnung                         | of its own there               |
+/// | a value the profile gives itself: BT-24, and  | none: the invoice has one      |
+/// | BT-23 under XRechnung                         | without a value of the draft   |
 #[must_use]
 pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
     demanded_places_beside(entries, &[], profile)

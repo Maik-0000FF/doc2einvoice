@@ -71,7 +71,7 @@ pub enum Calculation {
     /// An allowance or a charge: the amount it is taken of, times its
     /// percentage.
     AdjustmentAmount {
-        /// The amount it is taken of, without its sign.
+        /// The amount it is taken of; of a page without its sign.
         base: Decimal,
         /// Its percentage.
         percentage: Decimal,
@@ -199,6 +199,7 @@ const CALCULATION_PROBLEMS: [ProblemKind; 2] = [
 /// | −2 × 10.00, BT-131 20.00                                 | BT-131: −20.00, as the conversion refuses nothing |
 /// | BT-107 −5.00 for an allowance of 5.00, BT-109 to match   | BT-107: 5.00 |
 /// | BT-107 that adds up with the other sign alone            | nothing: the conversion names it |
+/// | an allowance of 10 % of 100.00, stated as −10.00         | BT-92: 10.00 |
 #[must_use]
 pub fn recalculate(draft: &Draft, source: DraftSource, problems: &[Problem]) -> Vec<Difference> {
     let mut reader = Reader::new(draft);
@@ -212,11 +213,11 @@ pub fn recalculate(draft: &Draft, source: DraftSource, problems: &[Problem]) -> 
     for line in &line_places {
         line_net_amount(&mut reader, line, &mut found);
         for terms in [&LINE_ALLOWANCE, &LINE_CHARGE] {
-            adjustment_amounts(&mut reader, line, terms, &mut found);
+            adjustment_amounts(&mut reader, source, line, terms, &mut found);
         }
     }
     for terms in [&DOCUMENT_ALLOWANCE, &DOCUMENT_CHARGE] {
-        adjustment_amounts(&mut reader, &[], terms, &mut found);
+        adjustment_amounts(&mut reader, source, &[], terms, &mut found);
     }
 
     document_sums(&mut reader, source, &line_places, &mut found);
@@ -448,21 +449,27 @@ fn line_net_amount(reader: &mut Reader<'_>, line: &[Occurrence], found: &mut Vec
 }
 
 /// Each allowance or charge at a place against the amount it is taken of
-/// and its percentage (PEPPOL-EN16931-R040). Compared without their signs:
-/// the conversion settles them, and a page prints what is taken off with a
-/// minus as often as without one.
+/// and its percentage (PEPPOL-EN16931-R040). Those of a page are compared
+/// without their signs: the conversion settles them, and a page prints what is
+/// taken off with a minus as often as without one. An e-invoice states both as
+/// they are meant.
 fn adjustment_amounts(
     reader: &mut Reader<'_>,
+    source: DraftSource,
     within: &[Occurrence],
     terms: &AdjustmentTerms,
     found: &mut Vec<Difference>,
 ) {
+    let as_compared = |value: Decimal| match source {
+        DraftSource::Pages => value.abs(),
+        DraftSource::Invoice => value,
+    };
     for index in reader.occurrences(terms.group, within) {
         let place = deeper(within, terms.group, index);
         let made = (|| {
             let base = amount(reader, terms.base, &place)?;
             let percentage = number(reader, terms.percentage, &place)?;
-            let base = base.abs();
+            let base = as_compared(base);
             let made = base.checked_mul(percentage)?.checked_div(HUNDRED)?;
             Some((Calculation::AdjustmentAmount { base, percentage }, made))
         })();
@@ -473,8 +480,8 @@ fn adjustment_amounts(
                 terms.amount,
                 &place,
                 calculation,
-                rounded(made).abs(),
-                written.abs(),
+                as_compared(rounded(made)),
+                as_compared(written),
                 found,
             );
         }
@@ -936,6 +943,21 @@ mod tests {
             [(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "5.00".to_owned())]
         );
         assert_eq!(of(allowed("-5.00", "95.00")), []);
+        let taken_of = |base: &str, amount: &str| {
+            let place = [at(bg::ALLOWANCE, 0)];
+            vec![
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT, &place, base),
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE, &place, "10"),
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &place, amount),
+            ]
+        };
+        assert_eq!(of(taken_of("100.00", "10.00")), []);
+        assert_eq!(of(taken_of("-100.00", "-10.00")), []);
+        assert_eq!(
+            of(taken_of("100.00", "-10.00")),
+            [(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, "10.00".to_owned())]
+        );
+        assert_eq!(named(taken_of("100.00", "-10.00"), &[]), []);
     }
 
     #[test]
