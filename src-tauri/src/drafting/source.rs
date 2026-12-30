@@ -4,13 +4,14 @@
 //! What a draft was made from, kept whole with it, so that it is saved with
 //! the draft and shown beside it: the printed pages of a PDF, or an e-invoice.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use doc2einvoice_model::{DraftSource, bt};
 use doc2einvoice_syntax::{LinePart, Untaken, parts_of_lines};
 use doc2einvoice_validation::Profile;
 
-use crate::checking::document::bytes_of;
+use crate::checking::document::{bytes_of, length_of};
 
 /// What a draft was made from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +69,14 @@ impl InvoiceSource {
 
     /// The XML as the file held it.
     #[must_use]
-    pub fn xml(&self) -> Vec<u8> {
+    pub fn xml(&self) -> Cow<'_, [u8]> {
         bytes_of(&self.text, self.marked)
+    }
+
+    /// How many bytes that is.
+    #[must_use]
+    pub fn xml_len(&self) -> usize {
+        length_of(&self.text, self.marked)
     }
 
     /// The files attached to the e-invoice, each by its name.

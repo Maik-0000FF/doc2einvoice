@@ -292,10 +292,18 @@ describe('the XML beside the result', () => {
     await pressPlace();
     expect(target.textContent).toContain((200_000).toLocaleString(i18n.notation));
     const button = buttonOf('ID');
-    button?.blur();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
-    await waited();
+    const escape = async (): Promise<void> => {
+      button?.blur();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      await waited();
+    };
+    await escape();
     expect(document.activeElement).toBe(button);
+    // Hidden, the document has nothing to lead back from.
+    component?.toggleDocument();
+    flushSync();
+    await escape();
+    expect(document.activeElement).not.toBe(button);
   });
 
   it('leads to a place pressed while the XML is still read', async () => {

@@ -2523,12 +2523,10 @@ mod tests {
             let stated = |entry: &doc2einvoice_model::Entry| entry.origin == Origin::Invoice;
             assert!(made.draft.entries.iter().all(stated));
             assert_eq!(made.source.kind(), DraftSource::Invoice);
-            assert_eq!(
-                made.source
-                    .invoice()
-                    .map(super::source::InvoiceSource::xml)
-                    .as_ref(),
-                Some(&xml)
+            let kept = made.source.invoice();
+            assert!(
+                kept.is_some_and(|source| *source.xml() == *xml),
+                "{name}: another XML"
             );
             assert!(
                 super::conversion::judge(&made).invoice().is_some(),
@@ -2998,10 +2996,12 @@ mod tests {
             lines(&session.xml(again)).map(|(_, count)| count),
             seen.map(|(_, count)| count)
         );
-        let kept = session
-            .held(again)
-            .and_then(|held| held.source.invoice().map(super::source::InvoiceSource::xml));
-        assert_eq!(kept, Some(marked));
+        let held = session.held(again);
+        let kept = held.as_ref().and_then(|held| held.source.invoice());
+        assert!(
+            kept.is_some_and(|source| *source.xml() == *marked),
+            "the mark is lost, or the XML another"
+        );
 
         let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
         assert!(session.xml(drafted_id(&session, &pdf)).is_none());

@@ -114,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const say = i18n.t.bind(i18n);
   /** The key that leads back, as the view of the XML takes it. */
   const BACK = { keys: [{ key: KEY.Escape }] } as const;
+  // How both views share the pane is one setting for every owner: it depends on
+  // what is compared, which is the same beside a check and beside a draft.
   const SHARE_SETTING = {
     across: 'checkSplitWidthShare',
     down: 'checkSplitHeightShare',

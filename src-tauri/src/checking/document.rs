@@ -3,6 +3,7 @@
 
 //! Loading the file a user chose into memory, as the text of an invoice.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -43,25 +44,28 @@ pub struct Document {
     pub pdf: Option<Arc<Vec<u8>>>,
 }
 
-impl Document {
-    /// The XML as the file held it: the text, with the mark in front where the
-    /// file had one.
-    #[must_use]
-    pub fn xml(&self) -> Vec<u8> {
-        bytes_of(&self.text, self.marked)
+/// The bytes of a file that holds a text, with the mark of UTF-8 in front where
+/// it had one: only then is the text copied, which may take megabytes.
+#[must_use]
+pub fn bytes_of(text: &str, marked: bool) -> Cow<'_, [u8]> {
+    if !marked {
+        return Cow::Borrowed(text.as_bytes());
     }
+    let mut bytes = Vec::with_capacity(length_of(text, marked));
+    bytes.extend(BYTE_ORDER_MARK.to_string().as_bytes());
+    bytes.extend(text.as_bytes());
+    Cow::Owned(bytes)
 }
 
-/// The bytes of a file that holds a text, with the mark of UTF-8 in front where
-/// it had one.
+/// How many bytes such a file has.
 #[must_use]
-pub fn bytes_of(text: &str, marked: bool) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(BYTE_ORDER_MARK.len_utf8() + text.len());
-    if marked {
-        bytes.extend(BYTE_ORDER_MARK.to_string().as_bytes());
-    }
-    bytes.extend(text.as_bytes());
-    bytes
+pub const fn length_of(text: &str, marked: bool) -> usize {
+    text.len()
+        + if marked {
+            BYTE_ORDER_MARK.len_utf8()
+        } else {
+            0
+        }
 }
 
 /// Whether the bytes of a file begin with the mark of UTF-8.
@@ -182,7 +186,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{Document, MAX_DOCUMENT_BYTES, load};
+    use super::{Document, MAX_DOCUMENT_BYTES, bytes_of, load};
     use crate::checking::embedded::testing::{EN16931, ZUGFERD_1, cii, pdf_with};
     use crate::checking::outcome::Refusal;
 
@@ -249,7 +253,7 @@ mod tests {
         for held in [TEXT.to_owned(), format!("\u{FEFF}{TEXT}")] {
             let path = written(&directory, held.as_bytes())?;
             assert_eq!(
-                load(&path).map(|document| document.xml()),
+                load(&path).map(|document| bytes_of(&document.text, document.marked).into_owned()),
                 Ok(held.into_bytes())
             );
         }

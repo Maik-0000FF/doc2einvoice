@@ -132,13 +132,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   let dock = $state<{ open: (pane: DockPane) => void }>();
+  // The document beside the result; none while it is hidden.
   let shownDocument = $state<{
     reveal: (line: number) => Promise<void>;
     openSearch: () => Promise<void>;
     showXml: () => Promise<void>;
     focusXml: () => Promise<void>;
     holds: (target: EventTarget | null) => boolean;
-  }>();
+  } | null>();
   // How the pages of the PDF stood, and how both views did beside each other,
   // for when the document is shown again.
   let pagesStood = $state.raw<ViewStand>();
@@ -226,13 +227,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * |                                           | was typed                     |
    * | anywhere, the XML that was led to cannot  | yes                           |
    * | be shown                                  |                               |
+   * | anywhere, the document hidden since       | no                            |
    * | elsewhere                                 | no                            |
    */
   function leadsBack(target: EventTarget | null): boolean {
-    if (isTextInput(target)) {
+    if (shownDocument === undefined || shownDocument === null || isTextInput(target)) {
       return false;
     }
-    return shownDocument?.holds(target) === true || (xml !== undefined && xml.kind !== 'lines');
+    return shownDocument.holds(target) || (xml !== undefined && xml.kind !== 'lines');
   }
 
   function onkeydown(event: KeyboardEvent): void {

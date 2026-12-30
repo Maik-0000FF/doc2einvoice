@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The XML of a check, or of the e-invoice a draft was made from, as the
-//! interface draws it: the lines of the document
-//! (`XmlLines`), long tags and values shortened. An attached file stands in an
-//! invoice as one value of megabytes, which nothing could draw; the whole of it
-//! is asked for on its own.
+//! interface draws it: the lines of the document (`XmlLines`), long tags and
+//! values shortened. An attached file stands in an invoice as one value of
+//! megabytes, which nothing could draw; the whole of it is asked for on its own.
 
+use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use doc2einvoice_validation::{Hit, LineKind, LinesError, Place, Position, XmlLines};
@@ -21,10 +21,21 @@ const MOST_HITS: usize = 5000;
 
 /// An XML that is shown, cut into lines at the first look and kept so for the
 /// next one. A copy of it is the same XML, cut once for all.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ShownXml {
     text: Arc<str>,
     cut: Arc<OnceLock<Result<XmlLines, LinesError>>>,
+}
+
+/// Without the content: it takes megabytes.
+impl fmt::Debug for ShownXml {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ShownXml")
+            .field("text", &self.text.len())
+            .field("cut", &self.cut.get().is_some())
+            .finish()
+    }
 }
 
 impl ShownXml {
@@ -67,8 +78,9 @@ pub enum XmlOutcome {
     },
     /// The document is not held any more, as its tab was closed, or has no XML.
     Closed,
-    /// It could not be cut into lines, for a reason that lies in the program:
-    /// what was checked is well-formed.
+    /// It could not be cut into lines. What was checked is well-formed, so that
+    /// the reason lies in the program; the XML a draft file holds need not be,
+    /// where the file was written by another hand.
     Internal,
 }
 
