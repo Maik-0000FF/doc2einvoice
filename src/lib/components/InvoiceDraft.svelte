@@ -841,6 +841,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
       dock?.open('aside');
     },
   });
+
+  /**
+   * Leads to a place in the e-invoice. Where its XML cannot be shown, no view of
+   * it takes the focus: the button that leads back does, so that Escape leads
+   * back from there and stays with the fields elsewhere.
+   */
+  async function leadTo(location: string, back: () => void): Promise<void> {
+    await lead.show(location, back);
+    if (lead.back === back && lead.xml?.kind !== 'lines') {
+      lead.pane?.focusBack();
+    }
+  }
+
+  /**
+   * Leads back from there, once: used, the way is gone, so that Escape does not
+   * bring the list up again and again.
+   */
+  async function leadBack(): Promise<void> {
+    const { back } = lead;
+    lead.forget();
+    // In a narrow window the form gave way to the document.
+    dock?.open('main');
+    await tick();
+    back?.();
+  }
+
   let documentPagesStood = $state.raw<ViewStand>();
   let documentBothStood = $state<SplitAxis>();
   /** The least room of the form and of that pane. */
@@ -972,11 +998,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       void openFilters();
     } else if (action === 'search' && besideAsked()) {
       event.preventDefault();
-      if (invoiceSource === undefined) {
-        void pdfView?.openSearch();
-      } else {
-        void lead.ask().then(() => lead.pane?.openSearch(true));
-      }
+      void (invoiceSource === undefined ? pdfView?.openSearch() : lead.search(true));
     } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
       event.preventDefault();
       void openSearch();
@@ -986,7 +1008,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       lead.pane?.holds(event.target) === true
     ) {
       event.preventDefault();
-      lead.back();
+      void leadBack();
     }
   }
 
@@ -2909,7 +2931,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       focusedKey = undefined;
     }
     if (!pdfShown) {
-      lead.hidden();
+      lead.forget();
     }
   }
 
@@ -3745,7 +3767,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={untakenDialog}
       draft={draftId}
       onplace={(location: string, back: () => void) => {
-        void lead.show(location, back);
+        void leadTo(location, back);
       }}
     />
   {/if}
@@ -3847,11 +3869,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           onview={(draftView: CheckView) => {
             keepArrangement({ draftView });
           }}
-          onxml={() => void lead.ask()}
+          onxml={lead.ask}
           askPages={() => Promise.resolve(draft.pdf === 'drawable' ? draft.pages : null)}
           backLabel={i18n.t('draft.document.back')}
           backHint={i18n.t('draft.document.backHint')}
-          onback={lead.back}
+          onback={lead.back === undefined ? undefined : () => void leadBack()}
           pane={dock}
           {dockTools}
           bind:stood={documentPagesStood}

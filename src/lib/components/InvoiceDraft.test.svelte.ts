@@ -147,6 +147,7 @@ let untakenAnswer: UntakenList | undefined;
 // was asked for.
 let xmlShown = true;
 let xmlAsked = 0;
+let xmlRead: Promise<void> = Promise.resolve();
 
 vi.mock('#lib/ipc/document-xml.ts', () => {
   const line = (kind: string, end: number, head: string, tail = ''): unknown => ({
@@ -162,7 +163,7 @@ vi.mock('#lib/ipc/document-xml.ts', () => {
   return {
     documentXml: () => {
       xmlAsked += 1;
-      return Promise.resolve(
+      return xmlRead.then(() =>
         xmlShown
           ? {
               kind: 'lines',
@@ -758,6 +759,7 @@ describe('InvoiceDraft made from an e-invoice', () => {
   beforeEach(() => {
     xmlShown = true;
     xmlAsked = 0;
+    xmlRead = Promise.resolve();
   });
 
   async function openOf(pdf: Draft['pdf'], slots: DraftSlot[] = [READ_NUMBER]): Promise<void> {
@@ -781,7 +783,10 @@ describe('InvoiceDraft made from an e-invoice', () => {
   const button = (label: string): HTMLButtonElement | undefined =>
     [...target.querySelectorAll('button')].find((each) => each.textContent.trim() === label);
   const tree = (): HTMLElement | null => target.querySelector('.document [role="tree"]');
-  const dialog = (): HTMLElement | null => target.querySelector('dialog[open]');
+  const dialog = (): HTMLDialogElement | null =>
+    target.querySelector<HTMLDialogElement>('dialog[open]');
+  const backButton = (): HTMLElement | null =>
+    target.querySelector(`button[aria-label="${i18n.t('draft.document.back')}"]`);
   const passed = async (): Promise<void> => {
     await vi.runAllTimersAsync();
     flushSync();
@@ -883,6 +888,56 @@ describe('InvoiceDraft made from an e-invoice', () => {
     await escape(tree());
     expect(dialog()).not.toBeNull();
     expect(document.activeElement).toBe(button('Note'));
+    // The way back is used once: the list closed again stays closed.
+    dialog()?.close();
+    await passed();
+    await escape(tree());
+    expect(dialog()).toBeNull();
+    expect(backButton()).toBeNull();
+  });
+
+  it('leads back no more once the document was hidden', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    expect(backButton()).not.toBeNull();
+    component?.togglePdf();
+    flushSync();
+    component?.togglePdf();
+    await passed();
+    await escape(tree());
+    expect(dialog()).toBeNull();
+  });
+
+  it('shows the document at once, and leads to the place when the XML is there', async () => {
+    let answer: () => void = () => undefined;
+    xmlRead = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await openOf('drawable');
+    component?.togglePdf();
+    flushSync();
+    await leadIntoXml();
+    expect(target.querySelector('.document')).not.toBeNull();
+    expect(tree()).toBeNull();
+    answer();
+    await passed();
+    expect(document.activeElement).toBe(tree());
+  });
+
+  it('names the attribute a value stands in', async () => {
+    const at = '/Invoice[1]/File[1]';
+    untakenAnswer = {
+      listed: [
+        { place: at, text: 'hours.pdf' },
+        { place: `${at}/@mimeCode`, text: 'application/pdf' },
+      ],
+      more: 0,
+    };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    expect(button('File')).toBeDefined();
+    expect(button('File › @mimeCode')).toBeDefined();
   });
 
   it('leaves Escape to a field of the form, also where the XML cannot be shown', async () => {
@@ -890,9 +945,11 @@ describe('InvoiceDraft made from an e-invoice', () => {
     await openOf('none');
     await leadIntoXml();
     expect(dialog()).toBeNull();
+    // The button that leads back has the focus, so that the key does as it says.
+    expect(document.activeElement).toBe(backButton());
     await escape(target.querySelector('.draft__form input, .draft__form textarea'));
     expect(dialog()).toBeNull();
-    await escape(target.querySelector('.document button'));
+    await escape(backButton());
     expect(dialog()).not.toBeNull();
   });
 

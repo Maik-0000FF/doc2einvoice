@@ -3,7 +3,7 @@
 
 import { expect, it } from 'vitest';
 
-import { namesOfPlaces, placeNames } from './places.ts';
+import { namesOfPlaces, placeNames, withAttribute } from './places.ts';
 
 // The table of placeNames, row by row.
 it.each([
@@ -58,4 +58,13 @@ it('names the places of thousands of findings at once', () => {
 it('numbers the first of several though no other has a finding', () => {
   const places = ['/Invoice[1]/a:Line[1]/ID[1]', '/Invoice[1]/ID[1]'];
   expect(placeNames(places, ['/Invoice[1]/a:Line[1]'])).toEqual(['Line 1 › ID', 'ID']);
+});
+
+// The table of withAttribute, row by row.
+it.each([
+  ['ID', '/Invoice[1]/ID[1]/@scheme', 'ID › @scheme'],
+  ['ID', '/Invoice[1]/ID[1]', 'ID'],
+  [undefined, '/', undefined],
+])('names the attribute with %s at %s', (name, location, whole) => {
+  expect(withAttribute(name, location)).toBe(whole);
 });

@@ -256,13 +256,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const PANE_PLACES = [
     {
       key: 'pdf',
-      title: 'settings.pdfSection',
+      title: 'settings.draftSection',
       hint: 'settings.pdfSideHint',
       setting: 'pdfPlace',
     },
     {
       key: 'document',
-      title: 'check.document.title',
+      title: 'settings.checkSection',
       hint: 'settings.documentSideHint',
       setting: 'checkPlace',
     },

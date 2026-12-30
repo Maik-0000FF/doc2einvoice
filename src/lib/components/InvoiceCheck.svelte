@@ -193,7 +193,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     if (viewActionOfKey(event) === 'search') {
       event.preventDefault();
-      void lead.open().then(() => lead.pane?.openSearch());
+      void lead.search();
     } else if (event.key === KEY.Escape && lead.back !== undefined && leadsBack(event.target)) {
       event.preventDefault();
       void backToFinding();
@@ -371,7 +371,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     embedded={check?.embedded === true}
     xml={lead.xml}
     missed={lead.missed}
-    onxml={() => void lead.ask()}
+    onxml={lead.ask}
     initialView={settings.shown.checkView}
     onview={(checkView: CheckView) => {
       keepArrangement({ checkView });

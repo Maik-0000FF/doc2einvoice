@@ -31,6 +31,7 @@ export interface ShownDocument {
   readonly openSearch: (byPointer?: boolean) => Promise<void>;
   readonly showXml: () => Promise<void>;
   readonly focusXml: () => Promise<void>;
+  readonly focusBack: () => void;
   readonly holds: (target: EventTarget | null) => boolean;
 }
 
@@ -78,19 +79,26 @@ export class DocumentLead {
     return this.#asked;
   };
 
-  /** Shows the document, wherever it was: hidden, folded or not read yet. */
-  async open(): Promise<void> {
-    await this.ask();
+  /**
+   * Opens the search of the document, shown first where it is hidden or folded;
+   * the XML is read only where that is searched.
+   */
+  async search(byPointer = false): Promise<void> {
     await this.#owner.open();
     await tick();
+    await this.pane?.openSearch(byPointer);
   }
 
   /** Leads to a place of the XML; `back` leads back from there. */
   async show(location: string, back: () => void): Promise<void> {
     this.back = back;
     this.missed = undefined;
-    await this.open();
+    // The pane first: a large XML takes a while, and is waited for there.
+    await this.#owner.open();
+    await tick();
     await this.pane?.showXml();
+    await this.ask();
+    await tick();
     const place = await documentXmlPlace(this.#owner.id(), location).catch(() => null);
     // Another place was asked for meanwhile, or this one is forgotten.
     if (this.back !== back || this.xml?.kind !== 'lines') {

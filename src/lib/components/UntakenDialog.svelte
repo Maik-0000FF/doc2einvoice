@@ -17,7 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Each place is a button that leads to it in the document beside the draft: the
   // dialog gives way, and opens again at the same row once led back.
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
-  import { namesOfPlaces } from '#lib/check/places.ts';
+  import { namesOfPlaces, withAttribute } from '#lib/check/places.ts';
   import { documentXmlRepeated } from '#lib/ipc/document-xml.ts';
   import { draftUntaken } from '#lib/ipc/draft-invoice.ts';
 
@@ -97,7 +97,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet placeCell(row: Row)}
-  <PlaceCell location={row.location} name={names.get(row)} onplace={leadTo} />
+  <PlaceCell
+    location={row.location}
+    name={withAttribute(names.get(row), row.location)}
+    onplace={leadTo}
+  />
 {/snippet}
 {#snippet textCell(row: Row)}{row.text}{/snippet}
 

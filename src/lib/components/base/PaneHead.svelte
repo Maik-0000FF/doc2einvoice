@@ -19,6 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     grab,
     dragging = false,
     middle,
+    middleWhole = false,
     tools,
     below,
   }: {
@@ -43,6 +44,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     dragging?: boolean;
     /** What stands between the name and the tools, taking the room they leave. */
     middle?: Snippet | undefined;
+    /**
+     * Whether that keeps its width, so that the name is cut short first; what
+     * can do with less room, as tools that fold into a menu, does without.
+     */
+    middleWhole?: boolean;
     tools: Snippet;
     below?: Snippet | undefined;
   } = $props();
@@ -88,7 +94,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </Tooltip>
   {/if}
   {#if middle !== undefined}
-    <div class="pane-title__middle">{@render middle()}</div>
+    <div class="pane-title__middle" class:pane-title__middle--whole={middleWhole}>
+      {@render middle()}
+    </div>
   {/if}
   <div class="pane-title__tools">{@render tools()}</div>
 </div>
@@ -134,6 +142,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: 1;
     min-width: 0;
+  }
+
+  .pane-title__middle--whole {
+    flex: 1 0 auto;
   }
 
   .pane-title__dots {
