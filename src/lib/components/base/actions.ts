@@ -58,6 +58,7 @@ export const MAC_OS = typeof navigator !== 'undefined' && navigator.userAgent.in
 const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
   [KEY.PageUp]: 'action.keyPageUp',
   [KEY.PageDown]: 'action.keyPageDown',
+  [KEY.Enter]: 'action.keyEnter',
   [KEY.Home]: 'action.keyHome',
   [KEY.End]: 'action.keyEnd',
   [KEY.Insert]: 'action.keyInsert',

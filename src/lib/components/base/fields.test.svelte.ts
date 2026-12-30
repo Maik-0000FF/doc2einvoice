@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   FIELD_VALUE_ATTRIBUTE,
+  holdsLineBreak,
+  isTextInput,
   keepsUndo,
+  withLineBreaks,
   RETYPING_ATTRIBUTE,
   TYPING_ATTRIBUTE,
   fieldPosition,
@@ -198,6 +201,41 @@ describe('keepsUndo', () => {
   ] as const)('%s', (_case, focused, undoes, redoes) => {
     expect(keepsUndo(focused, 'undo')).toBe(undoes);
     expect(keepsUndo(focused, 'redo')).toBe(redoes);
+  });
+});
+
+describe('isTextInput', () => {
+  it.each([
+    ['a field of one line', 'input', { type: 'text' }, true],
+    ['a search', 'input', { type: 'search' }, true],
+    ['a field of several lines', 'textarea', {}, true],
+    ['a checkbox', 'input', { type: 'checkbox' }, false],
+    ['a button', 'button', {}, false],
+  ])('%s', (_case, name, attributes, typed) => {
+    const element = document.createElement(name);
+    for (const [attribute, value] of Object.entries(attributes)) {
+      element.setAttribute(attribute, value);
+    }
+    expect(isTextInput(element)).toBe(typed);
+  });
+
+  it('nothing, or the document', () => {
+    expect(isTextInput(null)).toBe(false);
+    expect(isTextInput(document)).toBe(false);
+  });
+});
+
+describe('the line breaks of a text', () => {
+  it.each([
+    ['a\nb', true, 'a|b'],
+    ['a\r\nb', true, 'a|b'],
+    ['a\rb', true, 'a|b'],
+    ['a\n\r\n\rb', true, 'a|||b'],
+    ['a b', false, 'a b'],
+    ['', false, ''],
+  ])('%j', (text, holds, written) => {
+    expect(holdsLineBreak(text)).toBe(holds);
+    expect(withLineBreaks(text, '|')).toBe(written);
   });
 });
 

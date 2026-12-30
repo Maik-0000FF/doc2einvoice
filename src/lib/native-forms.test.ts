@@ -24,9 +24,9 @@
 // | `title` inside `<svg>`                         | yes: the name of a drawing, |
 // |                                                | never shown as a hint here  |
 //
-// Attributes spread onto an element cannot be read here: the one component
-// that spreads them, `Overlay.svelte`, takes no `title` by its type, which
-// the check of the types holds. A test file is no component and is not read.
+// Attributes spread onto an element cannot be read here: `Overlay.svelte`
+// takes no `title` by its type, which the check of the types holds, and
+// `TextField.svelte` spreads what it lists itself. A test file is no component and is not read.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

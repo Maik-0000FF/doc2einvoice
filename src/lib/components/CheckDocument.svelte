@@ -47,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { keysOf, MAC_OS } from './base/actions.ts';
   import Button from './base/Button.svelte';
   import type { DockedPane } from './base/dock.ts';
+  import { isTextInput } from './base/fields.ts';
   import { KEY } from './base/keys.ts';
   import Note from './base/Note.svelte';
   import PaneHead from './base/PaneHead.svelte';
@@ -258,7 +259,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | elsewhere                                 | no                            |
    */
   export function leadsBack(target: EventTarget | null): boolean {
-    if (target instanceof HTMLInputElement) {
+    if (isTextInput(target)) {
       return false;
     }
     const here = target instanceof Node && root?.contains(target) === true;

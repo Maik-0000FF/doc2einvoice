@@ -791,6 +791,28 @@ mod tests {
         Ok(())
     }
 
+    /// The line breaks of a text are part of it, also one at its end, as the
+    /// line of a discount in the payment terms has it, and as another system
+    /// writes them.
+    #[test]
+    fn the_line_breaks_of_a_text_are_read_as_they_were_written() -> std::io::Result<()> {
+        let mut saved = sample();
+        for (term, text) in [
+            (
+                bt::PAYMENT_TERMS,
+                "30 days\n#SKONTO#TAGE=14#PROZENT=2.00#\n",
+            ),
+            (bt::BUYER_NAME, "Mr\r\nMax"),
+        ] {
+            saved
+                .draft
+                .entries
+                .push(Entry::new(term, text, Origin::User));
+        }
+        assert_eq!(read(&write(&saved)?, LARGEST_PDF), Ok(saved));
+        Ok(())
+    }
+
     #[test]
     fn the_tax_law_chosen_is_read_as_it_was_written() -> std::io::Result<()> {
         for tax_law in [TaxLawChoice::Country("DE"), TaxLawChoice::Unchecked] {

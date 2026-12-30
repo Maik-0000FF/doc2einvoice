@@ -20,6 +20,7 @@ const field = (value: string, start: number, end: number, readOnly = false): Fie
   start,
   end,
   readOnly,
+  severalLines: false,
 });
 
 const VALUE = 'RE-2024-17';
@@ -140,6 +141,15 @@ describe('an edit of the menu', () => {
   it('pastes each line break as a space, as the field holds one line', () => {
     expect(edited('paste', field('', 0, 0), 'a\nb\r\nc\rd')).toEqual({
       value: 'a b c d',
+      start: 7,
+      end: 7,
+    });
+  });
+
+  it('pastes each line break as a line feed into a field of several lines', () => {
+    const several = { ...field('', 0, 0), severalLines: true };
+    expect(edited('paste', several, 'a\nb\r\nc\rd')).toEqual({
+      value: 'a\nb\nc\nd',
       start: 7,
       end: 7,
     });

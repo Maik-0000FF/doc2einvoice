@@ -81,7 +81,10 @@ describe('shortValue', () => {
     ['short', 'RE-1', 'RE-1'],
     ['long', 'a'.repeat(40), `${'a'.repeat(32)}…`],
     ['cut after a space', `${'a'.repeat(31)} bcd`, `${'a'.repeat(31)}…`],
-    ['over several lines', 'one\n  two', 'one two'],
+    ['over several lines', 'one\n  two', 'one ↵ two'],
+    ['another line break', 'one\r\ntwo\rthree', 'one ↵ two ↵ three'],
+    ['a line break at its end', 'one\n', 'one ↵'],
+    ['spaces without a break', 'one \t two', 'one two'],
   ])('%s', (_case, value, shown) => {
     expect(shortValue(value)).toBe(shown);
   });

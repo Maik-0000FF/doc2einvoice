@@ -33,6 +33,7 @@ import {
   pageOf,
   placeOf,
   codeListKey,
+  linesOf,
   exampleOf,
   codesInOrder,
   isSystemNamedList,
@@ -55,6 +56,26 @@ import {
   type SaveAllResult,
   type SavedAll,
 } from './summary.ts';
+
+// The table of linesOf (summary.ts), row by row.
+it.each([
+  ['BT-20', 'text', 'several'],
+  ['BT-22', 'text', 'several'],
+  ['BT-127', 'text', 'several'],
+  ['BT-154', 'text', 'several'],
+  ['BT-27', 'text', 'asNeeded'],
+  ['BT-1', 'identifier', 'one'],
+  ['BT-13', 'documentReference', 'one'],
+  ['BT-3', 'code', 'one'],
+  ['BT-2', 'date', 'one'],
+  ['BT-112', 'amount', 'one'],
+] as const)('gives the field of %s, of type %s, the lines "%s"', (identifier, dataType, lines) => {
+  expect(linesOf({ identifier, dataType })).toBe(lines);
+});
+
+it('gives the field of no term one line', () => {
+  expect(linesOf(null)).toBe('one');
+});
 
 // One of every reason no invoice is read from a file. A reason the core gains
 // does not compile in `draftRefusalMessage` before it is added there.

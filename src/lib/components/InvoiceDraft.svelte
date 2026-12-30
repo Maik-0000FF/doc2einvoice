@@ -186,6 +186,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     codeListOf,
     embeddedNoteMessages,
     HISTORY_NOTE_TEXT,
+    linesOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
     stepFailureMessage,
@@ -281,6 +282,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusFieldAt,
     focusMarkedField,
     showMarkedField,
+    holdsLineBreak,
+    LINES_ACTIONS,
     nextFieldOf,
     REQUIRED_MARK,
   } from './base/fields.ts';
@@ -3086,9 +3089,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (slot.term === null) {
       return undefined;
     }
-    const parts = [i18n.description(slot.term.identifier), placeholderOf(slot)].filter(
-      (part) => part !== undefined,
-    );
+    const lines = linesOf(slot.term);
+    const several =
+      lines === 'several' ||
+      (lines === 'asNeeded' && slot.entries.some((entry) => holdsLineBreak(entry.text)));
+    const parts = [
+      i18n.description(slot.term.identifier),
+      placeholderOf(slot),
+      several
+        ? i18n.t('draft.field.lines', { keys: keysOf(LINES_ACTIONS.apply, say, MAC_OS) ?? '' })
+        : undefined,
+    ].filter((part) => part !== undefined);
     return parts.length === 0 ? undefined : parts.join('\n');
   }
 
@@ -3435,6 +3446,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         forgetRefusal(slot);
       }}
       hint={hintOf(slot)}
+      lines={linesOf(slot.term)}
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
@@ -4091,8 +4103,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--icon-button-gap);
   }
 
+  /* A value read keeps its line breaks. */
   .draft__candidate {
     align-items: center;
+    white-space: pre-line;
     min-height: var(--field-note-height);
   }
 </style>

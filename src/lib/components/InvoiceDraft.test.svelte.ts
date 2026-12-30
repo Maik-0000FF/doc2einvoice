@@ -2272,6 +2272,40 @@ describe('InvoiceDraft and the scheme of a value', () => {
   });
 });
 
+describe('InvoiceDraft and the lines of its fields', () => {
+  /** A place of a text, holding a value. */
+  function textSlot(number: number, text: string): DraftSlot {
+    const [entry] = READ_NUMBER.entries;
+    if (entry === undefined) {
+      throw new Error('No value to take after');
+    }
+    const term = { identifier: `BT-${String(number)}`, dataType: 'text' as const };
+    return { ...READ_NUMBER, number, term, entries: [{ ...entry, term, text }] };
+  }
+
+  const controlOf = (number: number): Element | null =>
+    target.querySelector(`[data-field="${String(number)}"] [data-field-value]`);
+
+  it('gives running text several lines, and another text once it has a break', async () => {
+    answers.push(
+      drafted(62, 1, [
+        READ_NUMBER,
+        textSlot(20, '30 days'),
+        textSlot(27, 'Sample GmbH'),
+        textSlot(44, 'Mr\nMax'),
+      ]),
+    );
+    prepare({ target });
+    flushSync();
+    await readNext();
+    expect(controlOf(20)).toBeInstanceOf(HTMLTextAreaElement);
+    expect(controlOf(27)).toBeInstanceOf(HTMLInputElement);
+    expect(controlOf(44)).toBeInstanceOf(HTMLTextAreaElement);
+    expect((controlOf(44) as HTMLTextAreaElement).value).toBe('Mr\nMax');
+    expect(controlOf(1)).toBeInstanceOf(HTMLInputElement);
+  });
+});
+
 describe('InvoiceDraft and what can be added to it', () => {
   const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
   /** The name of the seller, in its group. */

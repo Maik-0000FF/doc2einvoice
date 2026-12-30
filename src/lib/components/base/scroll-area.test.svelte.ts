@@ -14,11 +14,18 @@
 // | always                              | content                             |
 // | attached to one that keeps it as    | none while the content fits, then   |
 // | needed                              | as wide as the bar, then none again |
+// | told that its content is another    | the bar shown and the thumb sized,  |
+// |                                     | without a scroll                    |
 // | detached                            | the bar gone, the area as before    |
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SCROLL_AREA_ATTRIBUTE, SCROLLING_ATTRIBUTE, scrollArea } from './scroll-area.ts';
+import {
+  contentChanged,
+  SCROLL_AREA_ATTRIBUTE,
+  SCROLLING_ATTRIBUTE,
+  scrollArea,
+} from './scroll-area.ts';
 
 const VIEW = 100;
 const LINGER = 800;
@@ -80,6 +87,15 @@ describe('scrollArea', () => {
     expect(thumb()?.style.transform).toBe('translateY(75px)');
     expect(bar()?.hasAttribute(SCROLLING_ATTRIBUTE)).toBe(true);
     vi.advanceTimersByTime(LINGER);
+    expect(bar()?.hasAttribute(SCROLLING_ATTRIBUTE)).toBe(false);
+  });
+
+  it('follows a content no size tells of, once told', () => {
+    content = 4 * VIEW;
+    expect(bar()?.hidden).toBe(true);
+    contentChanged(area);
+    expect(bar()?.hidden).toBe(false);
+    expect(thumb()?.style.height).toBe('25px');
     expect(bar()?.hasAttribute(SCROLLING_ATTRIBUTE)).toBe(false);
   });
 

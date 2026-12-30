@@ -37,7 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     say,
   }: {
     /** The field the menu belongs to and edits. */
-    field: HTMLInputElement | undefined;
+    field: HTMLInputElement | HTMLTextAreaElement | undefined;
     /** Its text can be read and selected, not changed. */
     readOnly?: boolean;
     say: Say;
@@ -54,12 +54,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const entries = $derived(asked === undefined ? [] : textEntries(asked, pasted, say, MAC_OS));
 
   // Opens the menu at once, and offers Paste once the clipboard is read.
-  async function open(at: HTMLInputElement): Promise<void> {
+  async function open(at: HTMLInputElement | HTMLTextAreaElement): Promise<void> {
     const text: FieldText = {
       value: at.value,
       start: at.selectionStart ?? 0,
       end: at.selectionEnd ?? 0,
       readOnly: readOnly || at.readOnly,
+      severalLines: at instanceof HTMLTextAreaElement,
     };
     pasted = null;
     flushSync(() => {
@@ -94,7 +95,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // made as the web view makes one typed, so that Ctrl+Z takes it back and
   // the owner hears of it as of one typed; where the web view cannot, the
   // text is set, and the owner still hears of it.
-  async function choose(edit: TextEdit, text: FieldText, at: HTMLInputElement): Promise<void> {
+  async function choose(
+    edit: TextEdit,
+    text: FieldText,
+    at: HTMLInputElement | HTMLTextAreaElement,
+  ): Promise<void> {
     const result = edited(edit, text, pasted ?? '');
     if (result.copied !== undefined) {
       const kept = await copyText(result.copied).catch(() => false);
@@ -122,7 +127,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (at === undefined) {
       return;
     }
-    const onmenu = (event: MouseEvent): void => {
+    const onmenu = (event: Event): void => {
       if (at.disabled) {
         return;
       }

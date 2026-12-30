@@ -6,6 +6,7 @@
 // number changed".
 
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import { withLineBreaks } from '#lib/components/base/fields.ts';
 import { LETTERS } from '#lib/i18n/format.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { FolderView } from '#lib/ipc/bindings/FolderView.ts';
@@ -127,6 +128,9 @@ const VALUE_SHOWN = 32;
 
 /** What stands for the rest of a value cut short. */
 const CUT = '…';
+
+/** What stands for a line break in a value shown on one line. */
+const BREAK = '↵';
 
 /** How the names of terms and groups are had, in the language shown. */
 export interface StepNames {
@@ -260,10 +264,11 @@ export function historyEntries(
  * | -------------------------------------- | --------------------------------- |
  * | short                                  | whole                             |
  * | longer than there is room for          | its beginning, the rest as "…"    |
- * | over several lines                     | on one line                       |
+ * | over several lines                     | on one line, each break as "↵":   |
+ * |                                        | a change of a break alone shows   |
  */
 export function shortValue(value: string): string {
-  const line = value.replace(/\s+/gu, ' ').trim();
+  const line = withLineBreaks(value, ` ${BREAK} `).replace(/\s+/gu, ' ').trim();
   const characters = Array.from(LETTERS.segment(line), (each) => each.segment);
   return characters.length <= VALUE_SHOWN
     ? line
