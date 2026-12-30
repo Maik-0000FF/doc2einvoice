@@ -12,7 +12,7 @@ use doc2einvoice_model::{
 };
 use doc2einvoice_syntax::{UblDocument, write_cii, write_ubl};
 use doc2einvoice_validation::{Profile, Validator};
-use support::{BUSINESS_PROCESS, CREDIT_NOTE, EN16931, XRECHNUNG, findings, findings_of};
+use support::{BUSINESS_PROCESS, CREDIT_NOTE, DISCOUNT, EN16931, XRECHNUNG, findings, findings_of};
 
 /// The kind of invoice that is a commercial invoice (UNTDID 1001).
 const INVOICE: &str = "380";
@@ -170,7 +170,6 @@ fn an_invoice_from_a_draft_conforms_to_xrechnung() {
 #[test]
 fn the_line_of_a_discount_passes_the_rule_as_it_is_typed() {
     const RULE: &str = "BR-DE-18";
-    const DISCOUNT: &str = "#SKONTO#TAGE=14#PROZENT=2.00#";
     let profile = InvoiceProfile {
         specification: XRECHNUNG,
         business_process: Some(BUSINESS_PROCESS),
@@ -193,6 +192,7 @@ fn the_line_of_a_discount_passes_the_rule_as_it_is_typed() {
         ("Ref #1#\n".to_owned(), true),
         ("30 Tage".to_owned(), true),
         (format!("{DISCOUNT}\nRef #1# bis Ende"), false),
+        (format!("{DISCOUNT}\r{DISCOUNT}"), false),
         ("#a#".to_owned(), false),
         ("# 1 Zahlbar".to_owned(), false),
     ];

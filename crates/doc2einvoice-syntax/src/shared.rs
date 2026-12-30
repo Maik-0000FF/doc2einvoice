@@ -21,11 +21,9 @@ use crate::xml::{Attribute, optional_attribute};
 /// discount for paying early, as in `#SKONTO#TAGE=14#PROZENT=2.00#`.
 const TERMS_LINE_MARK: char = '#';
 
-/// What ends a line in XML. A carriage return that is written is read as a
-/// line feed.
-const LINE_ENDS: [char; 2] = ['\r', '\n'];
-
-/// The line break the rule on the lines of a discount asks for (BR-DE-18).
+/// What ends a line of the payment terms, and what the rule on the lines of a
+/// discount asks for behind the last one (BR-DE-18). A carriage return alone
+/// ends none: it is written as a character of its own, and stays one.
 pub(crate) const TERMS_BREAK: char = '\n';
 
 /// Whether the rule on the lines of a discount (BR-DE-18) looks for a line
@@ -39,17 +37,24 @@ pub(crate) const TERMS_BREAK: char = '\n';
 /// | `#SKONTO#TAGE=14#PROZENT=2.00#`           | yes                            |
 /// | the same behind other lines, or two of    | yes                            |
 /// | them                                      |                                |
+/// | the same with a carriage return before    | yes                            |
+/// | each line break                           |                                |
 /// | such a line, then `Ref #1#`               | yes                            |
+/// | two such lines, a carriage return alone   | yes, though they stay refused: |
+/// | between them                              | the rule reads them as one     |
 /// | `#a#`                                     | yes, though it stays refused   |
 /// | such a line, then `30 Tage`               | no: a break is there already   |
 /// | such a line, then `Ref #1# bis Ende`      | no: none at the end would help |
 /// | `Ref #1#` alone                           | no: no line begins with a mark |
-/// | such a line behind a no-break space       | no: it is part of the line     |
+/// | `30 Tage`, a carriage return alone, such  | no: the line begins with       |
+/// | a line                                    | `30 Tage`                      |
+/// | such a line, a no-break space before or   | no: it is part of the line     |
+/// | behind it                                 |                                |
 /// | `# 1 Zahlbar`, `Los #`, `#`               | no: not two marks              |
 /// | `##`                                      | no: nothing between them       |
 /// | empty or blank                            | no                             |
 pub(crate) fn asks_for_break(terms: &str) -> bool {
-    let mut lines = terms.trim_matches(WHITE_SPACE).split(LINE_ENDS);
+    let mut lines = terms.trim_matches(WHITE_SPACE).split(TERMS_BREAK);
     let begins = lines.clone().any(|line| {
         line.trim_start_matches(WHITE_SPACE)
             .starts_with(TERMS_LINE_MARK)
@@ -363,14 +368,15 @@ mod tests {
             (DISCOUNT.to_owned(), true),
             (format!("\n {DISCOUNT}  \n "), true),
             (format!("30 Tage\n{DISCOUNT}"), true),
-            (format!("30 Tage\r{DISCOUNT}"), true),
-            (format!("30 Tage\r\n{DISCOUNT}\r\n"), true),
             (format!("{DISCOUNT}\n{DISCOUNT}"), true),
+            (format!("30 Tage\r\n{DISCOUNT}\r\n"), true),
             (format!("{DISCOUNT}\nRef #1#"), true),
+            (format!("{DISCOUNT}\r{DISCOUNT}"), true),
             ("#a#".to_owned(), true),
             (format!("{DISCOUNT}\n30 Tage"), false),
             (format!("{DISCOUNT}\nRef #1# bis Ende"), false),
             ("Ref #1#".to_owned(), false),
+            (format!("30 Tage\r{DISCOUNT}"), false),
             (format!("\u{A0}{DISCOUNT}"), false),
             (format!("{DISCOUNT}\u{A0}"), false),
             ("# 1 Zahlbar".to_owned(), false),

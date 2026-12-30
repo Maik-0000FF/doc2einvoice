@@ -7,7 +7,7 @@
 //! Where a value stands is told by the [`bindings`](crate::bindings), the same
 //! table the written documents are held to. A value is taken as the document
 //! writes it, without the white space around it but for one line break of the
-//! payment terms ([`ends_with_terms_line`]): a sum that is wrong or a day
+//! payment terms ([`shared::asks_for_break`]): a sum that is wrong or a day
 //! that does not exist is for the user to see, not for the reader to mend. Only
 //! the form changes where a draft writes the same value otherwise ([`day`],
 //! [`number`], and the code for the VAT point of CII).

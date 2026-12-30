@@ -34,6 +34,10 @@ pub const XRECHNUNG: &str = Profile::XRechnung.specification_identifier();
 /// The business process the program gives an XRechnung (BT-23).
 pub const BUSINESS_PROCESS: &str = PEPPOL_BILLING_PROCESS;
 
+/// A line of the payment terms (BT-20) that states a discount for paying
+/// early, as XRechnung writes it.
+pub const DISCOUNT: &str = "#SKONTO#TAGE=14#PROZENT=2.00#";
+
 /// A credit note (UNTDID 1001).
 pub const CREDIT_NOTE: &str = "381";
 
