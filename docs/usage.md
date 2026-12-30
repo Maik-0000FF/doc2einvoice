@@ -154,8 +154,8 @@ is demanded changes with it. As long as problems are counted there, the draft
 does not become an invoice.
 
 The fields can be filtered: to those with a problem, to those that were changed,
-and, in a draft from the printed text, by the page their value stands on. The form says how many fields the
-filters hide, and how many of them have a problem.
+and, in a draft from the printed text, by the page their value stands on. The form
+says how many fields the filters hide, and how many of them have a problem.
 
 The form is made of rows, one for each section. A row opens and closes with a
 click, and the rows within it with it; closed, it shows its main values and names

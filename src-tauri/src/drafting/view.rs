@@ -377,7 +377,7 @@ pub struct InvoiceSourceView {
 }
 
 impl InvoiceSourceView {
-    fn of(invoice: &InvoiceSource, held: &Held, numbering: &Numbering) -> Self {
+    fn of(invoice: &InvoiceSource, held: &Held) -> Self {
         Self {
             attachments: invoice.attachments(),
             others: invoice.others_untaken(),
@@ -385,49 +385,39 @@ impl InvoiceSourceView {
                 .specification_replaced(held.profile)
                 .map(str::to_owned),
             test: invoice.is_test(),
-            grouping_lines: grouping_lines(invoice, held, numbering),
+            grouping_lines: grouping_lines(invoice, held),
         }
     }
 }
 
 /// The lines that hold the amounts of others, each once, by the identifiers the
-/// e-invoice gives them, as long as both stand in the draft: a line keeps its
-/// number among those of the e-invoice as its identifier in the draft, whatever
-/// was deleted before it.
+/// e-invoice gives them, as long as both stand in the draft. A line is known by
+/// the identifier read there (BT-126), which its draft file keeps as well,
+/// whatever became of the history.
 ///
 /// | The draft                                      | Named |
 /// |------------------------------------------------|-------|
 /// | has the line and one of its parts              | yes   |
-/// | the same, the identifier of the line edited    | yes, by the one of the e-invoice |
+/// | the same, the identifier of either edited      | yes, by the one of the e-invoice |
 /// | the line deleted, or all its parts             | no    |
-fn grouping_lines(invoice: &InvoiceSource, held: &Held, numbering: &Numbering) -> Vec<String> {
-    let parts = invoice.parts_of_lines();
-    if parts.is_empty() {
+/// | the same, saved and opened again               | the same |
+fn grouping_lines(invoice: &InvoiceSource, held: &Held) -> Vec<String> {
+    if invoice.parts().is_empty() {
         return Vec::new();
     }
-    let at = |index: usize| {
-        vec![Occurrence {
-            group: bg::LINE,
-            index,
-        }]
-    };
-    let lines: BTreeSet<usize> = held
+    let lines: BTreeSet<Occurrence> = held
         .draft
         .entries
         .iter()
         .map(|entry| &entry.within)
         .chain(held.added.iter().map(|slot| &slot.within))
-        .filter_map(|within| within.first().filter(|first| first.group == bg::LINE))
-        .map(|first| first.index)
+        .filter_map(|within| within.first().copied())
+        .filter(|first| first.group == bg::LINE)
         .collect();
-    let standing: BTreeSet<OccurrenceId> = lines
-        .iter()
-        .flat_map(|index| numbering.ids_of(&at(*index)))
-        .collect();
-    let as_read = |index: usize| {
+    let as_read = |line: Occurrence| {
         let place = Slot {
             term: bt::INVOICE_LINE_IDENTIFIER,
-            within: at(index),
+            within: vec![line],
         };
         let read = held.read.get(&place).into_iter().flatten().next();
         let now = || {
@@ -436,13 +426,14 @@ fn grouping_lines(invoice: &InvoiceSource, held: &Held, numbering: &Numbering) -
         };
         read.or_else(now).map(|entry| entry.text.as_str())
     };
-    let identifiers: BTreeSet<&str> = lines.iter().filter_map(|index| as_read(*index)).collect();
+    let standing: BTreeSet<&str> = lines.into_iter().filter_map(as_read).collect();
     let mut named = BTreeSet::new();
-    parts
-        .into_iter()
-        .filter(|(number, _)| standing.contains(number))
-        .filter(|(_, whole)| identifiers.contains(whole) && named.insert(*whole))
-        .map(|(_, whole)| whole.to_owned())
+    invoice
+        .parts()
+        .iter()
+        .filter(|part| standing.contains(&*part.line) && standing.contains(&*part.whole))
+        .filter(|part| named.insert(&part.whole))
+        .map(|part| part.whole.clone())
         .collect()
 }
 
@@ -803,7 +794,7 @@ impl InvoiceDraft {
             made_from_invoice: held
                 .source
                 .invoice()
-                .map(|invoice| InvoiceSourceView::of(invoice, held, &numbering)),
+                .map(|invoice| InvoiceSourceView::of(invoice, held)),
             tax_law: asked.law.clone(),
         };
         draft.identified(&numbering)

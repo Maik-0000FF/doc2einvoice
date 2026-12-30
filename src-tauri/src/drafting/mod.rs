@@ -230,12 +230,12 @@ fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
         return Err(DraftRefusal::InvoiceTooLarge);
     }
     let profile = Profile::suggested_for(read.specification.as_deref());
-    let source = Source::Invoice(Arc::new(InvoiceSource {
-        xml: document.xml(),
-        pdf: document.pdf.clone(),
-        specification: read.specification,
-        untaken: read.untaken,
-    }));
+    let source = Source::Invoice(Arc::new(InvoiceSource::new(
+        document.xml(),
+        document.pdf.clone(),
+        read.specification,
+        read.untaken,
+    )));
     let mut held = beside_its_pages(path, document.file_name.clone(), source, read.draft);
     held.profile = profile;
     let held = held.with_nothing_unsaved();
@@ -2849,7 +2849,7 @@ mod tests {
                     .grouping_lines,
             )
         };
-        // A line by its identifier, which is its number in the e-invoice.
+        // A line by its identifier in the draft.
         let at = |line: usize| {
             vec![super::numbering::Named {
                 group: doc2einvoice_model::bg::LINE,
@@ -2888,6 +2888,69 @@ mod tests {
         assert_eq!(named(), whole, "a part is left");
         discard(3);
         assert_eq!(named(), Some(Vec::new()), "no part is left");
+        Ok(())
+    }
+
+    /// The lines are told apart by what was read of them, also where the draft
+    /// file keeps no history, and with it no count of the lines that are gone.
+    #[test]
+    fn lines_that_sum_up_others_are_named_the_same_once_opened_again() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let line = |id: &str, whole: &str| {
+            let whole = if whole.is_empty() {
+                String::new()
+            } else {
+                format!("<ram:ParentLineID>{whole}</ram:ParentLineID>")
+            };
+            format!(
+                "<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument>\
+                 <ram:LineID>{id}</ram:LineID>{whole}\
+                 </ram:AssociatedDocumentLineDocument></ram:IncludedSupplyChainTradeLineItem>"
+            )
+        };
+        let lines = [("A", ""), ("A1", "A"), ("A2", "A"), ("B", ""), ("B1", "B")];
+        let lines = lines.map(|(id, whole)| line(id, whole)).concat();
+        let content = format!(
+            "<rsm:CrossIndustryInvoice \
+             xmlns:rsm=\"urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100\" \
+             xmlns:ram=\"urn:un:unece:uncefact:data:standard:\
+             ReusableAggregateBusinessInformationEntity:100\">\
+             <rsm:SupplyChainTradeTransaction>{lines}</rsm:SupplyChainTradeTransaction>\
+             </rsm:CrossIndustryInvoice>"
+        );
+        for with_history in [true, false] {
+            let session = DraftSession::default();
+            let path = written(&directory, "invoice.xml", content.as_bytes())?;
+            let id = id_of(drafted_from(&session, &path));
+            let named = |id: DocumentId| {
+                let held = session.held(id)?;
+                Some(
+                    super::described(id, &held)
+                        .made_from_invoice?
+                        .grouping_lines,
+                )
+            };
+            assert_eq!(named(id), Some(vec!["A".to_owned(), "B".to_owned()]));
+            for line in [1, 2] {
+                let group = super::edit::NamedGroup {
+                    group: doc2einvoice_model::bg::LINE,
+                    within: vec![super::numbering::Named {
+                        group: doc2einvoice_model::bg::LINE,
+                        index: line,
+                        id: Some(line),
+                    }],
+                };
+                let _outcome = super::discard_group(&session, id, &group);
+            }
+            let left = Some(vec!["B".to_owned()]);
+            assert_eq!(named(id), left);
+            let file = directory.path().join("draft.d2e");
+            let saved = super::save_draft(&session, id, &file, with_history);
+            assert!(matches!(saved, SaveOutcome::Saved { .. }));
+            session.let_go(id);
+            let again = id_of(draft_file(&session, Some(&file)));
+            assert_eq!(named(again), left, "with its history: {with_history}");
+        }
         Ok(())
     }
 

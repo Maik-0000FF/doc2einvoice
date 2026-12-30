@@ -47,7 +47,7 @@ pub(super) const APPLICABLE_TRADE_SETTLEMENT_FINANCIAL_CARD: &str =
     "ram:ApplicableTradeSettlementFinancialCard";
 pub(super) const APPLICABLE_TRADE_TAX: &str = "ram:ApplicableTradeTax";
 pub(super) const APPLIED_TRADE_ALLOWANCE_CHARGE: &str = "ram:AppliedTradeAllowanceCharge";
-pub(super) const ASSOCIATED_DOCUMENT_LINE_DOCUMENT: &str = "ram:AssociatedDocumentLineDocument";
+pub(crate) const ASSOCIATED_DOCUMENT_LINE_DOCUMENT: &str = "ram:AssociatedDocumentLineDocument";
 pub(crate) const ATTACHMENT_BINARY_OBJECT: &str = "ram:AttachmentBinaryObject";
 pub(super) const BASIS_AMOUNT: &str = "ram:BasisAmount";
 pub(crate) const BASIS_QUANTITY: &str = "ram:BasisQuantity";
@@ -103,7 +103,10 @@ pub(super) const INVOICE_CURRENCY_CODE: &str = "ram:InvoiceCurrencyCode";
 pub(super) const INVOICE_REFERENCED_DOCUMENT: &str = "ram:InvoiceReferencedDocument";
 pub(super) const ISSUE_DATE_TIME: &str = "ram:IssueDateTime";
 pub(super) const ISSUER_ASSIGNED_ID: &str = "ram:IssuerAssignedID";
-pub(super) const LINE_ID: &str = "ram:LineID";
+pub(crate) const LINE_ID: &str = "ram:LineID";
+/// The line a line is a part of, which the extensions of the standard know; it
+/// is only read.
+pub(crate) const LOCAL_PARENT_LINE_ID: &str = "ParentLineID";
 pub(super) const LINE_ONE: &str = "ram:LineOne";
 pub(super) const LINE_THREE: &str = "ram:LineThree";
 pub(super) const LINE_TOTAL_AMOUNT: &str = "ram:LineTotalAmount";

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use doc2einvoice_model::{DraftSource, bt};
-use doc2einvoice_syntax::Untaken;
+use doc2einvoice_syntax::{LinePart, Untaken, parts_of_lines};
 use doc2einvoice_validation::Profile;
 
 /// What a draft was made from.
@@ -32,6 +32,8 @@ pub struct InvoiceSource {
     pub specification: Option<String>,
     /// Every value of the XML that is not in the draft.
     pub untaken: Vec<Untaken>,
+    /// The lines that are parts of others, found once in the XML.
+    parts: Vec<LinePart>,
 }
 
 /// How the places end at which a CII document says that it is a test, and at
@@ -43,6 +45,29 @@ const PARENT_LINE_PLACE: &str = "/AssociatedDocumentLineDocument[1]/ParentLineID
 const TRUE_TEXTS: [&str; 2] = ["true", "1"];
 
 impl InvoiceSource {
+    /// The e-invoice as it was read, or as a draft file kept it.
+    #[must_use]
+    pub fn new(
+        xml: Vec<u8>,
+        pdf: Option<Arc<Vec<u8>>>,
+        specification: Option<String>,
+        untaken: Vec<Untaken>,
+    ) -> Self {
+        // Looked for only where a line names another: few e-invoices do.
+        let any = untaken
+            .iter()
+            .any(|each| each.place.ends_with(PARENT_LINE_PLACE));
+        let text = str::from_utf8(&xml).ok().filter(|_| any);
+        let parts = text.map(parts_of_lines).unwrap_or_default();
+        Self {
+            xml,
+            pdf,
+            specification,
+            untaken,
+            parts,
+        }
+    }
+
     /// The files attached to the e-invoice, each by its name.
     #[must_use]
     pub fn attachments(&self) -> Vec<String> {
@@ -81,20 +106,10 @@ impl InvoiceSource {
             .any(|each| each.place.ends_with(TEST_PLACE) && TRUE_TEXTS.contains(&&*each.text))
     }
 
-    /// The lines that say they are parts of others, in the order of the document:
-    /// each by its number among the lines, counted from zero, with the identifier
-    /// it names the other by. That one holds the amounts of its parts already.
+    /// The lines that say they are parts of others, in the order of the document.
     #[must_use]
-    pub fn parts_of_lines(&self) -> Vec<(usize, &str)> {
-        self.untaken
-            .iter()
-            .filter_map(|each| {
-                let line = each.place.strip_suffix(PARENT_LINE_PLACE)?;
-                let (_, number) = line.strip_suffix(']')?.rsplit_once('[')?;
-                let number: usize = number.parse().ok()?;
-                Some((number.checked_sub(1)?, each.text.as_str()))
-            })
-            .collect()
+    pub fn parts(&self) -> &[LinePart] {
+        &self.parts
     }
 
     /// The specification the e-invoice names, where an invoice written for
@@ -188,16 +203,18 @@ mod tests {
                  </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"
             );
             let read = read_invoice(&xml, Origin::Invoice).map_err(|error| format!("{error:?}"))?;
-            Ok(InvoiceSource {
-                xml: xml.into_bytes(),
-                pdf: None,
-                specification: None,
-                untaken: read.untaken,
-            })
+            Ok(InvoiceSource::new(
+                xml.into_bytes(),
+                None,
+                None,
+                read.untaken,
+            ))
         };
         let told = of("true")?;
         assert!(told.is_test());
-        assert_eq!(told.parts_of_lines(), [(1, "1"), (2, "1"), (4, "2")]);
+        let parts = told.parts().iter();
+        let parts: Vec<_> = parts.map(|part| (&*part.line, &*part.whole)).collect();
+        assert_eq!(parts, [("1.1", "1"), ("1.2", "1"), ("2.1", "2")]);
         assert_eq!(told.others_untaken(), 0);
         assert!(told.attachments().is_empty());
         assert!(!of("false")?.is_test());
@@ -226,12 +243,7 @@ mod tests {
             (Some(en16931), Profile::XRechnung, Some(en16931)),
             (None, Profile::En16931, None),
         ] {
-            let source = InvoiceSource {
-                xml: Vec::new(),
-                pdf: None,
-                specification: named.map(str::to_owned),
-                untaken: Vec::new(),
-            };
+            let source = InvoiceSource::new(Vec::new(), None, named.map(str::to_owned), Vec::new());
             assert_eq!(source.specification_replaced(profile), told, "{named:?}");
         }
     }
