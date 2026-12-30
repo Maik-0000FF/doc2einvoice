@@ -1017,7 +1017,9 @@ mod tests {
     fn saved() -> Saved {
         Saved {
             file_name: "invoice.pdf".to_owned(),
-            pdf: b"%PDF-1.7".to_vec(),
+            source: crate::drafting::source::Source::Pages(std::sync::Arc::new(
+                b"%PDF-1.7".to_vec(),
+            )),
             draft: Draft {
                 entries: Vec::new(),
             },

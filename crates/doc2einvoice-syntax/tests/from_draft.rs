@@ -8,7 +8,8 @@
 mod support;
 
 use doc2einvoice_model::{
-    Draft, Entry, Invoice, InvoiceProfile, Occurrence, Origin, Scheme, bg, bt, invoice_from_draft,
+    Draft, DraftSource, Entry, Invoice, InvoiceProfile, Occurrence, Origin, Scheme, bg, bt,
+    invoice_from_draft,
 };
 use doc2einvoice_syntax::{UblDocument, write_cii, write_ubl};
 use doc2einvoice_validation::{Profile, Validator};
@@ -110,7 +111,7 @@ const fn plain(specification: &'static str) -> InvoiceProfile<'static> {
 
 #[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn made(draft: &Draft, profile: &InvoiceProfile<'_>) -> Invoice {
-    match invoice_from_draft(draft, profile) {
+    match invoice_from_draft(draft, DraftSource::Pages, profile) {
         Ok(conversion) => conversion.invoice,
         Err(problems) => unreachable!("no invoice: {problems:?}"),
     }

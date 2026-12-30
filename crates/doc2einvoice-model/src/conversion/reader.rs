@@ -255,6 +255,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Whether the draft holds a value of a term at a place, one or several.
+    pub fn has(&self, term: u16, within: &[Occurrence]) -> bool {
+        !self.places(term, within).is_empty()
+    }
+
     /// Whether the draft holds a value of a group, or of a group it holds, at
     /// a place. The place names the occurrences of the repeatable groups the
     /// group stands in, its own among them.

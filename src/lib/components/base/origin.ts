@@ -12,7 +12,9 @@
 // | derived | sigma       | `--color-origin-derived` |
 // | model   | lightbulb   | `--color-origin-model`   |
 // | user    | keyboard    | `--color-origin-user`    |
+// | invoice | file-code   | `--color-origin-invoice` |
 
+import FileCode from '@lucide/svelte/icons/file-code';
 import Keyboard from '@lucide/svelte/icons/keyboard';
 import Lightbulb from '@lucide/svelte/icons/lightbulb';
 import ScanText from '@lucide/svelte/icons/scan-text';
@@ -35,4 +37,5 @@ export const ORIGIN_MARKS: Readonly<Record<OriginKind, OriginLook>> = {
   derived: { drawing: Sigma, color: 'var(--color-origin-derived)' },
   model: { drawing: Lightbulb, color: 'var(--color-origin-model)' },
   user: { drawing: Keyboard, color: 'var(--color-origin-user)' },
+  invoice: { drawing: FileCode, color: 'var(--color-origin-invoice)' },
 };

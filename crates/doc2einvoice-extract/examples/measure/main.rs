@@ -34,7 +34,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use doc2einvoice_extract::extract;
-use doc2einvoice_model::{Difference as Hint, Draft, Origin, Term, recalculate, term_by_number};
+use doc2einvoice_model::{
+    Difference as Hint, Draft, DraftSource, Origin, Term, recalculate, term_by_number,
+};
 use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_syntax::read_invoice;
 use doc2einvoice_validation::{Profile, Validator};
@@ -218,8 +220,8 @@ fn measure(path: &Path, validator: Option<&mut Validator>) -> Measured {
             conforms: validator
                 .validate(&xml, Profile::En16931)
                 .is_ok_and(|report| report.satisfies_rules()),
-            of_the_xml: hints_of(&read.draft),
-            of_the_extraction: hints_of(&draft).len(),
+            of_the_xml: hints_of(&read.draft, DraftSource::Invoice),
+            of_the_extraction: hints_of(&draft, DraftSource::Pages).len(),
         }
     } else {
         Hints::default()
@@ -230,8 +232,8 @@ fn measure(path: &Path, validator: Option<&mut Validator>) -> Measured {
 /// The hints of the recalculation of a draft. The measurement converts
 /// nothing, an invoice being released by the application alone: a total the
 /// conversion would refuse as not adding up counts here as a hint as well.
-fn hints_of(draft: &Draft) -> Vec<Hint> {
-    recalculate(draft, &[])
+fn hints_of(draft: &Draft, source: DraftSource) -> Vec<Hint> {
+    recalculate(draft, source, &[])
 }
 
 /// The hints of the recalculation: each one of a draft made of the XML, and

@@ -325,7 +325,7 @@ export function valueOriginOf(slot: DraftSlot): OriginKind | undefined {
 }
 
 /** The origins in the order the status bar counts them: as the values come about. */
-export const ORIGIN_ORDER: readonly OriginKind[] = ['rule', 'derived', 'model', 'user'];
+export const ORIGIN_ORDER: readonly OriginKind[] = ['invoice', 'rule', 'derived', 'model', 'user'];
 
 /**
  * The origins that are always named: such a value does not stand in the PDF,
@@ -339,7 +339,8 @@ const ALWAYS_NAMED: readonly OriginKind[] = ['derived', 'model'];
  *
  * | Origin                | Origins shown | Origins hidden |
  * | --------------------- | ------------- | -------------- |
- * | read, entered         | named         | not named      |
+ * | read, entered, stated | named         | not named      |
+ * | by the e-invoice      |               |                |
  * | calculated, suggested | named         | named          |
  */
 export function originNamed(origin: OriginKind, originsShown: boolean): boolean {

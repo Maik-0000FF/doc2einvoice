@@ -453,6 +453,10 @@ pub struct ReadInvoice {
 /// | an amount in another currency than the  | the amount, its currency untaken |
 /// | term is in                              |                                  |
 /// | an attached file (BT-125)               | untaken, by its name             |
+/// | a gross price (BT-148) of CII that is   | untaken, with its discount and   |
+/// | for another quantity than the net price | its quantity: a draft holds one  |
+/// | (BT-149)                                | quantity, that of the net price, |
+/// |                                         | which makes the amount of a line |
 /// | a value at no place of the table        | untaken                          |
 /// | an empty element or attribute           | nothing                          |
 ///
@@ -480,6 +484,7 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
         .ok_or_else(|| ReadError::NotAnInvoice(name.to_owned()))?;
 
     let rewritten = made_comparable(documents.xot_mut(), root);
+    let set_apart = prices_for_another_quantity(documents.xot(), root);
     let selected = Selected::of(&mut documents, top, document);
     let xot = documents.xot();
     let mut reader = Reader {
@@ -496,7 +501,10 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
     };
     for (term, nodes) in selected.terms {
         for node in nodes {
-            reader.take(term, node);
+            let within_one = |around| set_apart.contains(&around);
+            if !reader.xot.ancestors(node).any(within_one) {
+                reader.take(term, node);
+            }
         }
     }
     let untaken = reader.untaken(root);
@@ -508,6 +516,38 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
         specification: reader.specification,
         untaken,
     })
+}
+
+/// The gross prices of CII that are stated for another quantity than the net
+/// price beside them.
+///
+/// | Quantity of the gross price | Of the net price | Set apart |
+/// |-----------------------------|------------------|-----------|
+/// | `1`                         | `1`, `1.00`      | no        |
+/// | `1.1`                       | `1`              | yes       |
+/// | none, or one alone          | any, or none     | no        |
+fn prices_for_another_quantity(xot: &Xot, root: Node) -> HashSet<Node> {
+    let child = |element: Node, name: &str| {
+        xot.children(element)
+            .find(|child| xot.is_element(*child) && name_of(xot, *child).0 == local(name))
+    };
+    let quantity = |price: Node| {
+        child(price, cii_names::BASIS_QUANTITY)
+            .and_then(|quantity| value_of(xot, quantity))
+            .map(|written| number(&written))
+    };
+    xot.descendants(root)
+        .filter(|element| {
+            xot.is_element(*element)
+                && name_of(xot, *element).0 == local(cii_names::SPECIFIED_LINE_TRADE_AGREEMENT)
+        })
+        .filter_map(|agreement| {
+            let gross = child(agreement, cii_names::GROSS_PRICE_PRODUCT_TRADE_PRICE)?;
+            let net = child(agreement, cii_names::NET_PRICE_PRODUCT_TRADE_PRICE)?;
+            let (of_gross, of_net) = (quantity(gross)?, quantity(net)?);
+            (!same_value(ValueForm::BaseQuantity, &of_gross, &of_net)).then_some(gross)
+        })
+        .collect()
 }
 
 /// The nodes at the places of the table.

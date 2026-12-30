@@ -15,6 +15,8 @@
 //! - [`text`]: the words of a page with their boxes, laid over the drawn page.
 //! - [`demands`]: the places the rules of the profile demand a value at.
 //! - [`legal`]: the places the tax law of the seller's country demands one at.
+//! - [`source`]: what the draft was made from, the pages of a PDF or an
+//!   e-invoice.
 //! - [`view`]: the draft as data for the interface.
 //! - [`lock`]: the lock beside a draft file open, so that two windows never
 //!   save over each other unasked.
@@ -36,6 +38,7 @@ pub mod pages;
 pub mod saved;
 pub mod saved_history;
 pub mod session;
+pub mod source;
 pub mod text;
 pub mod view;
 
@@ -45,9 +48,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use doc2einvoice_model::{Draft, DraftSource, Origin};
 use doc2einvoice_pdf::PageLayout;
+use doc2einvoice_syntax::read_invoice;
 use doc2einvoice_validation::Profile;
 
+use self::document::PdfDocument;
 use self::edit::{Change, EditError, NamedGroup, NamedPlace};
 use self::history::{Action, Content, History, Input, StepId};
 use self::legal::TaxLawChoice;
@@ -55,11 +61,13 @@ use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
 use self::saved_history::HistoryDropped;
 use self::session::{DraftSession, Held, Reserved};
+use self::source::{InvoiceSource, Source};
 use self::text::PageText;
 use self::view::{
     DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, MovedView,
     SaveFailure, SaveOutcome,
 };
+use crate::checking::document::Document;
 use crate::checking::embedded::{self, Embedded, PDF_MARK_WITHIN};
 use crate::documents::DocumentId;
 use crate::file;
@@ -92,7 +100,7 @@ pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: boo
             refusal: DraftRefusal::Unreadable,
         };
     };
-    if let Some(open) = session.open_at(path) {
+    if let Some(open) = session.open_at(path, DraftSource::Pages) {
         return DraftOutcome::Open { id: open.number() };
     }
     let id = DocumentId::next();
@@ -100,6 +108,93 @@ pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: boo
         Ok(held) => held_as(session, id, Held { read_only, ..held }, Some(path)),
         Err(refusal) => DraftOutcome::Refused { refusal },
     }
+}
+
+/// Makes a draft from an e-invoice read for a check, the file at `path` or
+/// the one embedded in it, and holds it beside the others. The file is not
+/// read again: the draft is made from what was checked.
+///
+/// | E-invoice                                     | Answer                         |
+/// |-----------------------------------------------|--------------------------------|
+/// | read                                          | drafted, written for the       |
+/// |                                               | profile a check starts with    |
+/// | one a draft was made from already             | open: names that draft         |
+/// | embedded in a PDF whose pages cannot be read, | drafted: the pages are only    |
+/// | or which is a scan                            | shown beside it, where they    |
+/// |                                               | can be                         |
+/// | with more values than a draft is saved with   | refused: too large             |
+/// | not read, though it was checked               | refused: internal              |
+#[must_use]
+pub fn draft_invoice(session: &DraftSession, path: &Path, document: &Document) -> DraftOutcome {
+    if let Some(open) = session.open_at(path, DraftSource::Invoice) {
+        return DraftOutcome::Open { id: open.number() };
+    }
+    let id = DocumentId::next();
+    match made_of(path, document) {
+        Ok(held) => held_as(session, id, held, Some(path)),
+        Err(refusal) => DraftOutcome::Refused { refusal },
+    }
+}
+
+/// The draft of an e-invoice, as [`draft_invoice`] holds it.
+fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
+    let read = guarded(|| read_invoice(&document.text, Origin::Invoice))?
+        .map_err(|_| DraftRefusal::Internal)?;
+    let profile = Profile::suggested_for(read.specification.as_deref());
+    let source = Source::Invoice(Arc::new(InvoiceSource {
+        xml: document.xml(),
+        pdf: document.pdf.clone(),
+        specification: read.specification,
+        untaken: read.untaken,
+    }));
+    let mut held = beside_its_pages(path, document.file_name.clone(), source, read.draft);
+    held.profile = profile;
+    let held = held.with_nothing_unsaved();
+    if saved::can_be_saved(&saved_of(&held, false)) {
+        Ok(held)
+    } else {
+        Err(DraftRefusal::InvoiceTooLarge)
+    }
+}
+
+/// A draft made from an e-invoice, with the pages of the PDF it was embedded
+/// in, where there is one and its pages can be read: they are only shown, and
+/// the draft stands without them.
+fn beside_its_pages(path: &Path, file_name: String, source: Source, draft: Draft) -> Held {
+    let shown = source.pdf().and_then(|pdf| {
+        let document = document::shown(file_name.clone(), Arc::clone(pdf)).ok()?;
+        let layouts = layouts_of(&document).ok()?;
+        Some((document, layouts))
+    });
+    let Some((document, layouts)) = shown else {
+        return Held::made_from(file_name, source, Vec::new(), draft);
+    };
+    let held = Held::made_from(file_name, source, pages_of(&document, &layouts), draft)
+        .with_text(layouts.iter().map(PageText::of).collect());
+    with_drawn_pages(held, path, document.bytes)
+}
+
+/// The draft with the file its pages are drawn from, where they can be.
+fn with_drawn_pages(held: Held, path: &Path, pdf: Arc<Vec<u8>>) -> Held {
+    match Original::of(path.to_path_buf(), pdf) {
+        Some(original) => held.with_original(original),
+        None => held,
+    }
+}
+
+/// How the text of each page is laid out.
+fn layouts_of(document: &PdfDocument) -> Result<Vec<PageLayout>, DraftRefusal> {
+    guarded(|| document.pages.iter().map(PageLayout::of).collect())
+}
+
+/// The pages as the interface shows them.
+fn pages_of(document: &PdfDocument, layouts: &[PageLayout]) -> Vec<DraftPage> {
+    document
+        .pages
+        .iter()
+        .zip(layouts)
+        .map(|(page, layout)| DraftPage::of(page, layout))
+        .collect()
 }
 
 /// Holds a draft read under `id` and describes it; names the draft held for
@@ -491,17 +586,9 @@ fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
         Ok(Embedded::Nothing | Embedded::Invoice(_)) | Err(_) => None,
     };
     let document = document::of_bytes(read.file_name, read.bytes)?;
-    let (layouts, draft) = guarded(|| {
-        let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
-        let draft = doc2einvoice_extract::extract(&layouts);
-        (layouts, draft)
-    })?;
-    let pages = document
-        .pages
-        .iter()
-        .zip(&layouts)
-        .map(|(page, layout)| DraftPage::of(page, layout))
-        .collect();
+    let layouts = layouts_of(&document)?;
+    let draft = guarded(|| doc2einvoice_extract::extract(&layouts))?;
+    let pages = pages_of(&document, &layouts);
     let mut read = Held::read_from(
         document.file_name,
         Arc::clone(&document.bytes),
@@ -510,10 +597,7 @@ fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
     )
     .with_text(layouts.iter().map(PageText::of).collect());
     read.embedded = embedded;
-    Ok(match Original::of(path.to_path_buf(), document.bytes) {
-        Some(original) => read.with_original(original),
-        None => read,
-    })
+    Ok(with_drawn_pages(read, path, document.bytes))
 }
 
 /// Whether the file at `path` is one a draft is made of, a PDF or a draft
@@ -555,7 +639,8 @@ pub fn beside_an_invoice(path: &Path) -> Option<bool> {
 }
 
 /// The draft a draft file holds, held as it was saved: nothing of it is read
-/// from the PDF anew, whose pages alone are read, to show and draw them.
+/// anew from what it was made from. Of a PDF the pages alone are read, to show
+/// and draw them; those beside an e-invoice may be a scan, or not be read.
 fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     let saved = saved::read(bytes, document::largest_bytes()).map_err(|refusal| match refusal {
         OpenRefusal::NotADraft => DraftRefusal::NotAPdf,
@@ -567,7 +652,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     })?;
     let Saved {
         file_name,
-        pdf,
+        source,
         draft,
         read,
         added,
@@ -578,13 +663,29 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         history,
         history_dropped,
     } = saved;
-    let document = document::of_bytes(file_name, pdf)?;
-    let on_a_page = |entry: &doc2einvoice_model::Entry| {
-        entry
-            .location
-            .is_none_or(|location| location.page < document.pages.len())
+    let mut held = match source {
+        Source::Pages(pdf) => {
+            let document = document::with_text(document::shown(file_name, pdf)?)?;
+            let layouts = layouts_of(&document)?;
+            let pages = pages_of(&document, &layouts);
+            let held = Held::read_from(
+                document.file_name,
+                Arc::clone(&document.bytes),
+                pages,
+                draft,
+            )
+            .with_text(layouts.iter().map(PageText::of).collect());
+            with_drawn_pages(held, path, document.bytes)
+        }
+        Source::Invoice(_) => beside_its_pages(path, file_name, source, draft),
     };
-    if !draft
+    let pages = held.pages.len();
+    // The values of an e-invoice stand on no page.
+    let on_a_page = |entry: &doc2einvoice_model::Entry| {
+        entry.location.is_none_or(|location| location.page < pages)
+    };
+    if !held
+        .draft
         .entries
         .iter()
         .chain(read.values().flatten())
@@ -592,26 +693,6 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     {
         return Err(DraftRefusal::DamagedDraftFile);
     }
-    let layouts = guarded(|| {
-        document
-            .pages
-            .iter()
-            .map(PageLayout::of)
-            .collect::<Vec<_>>()
-    })?;
-    let pages = document
-        .pages
-        .iter()
-        .zip(&layouts)
-        .map(|(page, layout)| DraftPage::of(page, layout))
-        .collect();
-    let mut held = Held::read_from(
-        document.file_name,
-        Arc::clone(&document.bytes),
-        pages,
-        draft,
-    )
-    .with_text(layouts.iter().map(PageText::of).collect());
     held.read = read;
     held.added = added;
     held.profile = profile;
@@ -639,11 +720,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.history_unread = history_dropped;
     held.saved_as = Some(path.to_path_buf());
     held.saved_stamp = file::stamp_holding(path, bytes);
-    let held = held.with_nothing_unsaved();
-    Ok(match Original::of(path.to_path_buf(), document.bytes) {
-        Some(original) => held.with_original(original),
-        None => held,
-    })
+    Ok(held.with_nothing_unsaved())
 }
 
 /// Takes up the history a draft file kept, for the draft held as the file
@@ -807,7 +884,7 @@ pub fn saved_of(held: &Held, with_history: bool) -> Saved {
     };
     Saved {
         file_name: held.file_name.clone(),
-        pdf: held.source.to_vec(),
+        source: held.source.clone(),
         draft: held.draft.clone(),
         read: held.read.clone(),
         added: held.added.clone(),
@@ -920,7 +997,7 @@ mod tests {
     use std::iter;
     use std::path::{Path, PathBuf};
 
-    use doc2einvoice_model::{bg, bt};
+    use doc2einvoice_model::{DraftSource, Origin, bg, bt};
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
@@ -2085,7 +2162,7 @@ mod tests {
         });
         let bytes = super::saved::write(&super::saved::Saved {
             file_name: "invoice.pdf".to_owned(),
-            pdf,
+            source: super::source::Source::Pages(std::sync::Arc::new(pdf)),
             draft: doc2einvoice_model::Draft {
                 entries: vec![entry],
             },
@@ -2132,7 +2209,10 @@ mod tests {
             session.held(recovered).and_then(|held| held.saved_as),
             Some(saved_as.clone())
         );
-        assert_eq!(session.open_at(&saved_as), Some(recovered));
+        assert_eq!(
+            session.open_at(&saved_as, DraftSource::Pages),
+            Some(recovered)
+        );
         Ok(())
     }
 
@@ -2200,7 +2280,7 @@ mod tests {
         assert_eq!(draft.saved_name, None);
         assert_eq!(session.held(recovered).and_then(|held| held.saved_as), None);
         // The file stays with the tab it is open in.
-        assert_eq!(session.open_at(&saved_as), Some(id));
+        assert_eq!(session.open_at(&saved_as, DraftSource::Pages), Some(id));
         Ok(())
     }
 
@@ -2214,6 +2294,171 @@ mod tests {
         assert!(session.holds());
         session.let_go(id);
         assert!(!session.holds());
+        Ok(())
+    }
+
+    /// An e-invoice of the conformance corpus.
+    fn corpus(name: &str) -> io::Result<Vec<u8>> {
+        fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/conformance/corpus")
+                .join(name),
+        )
+    }
+
+    /// Makes a draft from the e-invoice at a path, as from a check of it.
+    fn drafted_from(session: &DraftSession, path: &Path) -> DraftOutcome {
+        match crate::checking::document::load(path) {
+            Ok(document) => super::draft_invoice(session, path, &document),
+            Err(refusal) => unreachable!("not read: {refusal:?}"),
+        }
+    }
+
+    fn id_of(outcome: DraftOutcome) -> DocumentId {
+        match outcome {
+            DraftOutcome::Drafted { draft } => DocumentId::from_number(draft.id),
+            other => unreachable!("not drafted: {other:?}"),
+        }
+    }
+
+    /// Saves the draft named, lets it go and opens it again.
+    fn saved_and_opened(session: &DraftSession, id: DocumentId, path: &Path) -> DocumentId {
+        let saved = super::save_draft(session, id, path, true);
+        assert!(matches!(saved, SaveOutcome::Saved { .. }), "{saved:?}");
+        session.let_go(id);
+        id_of(draft_file(session, Some(path)))
+    }
+
+    const XRECHNUNG: &str = "xrechnung/instances/standard/01.01a-INVOICE_ubl.xml";
+    const CII: &str = "en16931/examples-cii/CII_example5.xml";
+
+    /// What a draft made from an e-invoice holds, and that it is the same once
+    /// saved and opened again. The file itself is not changed.
+    #[test]
+    fn an_e_invoice_becomes_a_draft_that_is_saved_whole() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        for (name, profile) in [(XRECHNUNG, Profile::XRechnung), (CII, Profile::En16931)] {
+            let session = DraftSession::default();
+            let xml = corpus(name)?;
+            let path = written(&directory, "invoice.xml", &xml)?;
+            let id = id_of(drafted_from(&session, &path));
+            let Some(made) = session.held(id) else {
+                unreachable!("not held")
+            };
+            assert_eq!(made.profile, profile, "{name}");
+            assert!(!made.unsaved(), "{name}");
+            assert!(made.pages.is_empty());
+            assert!(!made.draft.entries.is_empty());
+            let stated = |entry: &doc2einvoice_model::Entry| entry.origin == Origin::Invoice;
+            assert!(made.draft.entries.iter().all(stated));
+            assert_eq!(made.source.kind(), DraftSource::Invoice);
+            assert_eq!(made.source.invoice().map(|source| &source.xml), Some(&xml));
+            assert!(
+                super::conversion::judge(&made).invoice().is_some(),
+                "{name}"
+            );
+
+            let again = saved_and_opened(&session, id, &directory.path().join("draft.d2e"));
+            let Some(opened) = session.held(again) else {
+                unreachable!("not held")
+            };
+            assert_eq!(opened.draft, made.draft, "{name}");
+            assert_eq!(opened.source, made.source, "{name}");
+            assert_eq!(opened.profile, made.profile, "{name}");
+            assert!(!opened.unsaved(), "{name}");
+            assert_eq!(fs::read(&path)?, xml);
+        }
+        Ok(())
+    }
+
+    /// The business process an e-invoice names is kept whatever profile the
+    /// draft is written for.
+    #[test]
+    fn the_business_process_of_an_e_invoice_outlasts_a_change_of_the_profile() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let xml = String::from_utf8(corpus(XRECHNUNG)?).map_err(io::Error::other)?;
+        let from = xml.find("<cbc:ProfileID>").unwrap_or_default();
+        let to = xml.find("</cbc:ProfileID>").unwrap_or_default();
+        let xml = format!(
+            "{}<cbc:ProfileID>urn:sample:process{}",
+            &xml[..from],
+            &xml[to..]
+        );
+        let path = written(&directory, "invoice.xml", xml.as_bytes())?;
+        let id = id_of(drafted_from(&session, &path));
+        for profile in [Profile::En16931, Profile::XRechnung] {
+            let changed = change_profile(&session, id, profile);
+            assert!(matches!(changed, EditOutcome::Changed { .. }));
+            let process = session.held(id).and_then(|held| {
+                super::conversion::judge(&held)
+                    .invoice()
+                    .and_then(|invoice| invoice.process_control.business_process.clone())
+            });
+            assert_eq!(process.as_deref(), Some("urn:sample:process"));
+        }
+        Ok(())
+    }
+
+    /// Of one PDF there may be a draft of its pages and one of the e-invoice
+    /// embedded in it, each once.
+    #[test]
+    fn the_pages_and_the_e_invoice_of_a_pdf_are_a_draft_each() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let pdf = pdf_with(&[("factur-x.xml", &corpus(CII)?)]);
+        let path = written(&directory, "invoice.pdf", &pdf)?;
+        let of_pages = id_of(draft_file(&session, Some(&path)));
+        let of_invoice = id_of(drafted_from(&session, &path));
+        assert_ne!(of_pages, of_invoice);
+        assert_eq!(
+            draft_file(&session, Some(&path)),
+            DraftOutcome::Open {
+                id: of_pages.number()
+            }
+        );
+        assert_eq!(
+            drafted_from(&session, &path),
+            DraftOutcome::Open {
+                id: of_invoice.number()
+            }
+        );
+        // A draft file is one draft, whatever that was made from.
+        let file = directory.path().join("draft.d2e");
+        let opened = saved_and_opened(&session, of_invoice, &file);
+        assert_eq!(
+            draft_file(&session, Some(&file)),
+            DraftOutcome::Open {
+                id: opened.number()
+            }
+        );
+        Ok(())
+    }
+
+    /// The pages beside the draft of an e-invoice are only shown: a scan has
+    /// them too, and a draft stands without any.
+    #[test]
+    fn an_e_invoice_in_a_scan_becomes_a_draft_and_is_opened_again() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let scan = pdf_showing(PAGE_WITHOUT_TEXT, &[("factur-x.xml", &corpus(CII)?)]);
+        let path = written(&directory, "scan.pdf", &scan)?;
+        assert!(matches!(
+            draft_file(&session, Some(&path)),
+            DraftOutcome::Refused {
+                refusal: DraftRefusal::NoText
+            }
+        ));
+        let id = id_of(drafted_from(&session, &path));
+        let again = saved_and_opened(&session, id, &directory.path().join("scan.d2e"));
+        let Some(opened) = session.held(again) else {
+            unreachable!("not held")
+        };
+        assert_eq!(opened.pages.len(), 1);
+        assert_eq!(
+            opened.source.pdf().map(|pdf| pdf.as_slice()),
+            Some(scan.as_slice())
+        );
         Ok(())
     }
 }

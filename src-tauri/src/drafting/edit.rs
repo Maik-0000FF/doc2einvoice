@@ -40,7 +40,6 @@ use doc2einvoice_model::{
     group_chain, repeatable_groups, stands_at, term_by_number,
 };
 
-use super::conversion::invoice_profile;
 use super::demands::{demanded_places_beside, needed_at_least_once};
 use super::legal::{detected, law_check, legal_places, offered_places};
 use super::numbering::{IdPath, Meant, Named, path_named, placed, set_aside_at};
@@ -278,8 +277,7 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
                     Some(scheme) => entry.formed_after(scheme),
                     None => entry,
                 };
-                check_value(term, &entry, &invoice_profile(held.profile))
-                    .map_err(EditError::Invalid)?;
+                check_value(term, &entry).map_err(EditError::Invalid)?;
                 set_aside(held, slot);
                 held.draft.entries.push(entry);
             }

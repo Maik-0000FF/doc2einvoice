@@ -23,4 +23,4 @@ limit: number, } | { "reason": "noText" } | { "reason": "readerFailed" } | { "re
 /**
  * The version of the format the file states.
  */
-format: number, } | { "reason": "damagedDraftFile" } | { "reason": "internal" };
+format: number, } | { "reason": "damagedDraftFile" } | { "reason": "invoiceTooLarge" } | { "reason": "internal" };

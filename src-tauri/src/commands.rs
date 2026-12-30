@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use doc2einvoice_model::DraftSource;
 use doc2einvoice_validation::XmlLines;
 use serde::Serialize;
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
@@ -1587,8 +1588,8 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
     // Whether another window holds the file is looked at where it lies once
     // links are followed, as its lock is kept, whatever the file is named:
     // beside a PDF no lock is ever written.
-    let asking =
-        opening == Opening::Asking && path.is_some_and(|path| session.open_at(path).is_none());
+    let asking = opening == Opening::Asking
+        && path.is_some_and(|path| session.open_at(path, DraftSource::Pages).is_none());
     if asking
         && let Some(path) = path
         && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())

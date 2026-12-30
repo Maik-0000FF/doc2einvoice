@@ -176,6 +176,7 @@ mod tests {
         Arc::new(Document {
             file_name: name.to_owned(),
             text: "".into(),
+            marked: false,
             pdf: None,
         })
     }
@@ -222,6 +223,7 @@ mod tests {
             let document = Document {
                 file_name: name.to_owned(),
                 text: "".into(),
+                marked: false,
                 pdf: pdf.map(Arc::new),
             };
             assert_eq!(session.hold(id, &path, Arc::new(document)), Ok(()));

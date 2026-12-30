@@ -9,6 +9,8 @@
 
 use rust_decimal::Decimal;
 
+use crate::draft::DraftSource;
+
 /// What the totals say about the sign of a value they are made with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Sign {
@@ -18,6 +20,24 @@ pub(super) enum Sign {
     Reversed,
     /// Neither sign makes the totals add up.
     Unsettled,
+}
+
+impl Sign {
+    /// The sign settled by the totals, as the source of the draft lets it
+    /// stand: a value of an e-invoice is never taken with another sign, so
+    /// totals that add up with that one alone do not add up.
+    ///
+    /// | Settled by the totals | Pages      | E-invoice  |
+    /// |-----------------------|------------|------------|
+    /// | as written            | as written | as written |
+    /// | reversed              | reversed   | unsettled  |
+    /// | unsettled             | unsettled  | unsettled  |
+    pub(super) const fn of(self, source: DraftSource) -> Self {
+        match (source, self) {
+            (DraftSource::Invoice, Self::Reversed) => Self::Unsettled,
+            (DraftSource::Invoice | DraftSource::Pages, sign) => sign,
+        }
+    }
 }
 
 /// The sign of a value that is taken off a sum, settled by the result the
@@ -91,9 +111,18 @@ pub(super) fn sum_of(numbers: impl IntoIterator<Item = Option<Decimal>>) -> Opti
 /// | none              | anything                       | as written: nothing to hold them against |
 /// | any               | nothing, one of them being no amount | as written: it is named where it is read |
 /// | any               | nothing, their sum being beyond what a number holds | as written: nothing is settled |
-pub(super) fn sign_by_sum(sum: Option<Decimal>, parts: Option<Decimal>) -> Sign {
+/// | any, of an e-invoice | anything                    | as written: a sum with the other sign is named as differing |
+pub(super) fn sign_by_sum(
+    source: DraftSource,
+    sum: Option<Decimal>,
+    parts: Option<Decimal>,
+) -> Sign {
     match (sum, parts) {
-        (Some(sum), Some(parts)) if parts != sum && -parts == sum => Sign::Reversed,
+        (Some(sum), Some(parts))
+            if source == DraftSource::Pages && parts != sum && -parts == sum =>
+        {
+            Sign::Reversed
+        }
         _ => Sign::AsWritten,
     }
 }
@@ -134,6 +163,7 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{Sign, base_sign, sign_by_sum, sign_by_totals, sum_of};
+    use crate::draft::DraftSource;
 
     fn decimal(text: &str) -> Option<Decimal> {
         Decimal::from_str(text).ok()
@@ -178,6 +208,18 @@ mod tests {
     }
 
     #[test]
+    fn a_sign_stands_as_the_source_of_the_draft_lets_it() {
+        for (settled, of_invoice) in [
+            (Sign::AsWritten, Sign::AsWritten),
+            (Sign::Reversed, Sign::Unsettled),
+            (Sign::Unsettled, Sign::Unsettled),
+        ] {
+            assert_eq!(settled.of(DraftSource::Pages), settled);
+            assert_eq!(settled.of(DraftSource::Invoice), of_invoice);
+        }
+    }
+
+    #[test]
     fn a_sum_is_none_where_a_number_is_missing_or_it_holds_no_number() {
         let most = Some(Decimal::MAX);
         assert_eq!(sum_of([decimal("1"), decimal("2.5")]), decimal("3.5"));
@@ -207,8 +249,21 @@ mod tests {
         ];
         for ((sum, parts), expected) in table {
             assert_eq!(
-                sign_by_sum(sum.and_then(decimal), parts.and_then(decimal)),
+                sign_by_sum(
+                    DraftSource::Pages,
+                    sum.and_then(decimal),
+                    parts.and_then(decimal)
+                ),
                 expected,
+                "{sum:?} {parts:?}"
+            );
+            assert_eq!(
+                sign_by_sum(
+                    DraftSource::Invoice,
+                    sum.and_then(decimal),
+                    parts.and_then(decimal)
+                ),
+                Sign::AsWritten,
                 "{sum:?} {parts:?}"
             );
         }

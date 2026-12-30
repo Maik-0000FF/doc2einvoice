@@ -78,13 +78,32 @@ pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
 ///
 /// Returns the [`DraftRefusal`] that says why the PDF was not read.
 pub fn of_bytes(file_name: String, bytes: Vec<u8>) -> Result<PdfDocument, DraftRefusal> {
-    let pages = pages_of(&bytes)?;
-    if pages.iter().all(|page| page.glyphs.is_empty()) {
+    with_text(shown(file_name, Arc::new(bytes))?)
+}
+
+/// The document, where a page of it shows text to read values from.
+///
+/// # Errors
+///
+/// Refused where none does.
+pub fn with_text(document: PdfDocument) -> Result<PdfDocument, DraftRefusal> {
+    if document.pages.iter().all(|page| page.glyphs.is_empty()) {
         return Err(DraftRefusal::NoText);
     }
+    Ok(document)
+}
+
+/// Reads a PDF held in memory whose pages are only shown, as those beside a
+/// draft made from the e-invoice embedded in it: a scan is one as well.
+///
+/// # Errors
+///
+/// Returns the [`DraftRefusal`] that says why the PDF was not read.
+pub fn shown(file_name: String, bytes: Arc<Vec<u8>>) -> Result<PdfDocument, DraftRefusal> {
+    let pages = pages_of(&bytes)?;
     Ok(PdfDocument {
         file_name,
-        bytes: Arc::new(bytes),
+        bytes,
         pages,
     })
 }

@@ -55,6 +55,7 @@ export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   derived: 'draft.origin.derived',
   model: 'draft.origin.model',
   user: 'draft.origin.user',
+  invoice: 'draft.origin.invoice',
 };
 
 /**
@@ -66,6 +67,7 @@ export const ORIGIN_COUNT_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   derived: 'draft.origin.derived',
   model: 'draft.origin.suggested',
   user: 'draft.origin.user',
+  invoice: 'draft.origin.invoice',
 };
 
 /** The text that explains each thing the reader leaves out of a page. */
@@ -103,6 +105,8 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
       return { name: 'draft.refusal.newerDraftFile', values: { format: refusal.format } };
     case 'damagedDraftFile':
       return { name: 'draft.refusal.damagedDraftFile' };
+    case 'invoiceTooLarge':
+      return { name: 'draft.refusal.invoiceTooLarge' };
     case 'internal':
       return { name: 'draft.refusal.internal' };
   }

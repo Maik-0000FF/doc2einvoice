@@ -176,6 +176,8 @@ pub enum DraftRefusal {
     /// cannot be read, or the PDF in it is not the one the draft was read
     /// from.
     DamagedDraftFile,
+    /// The e-invoice holds more values than a draft is saved with.
+    InvoiceTooLarge,
     /// Reading failed for a reason that lies in the program, not in the
     /// file: the work ended without an answer.
     Internal,
@@ -2450,6 +2452,8 @@ pub enum OriginKind {
     Model,
     /// Typed or confirmed by the user.
     User,
+    /// Stated by the e-invoice the draft was made from.
+    Invoice,
 }
 
 impl From<Origin> for OriginKind {
@@ -2459,6 +2463,7 @@ impl From<Origin> for OriginKind {
             Origin::Derived => Self::Derived,
             Origin::Model => Self::Model,
             Origin::User => Self::User,
+            Origin::Invoice => Self::Invoice,
         }
     }
 }
