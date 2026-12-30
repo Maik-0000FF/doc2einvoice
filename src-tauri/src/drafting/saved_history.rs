@@ -133,7 +133,7 @@ pub(super) fn read(bytes: &[u8], source: DraftSource) -> Result<History, History
         .collect::<Option<Vec<_>>>()
         .ok_or(HistoryDropped::Damaged)?;
     let places = places_named(&base, &steps);
-    if !can_be_counted(places.iter().map(Vec::as_slice), source) {
+    if !can_be_counted(places.iter().map(Vec::as_slice)) {
         return Err(HistoryDropped::Damaged);
     }
     let folders = saved
@@ -435,7 +435,6 @@ impl SavedBase {
                         .collect(),
                 })
                 .collect(),
-            source,
         )?;
         // The count must be that of the base: a step behind the marker made
         // later by another would otherwise reach another line than it did.

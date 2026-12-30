@@ -176,7 +176,15 @@ pub enum DraftRefusal {
     /// cannot be read, or the PDF in it is not the one the draft was read
     /// from.
     DamagedDraftFile,
-    /// The e-invoice holds more values than a draft is saved with.
+    /// The file is a draft file, but a part of it is larger than that is read.
+    #[serde(rename_all = "camelCase")]
+    PartTooLarge {
+        /// The largest size that part is read, in bytes.
+        #[ts(type = "number")]
+        limit_bytes: u64,
+    },
+    /// The e-invoice states more values, or longer ones, than a draft is made
+    /// of.
     InvoiceTooLarge,
     /// Reading failed for a reason that lies in the program, not in the
     /// file: the work ended without an answer.

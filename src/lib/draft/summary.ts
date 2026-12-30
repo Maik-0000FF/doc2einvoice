@@ -105,6 +105,11 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
       return { name: 'draft.refusal.newerDraftFile', values: { format: refusal.format } };
     case 'damagedDraftFile':
       return { name: 'draft.refusal.damagedDraftFile' };
+    case 'partTooLarge':
+      return {
+        name: 'draft.refusal.partTooLarge',
+        values: { mebibytes: refusal.limitBytes / BYTES_PER_MEBIBYTE },
+      };
     case 'invoiceTooLarge':
       return { name: 'draft.refusal.invoiceTooLarge' };
     case 'internal':

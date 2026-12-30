@@ -23,8 +23,9 @@ pub struct FileBytes {
     pub bytes: Vec<u8>,
 }
 
-/// How much of a file tells what kind it is.
-pub const HEAD_BYTES: u64 = 1024;
+/// How much of a file tells what kind it is: as far into it the mark of a PDF
+/// may stand, as readers of PDFs tolerate it.
+pub const HEAD_BYTES: usize = 1024;
 
 /// Why a file was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,7 +211,7 @@ pub fn read_as(path: &Path, limit_of: impl FnOnce(&[u8]) -> u64) -> Result<FileB
     }
     let mut bytes = Vec::new();
     (&mut file)
-        .take(HEAD_BYTES)
+        .take(HEAD_BYTES as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| FileRefusal::Unreadable)?;
     let limit_bytes = limit_of(&bytes);
@@ -641,7 +642,7 @@ mod tests {
     fn a_file_is_read_as_far_as_its_beginning_lets_it() -> io::Result<()> {
         let folder = tempfile::TempDir::new()?;
         let path = folder.path().join("file");
-        let long = usize::try_from(super::HEAD_BYTES).map_err(io::Error::other)? + 10;
+        let long = super::HEAD_BYTES + 10;
         for (first, size) in [(b'a', long), (b'b', long), (b'b', 3), (b'b', 0)] {
             let mut content = vec![b'x'; size];
             if let Some(byte) = content.first_mut() {

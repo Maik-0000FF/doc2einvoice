@@ -50,7 +50,7 @@ use std::sync::Arc;
 
 use doc2einvoice_model::{Draft, DraftSource, Origin};
 use doc2einvoice_pdf::PageLayout;
-use doc2einvoice_syntax::read_invoice;
+use doc2einvoice_syntax::{count_values, read_invoice};
 use doc2einvoice_validation::Profile;
 
 use self::document::PdfDocument;
@@ -68,9 +68,9 @@ use self::view::{
     SaveFailure, SaveOutcome,
 };
 use crate::checking::document::Document;
-use crate::checking::embedded::{self, Embedded, PDF_MARK_WITHIN};
+use crate::checking::embedded::{self, Embedded};
 use crate::documents::DocumentId;
-use crate::file;
+use crate::file::{self, HEAD_BYTES};
 
 /// Reads the PDF or draft file at the given path and holds its draft beside
 /// the others, under an identifier of its own. Without a path, the dialog
@@ -110,6 +110,24 @@ pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: boo
     }
 }
 
+/// The most values an e-invoice a draft is made from may state. The whole draft
+/// is judged anew after each change, which takes about a second for so many;
+/// one of more is only checked.
+pub const MOST_VALUES: usize = 20_000;
+
+/// Whether an e-invoice states so few values that a draft is made from it. Told
+/// from the XML alone, before anything is read of it.
+///
+/// | E-invoice                                   | Few enough |
+/// |---------------------------------------------|------------|
+/// | of [`MOST_VALUES`] values, or fewer         | yes        |
+/// | of more                                     | no         |
+/// | of a few, one of them a large attached file | yes        |
+#[must_use]
+pub fn can_be_drafted(document: &Document) -> bool {
+    count_values(&document.text) <= MOST_VALUES
+}
+
 /// Makes a draft from an e-invoice read for a check, the file at `path` or
 /// the one embedded in it, and holds it beside the others. The file is not
 /// read again: the draft is made from what was checked.
@@ -122,7 +140,9 @@ pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: boo
 /// | embedded in a PDF whose pages cannot be read, | drafted: the pages are only    |
 /// | or which is a scan                            | shown beside it, where they    |
 /// |                                               | can be                         |
-/// | with more values than a draft is saved with   | refused: too large             |
+/// | with more values than a draft is made of      | refused: too large; nothing is |
+/// | ([`can_be_drafted`])                          | read of it                     |
+/// | with texts longer than a draft is saved with  | refused: too large             |
 /// | not read, though it was checked               | refused: internal              |
 #[must_use]
 pub fn draft_invoice(session: &DraftSession, path: &Path, document: &Document) -> DraftOutcome {
@@ -138,6 +158,9 @@ pub fn draft_invoice(session: &DraftSession, path: &Path, document: &Document) -
 
 /// The draft of an e-invoice, as [`draft_invoice`] holds it.
 fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
+    if !can_be_drafted(document) {
+        return Err(DraftRefusal::InvoiceTooLarge);
+    }
     let read = guarded(|| read_invoice(&document.text, Origin::Invoice))?
         .map_err(|_| DraftRefusal::Internal)?;
     let profile = Profile::suggested_for(read.specification.as_deref());
@@ -609,7 +632,7 @@ pub fn is_drafted(path: &Path) -> bool {
     // A device or a pipe may never answer: only a file is opened.
     let read = path.is_file()
         && File::open(path)
-            .and_then(|file| file.take(PDF_MARK_WITHIN as u64).read_to_end(&mut head))
+            .and_then(|file| file.take(HEAD_BYTES as u64).read_to_end(&mut head))
             .is_ok();
     read && (embedded::is_pdf(&head) || saved::looks_like(&head))
 }
@@ -647,7 +670,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         OpenRefusal::NotADraft => DraftRefusal::NotAPdf,
         OpenRefusal::Newer { format } => DraftRefusal::NewerDraftFile { format },
         OpenRefusal::Damaged => DraftRefusal::DamagedDraftFile,
-        OpenRefusal::TooLarge { limit_bytes } => DraftRefusal::TooLarge { limit_bytes },
+        OpenRefusal::TooLarge { limit_bytes } => DraftRefusal::PartTooLarge { limit_bytes },
     })?;
     let Saved {
         file_name,
@@ -2406,6 +2429,63 @@ mod tests {
                     .and_then(|invoice| invoice.process_control.business_process.clone())
             });
             assert_eq!(process.as_deref(), Some("urn:sample:process"));
+        }
+        Ok(())
+    }
+
+    /// An e-invoice of the most values becomes a draft; one of a single value
+    /// more is refused, and so is one of a few values that are too long. A large
+    /// attached file is one value, and no text of the draft.
+    #[test]
+    fn an_e_invoice_becomes_a_draft_up_to_so_many_values() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let long = "a".repeat(usize::try_from(LARGEST_DRAFT_BYTES).map_err(io::Error::other)?);
+        let xml = |content: &str| {
+            format!(
+                "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" \
+                 xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" \
+                 xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">\
+                 {content}</Invoice>"
+            )
+        };
+        // Many in each line, as many groups would only slow the test down.
+        let notes = |count: usize| {
+            let lines: Vec<String> = vec![(); count]
+                .chunks(100)
+                .map(|of_line| {
+                    let notes = "<cbc:Note>a</cbc:Note>".repeat(of_line.len());
+                    format!("<cac:InvoiceLine>{notes}</cac:InvoiceLine>")
+                })
+                .collect();
+            xml(&lines.concat())
+        };
+        let attached = xml(&format!(
+            "<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cac:Attachment>\
+             <cbc:EmbeddedDocumentBinaryObject filename=\"a.pdf\">{long}\
+             </cbc:EmbeddedDocumentBinaryObject></cac:Attachment>\
+             </cac:AdditionalDocumentReference>"
+        ));
+        let refused = DraftOutcome::Refused {
+            refusal: DraftRefusal::InvoiceTooLarge,
+        };
+        for (name, content, made) in [
+            ("most.xml", notes(super::MOST_VALUES), true),
+            ("more.xml", notes(super::MOST_VALUES + 1), false),
+            ("attached.xml", attached, true),
+            (
+                "long.xml",
+                xml(&format!("<cbc:Note>{long}</cbc:Note>")),
+                false,
+            ),
+        ] {
+            let path = written(&directory, name, content.as_bytes())?;
+            let outcome = drafted_from(&session, &path);
+            if made {
+                assert!(matches!(outcome, DraftOutcome::Drafted { .. }), "{name}");
+            } else {
+                assert!(outcome == refused, "{name}");
+            }
         }
         Ok(())
     }

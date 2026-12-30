@@ -401,9 +401,9 @@ fn takeable(entry: &Entry) -> Result<(), ProblemKind> {
 
 /// Whether a value the user gives for a business term is one the conversion
 /// takes, judged as the conversion judges it: by the form of the term
-/// ([`Term::form`]). Asked for a value that is
-/// not empty: an emptied field holds no value at all. Rules over several
-/// values (the signs of a credit note, the totals) stay the conversion's.
+/// ([`Term::form`]). Asked for a value that is not empty: an emptied field
+/// holds no value at all. Rules over several values (the signs of a credit
+/// note, the totals) stay the conversion's.
 ///
 /// | Term, form                              | Value                         | Outcome                    |
 /// |-----------------------------------------|-------------------------------|----------------------------|

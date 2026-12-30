@@ -89,6 +89,7 @@ const REFUSALS: readonly DraftRefusal[] = [
   { reason: 'tooMuchText', limit: 2_000_000 },
   { reason: 'noText' },
   { reason: 'invoiceTooLarge' },
+  { reason: 'partTooLarge', limitBytes: 16 * 1024 * 1024 },
   { reason: 'readerFailed' },
   { reason: 'internal' },
 ];

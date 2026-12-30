@@ -14,19 +14,18 @@ use ts_rs::TS;
 
 use super::document::text_of;
 use super::outcome::{PartialProfileKind, Refusal};
+use crate::file::HEAD_BYTES;
 
 /// How much of what a PDF embeds is read.
 const LIMITS: AttachmentLimits = AttachmentLimits::DEFAULT;
 
-/// How far into a file the mark of a PDF may stand, as readers of PDFs
-/// tolerate it.
-pub const PDF_MARK_WITHIN: usize = 1024;
+/// The mark of a PDF, which stands within the head of a file ([`HEAD_BYTES`]).
 const PDF_MARK: &[u8] = b"%PDF-";
 
 /// Whether a file is a PDF, by what it begins with.
 #[must_use]
 pub fn is_pdf(bytes: &[u8]) -> bool {
-    bytes[..bytes.len().min(PDF_MARK_WITHIN)]
+    bytes[..bytes.len().min(HEAD_BYTES)]
         .windows(PDF_MARK.len())
         .any(|window| window == PDF_MARK)
 }

@@ -282,6 +282,7 @@ fn demanded_without_value(
             }
         }
     }
+    let near = Near::of(entries, &empty);
     let counted = held_per_group(entries, &empty);
     let mut by_place: BTreeMap<Slot, Vec<&Entry>> = BTreeMap::new();
     for entry in entries {
@@ -317,13 +318,62 @@ fn demanded_without_value(
                         && alone_in_a_group(own, &counted, groups))
             });
             if anew {
-                demanded_places_beside(&without(entries, place), &empty, profile).contains(place)
+                let (near, empty) = near.beside(place);
+                demanded_places_beside(&near, &empty, profile).contains(place)
             } else {
                 demanded.contains(place)
             }
         })
         .map(|(place, _)| place)
         .collect()
+}
+
+/// The values and the empty places of a draft by the outermost occurrence they
+/// stand in, those of the invoice itself under none.
+///
+/// What is demanded within an occurrence is decided by what stands in the
+/// outermost one around it and by what stands in the invoice itself: the other
+/// lines are left out, so that judging each of many places anew does not look
+/// at all of them each time.
+struct Near<'a> {
+    entries: BTreeMap<Option<Occurrence>, Vec<&'a Entry>>,
+    empty: BTreeMap<Option<Occurrence>, Vec<&'a Slot>>,
+}
+
+impl<'a> Near<'a> {
+    fn of(entries: &'a [Entry], empty: &[&'a Slot]) -> Self {
+        let mut near = Self {
+            entries: BTreeMap::new(),
+            empty: BTreeMap::new(),
+        };
+        for entry in entries {
+            let around = entry.within.first().copied();
+            near.entries.entry(around).or_default().push(entry);
+        }
+        for slot in empty {
+            let around = slot.within.first().copied();
+            near.empty.entry(around).or_default().push(slot);
+        }
+        near
+    }
+
+    /// What decides at a place, without the values there: of the whole draft
+    /// for one of the invoice itself.
+    fn beside(&self, place: &Slot) -> (Vec<Entry>, Vec<&'a Slot>) {
+        let around = place.within.first().copied();
+        let decides =
+            |other: &Option<Occurrence>| around.is_none() || other.is_none() || *other == around;
+        let entries = self.entries.iter().filter(|(other, _)| decides(other));
+        let empty = self.empty.iter().filter(|(other, _)| decides(other));
+        (
+            entries
+                .flat_map(|(_, entries)| entries)
+                .filter(|entry| !(entry.term == place.term && entry.within == place.within))
+                .map(|entry| (*entry).clone())
+                .collect(),
+            empty.flat_map(|(_, slots)| slots).copied().collect(),
+        )
+    }
 }
 
 /// The terms the conversion asks for in their group though no rule of a

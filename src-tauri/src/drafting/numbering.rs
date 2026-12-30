@@ -41,7 +41,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-use doc2einvoice_model::{DraftSource, Occurrence, group_by_number};
+use doc2einvoice_model::{Occurrence, group_by_number};
 
 use super::edit::{EditError, Slot, group_stands};
 use super::history::Content;
@@ -673,7 +673,7 @@ impl Numbering {
     /// | [`LARGEST_ID`]                                | could not be    |
     /// |                                               | given           |
     #[must_use]
-    pub fn of_groups(groups: Vec<CountedGroup>, source: DraftSource) -> Option<Self> {
+    pub fn of_groups(groups: Vec<CountedGroup>) -> Option<Self> {
         let mut members = BTreeMap::new();
         let mut counted_all: usize = 0;
         for CountedGroup {
@@ -690,7 +690,7 @@ impl Numbering {
                     .iter()
                     .all(|at| at.index <= LARGEST_ID && group_by_number(at.group).is_some());
             if !known
-                || counted_all > most_occurrences(source)
+                || counted_all > OCCURRENCES_LIMIT
                 || ids.len() != of_group.len()
                 || gone_before_standing
                 || ids.last().is_some_and(|id| *id > LARGEST_ID)
@@ -795,23 +795,11 @@ pub fn begin(held: &mut Held) {
     held.numbering.renumbered.clear();
 }
 
-/// The most occurrences a draft file read from pages may count, all groups
-/// together. An invoice has far fewer; a damaged file could name one so far
-/// behind the last that counting up to it would take all memory.
+/// The most occurrences a draft file may count, all groups together. An
+/// invoice has far fewer, also one made from an e-invoice of the most values
+/// ([`super::MOST_VALUES`]); a damaged file could name one so far behind the
+/// last that counting up to it would take all memory.
 pub(super) const OCCURRENCES_LIMIT: usize = 100_000;
-
-/// The same of a draft made from an e-invoice: one as large as is checked may
-/// state several attributes for each of its tens of thousands of lines.
-const INVOICE_OCCURRENCES_LIMIT: usize = 1_000_000;
-
-/// The most occurrences the file of a draft may count that is made from
-/// `source`.
-pub(super) const fn most_occurrences(source: DraftSource) -> usize {
-    match source {
-        DraftSource::Pages => OCCURRENCES_LIMIT,
-        DraftSource::Invoice => INVOICE_OCCURRENCES_LIMIT,
-    }
-}
 
 /// Whether the occurrences named in a draft file can be counted.
 ///
@@ -822,21 +810,13 @@ pub(super) const fn most_occurrences(source: DraftSource) -> usize {
 /// | the largest index there is                  | no             |
 /// | many groups, each far behind, that together | no             |
 /// | go beyond the limit                         |                |
-pub fn can_be_counted<'a>(
-    named: impl Iterator<Item = &'a [Occurrence]>,
-    source: DraftSource,
-) -> bool {
-    count_of(named) <= most_occurrences(source)
-}
-
-/// How many occurrences counting those named takes, all groups together.
-pub(super) fn count_of<'a>(named: impl Iterator<Item = &'a [Occurrence]>) -> usize {
+pub fn can_be_counted<'a>(named: impl Iterator<Item = &'a [Occurrence]>) -> bool {
     let mut counts = Counts::default();
     for within in named {
         counts.add(within, true);
     }
     let all = counts.0.values().map(|(all, _)| *all);
-    all.fold(0, usize::saturating_add)
+    all.fold(0, usize::saturating_add) <= OCCURRENCES_LIMIT
 }
 
 /// How many occurrences are named of each group, and how many up to the last
@@ -1205,12 +1185,9 @@ fn renumber(held: &mut Held, renumbered: Renumbered) {
 mod tests {
     use std::sync::Arc;
 
-    use doc2einvoice_model::{Draft, DraftSource, Entry, Occurrence, Origin, bg, bt};
+    use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, bg, bt};
 
-    use super::{
-        INVOICE_OCCURRENCES_LIMIT, Named, OCCURRENCES_LIMIT, Uncounted, can_be_counted, counted,
-        identify,
-    };
+    use super::{Named, OCCURRENCES_LIMIT, Uncounted, can_be_counted, counted, identify};
     use crate::drafting::edit::{Change, EditError, NamedGroup, NamedPlace, Slot};
     use crate::drafting::history::{Input, dependents, record, suppress};
     use crate::drafting::session::Held;
@@ -1503,10 +1480,7 @@ mod tests {
     fn only_so_many_occurrences_can_be_counted() {
         let can = |indexes: &[usize]| {
             let named: Vec<[Occurrence; 1]> = indexes.iter().map(|index| [line(*index)]).collect();
-            can_be_counted(
-                named.iter().map(<[Occurrence; 1]>::as_slice),
-                DraftSource::Pages,
-            )
+            can_be_counted(named.iter().map(<[Occurrence; 1]>::as_slice))
         };
         assert!(can(&[0, 1, 5]));
         assert!(can(&[OCCURRENCES_LIMIT - 1]));
@@ -1522,17 +1496,7 @@ mod tests {
             })
             .collect();
         assert!(!can_be_counted(
-            many.iter().map(<[Occurrence; 2]>::as_slice),
-            DraftSource::Pages
+            many.iter().map(<[Occurrence; 2]>::as_slice)
         ));
-        // Of an e-invoice, more of them.
-        let of_invoice = |index: usize| {
-            can_be_counted(
-                std::iter::once([line(index)].as_slice()),
-                DraftSource::Invoice,
-            )
-        };
-        assert!(of_invoice(OCCURRENCES_LIMIT));
-        assert!(!of_invoice(INVOICE_OCCURRENCES_LIMIT));
     }
 }
