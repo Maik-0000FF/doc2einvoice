@@ -830,6 +830,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }),
   );
   let untakenDialog = $state<{ show: () => void }>();
+  let detailsButton = $state<{ focus: () => void } | null>();
 
   // The e-invoice beside the draft made from it, in place of the PDF alone: what
   // leads to a place in it and back, and how its views stood.
@@ -864,6 +865,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // In a narrow window the form gave way to the document.
     dock?.open('main');
     await tick();
+    // The button that led back is gone, and with it the focus where it had it:
+    // the list gives the focus back to what had it as it opened, so it goes to
+    // the button that opens the list.
+    const focus = document.activeElement;
+    if (focus === null || focus === document.body || focus.closest('[inert]') !== null) {
+      detailsButton?.focus();
+    }
     back?.();
   }
 
@@ -3760,7 +3768,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {madeOf.messages.map(messageText).join(' ')}
       </Note>
       {#if invoiceSource !== undefined && hasUntaken(invoiceSource)}
-        <Button onclick={() => untakenDialog?.show()}>{i18n.t('draft.source.details')}</Button>
+        <Button bind:this={detailsButton} onclick={() => untakenDialog?.show()}>
+          {i18n.t('draft.source.details')}
+        </Button>
       {/if}
     </div>
     <UntakenDialog

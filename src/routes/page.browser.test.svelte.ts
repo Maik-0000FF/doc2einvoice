@@ -1373,6 +1373,26 @@ describe('a PDF that holds an e-invoice', () => {
     expect(views?.right ?? Infinity).toBeLessThanOrEqual(tools?.left ?? 0);
   });
 
+  it('has the focus on "Details" once the list led back to by its button is closed', async () => {
+    settings.show({ draftView: 'xml' });
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x' }], more: 0 };
+    const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
+    await openOriginal({ madeFromInvoice: source });
+    const details = buttonOf(i18n.t('draft.source.details'));
+    details?.click();
+    await settled();
+    document.querySelector<HTMLElement>('dialog[open] table button')?.click();
+    await settled();
+    document.querySelector<HTMLElement>(`[aria-label="${i18n.t('draft.document.back')}"]`)?.focus();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(dialog()).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(details);
+  });
+
   it('keeps the view chosen beside a draft, through another tab and for the next one', async () => {
     settings.show({ draftView: 'pdf' });
     await openOriginal();
