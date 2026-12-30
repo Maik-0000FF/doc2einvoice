@@ -173,8 +173,8 @@ pub enum CheckFolded {
     Document,
 }
 
-/// What the document beside the result of a check shows, where the invoice is
-/// embedded in a PDF.
+/// What the document beside the result of a check or beside a draft shows, where
+/// the invoice is embedded in a PDF.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -324,8 +324,10 @@ pub struct Settings {
     pub check_folded: CheckFolded,
     /// What the document shows where the invoice is embedded in a PDF.
     pub check_view: CheckView,
+    /// The same beside the draft made from such an invoice.
+    pub draft_view: CheckView,
     /// The share of the XML in the width of the document, in thousandths, while
-    /// the pages of the PDF stand beside it.
+    /// the pages of the PDF stand beside it, by a check and by a draft.
     pub check_split_width_share: u16,
     /// The same in the height, while they stand below it.
     pub check_split_height_share: u16,
@@ -396,6 +398,8 @@ impl Default for Settings {
             check_height_share: SHARE_WHOLE / 2,
             check_folded: CheckFolded::default(),
             check_view: CheckView::default(),
+            // The pages, as beside every other draft.
+            draft_view: CheckView::Pdf,
             check_split_width_share: SHARE_WHOLE / 2,
             check_split_height_share: SHARE_WHOLE / 2,
             // Both on: what is hidden, the user chose to hide.
@@ -584,6 +588,7 @@ mod tests {
             check_height_share: 300,
             check_folded: CheckFolded::Document,
             check_view: CheckView::Both,
+            draft_view: CheckView::Xml,
             check_split_width_share: 600,
             check_split_height_share: 350,
             origins_shown: false,
@@ -678,7 +683,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","checkPlace":"right","checkWidthShare":500,"checkHeightShare":500,"checkFolded":"none","checkView":"xml","checkSplitWidthShare":500,"checkSplitHeightShare":500,"originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","exportSyntax":"ubl","exportNoticeAgreed":false,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","checkPlace":"right","checkWidthShare":500,"checkHeightShare":500,"checkFolded":"none","checkView":"xml","draftView":"pdf","checkSplitWidthShare":500,"checkSplitHeightShare":500,"originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","exportSyntax":"ubl","exportNoticeAgreed":false,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -687,6 +692,7 @@ mod tests {
         let read = Settings::from_json(br#"{"appearance":"dark","checkFolded":"xml"}"#);
         assert_eq!(read.check_folded, CheckFolded::Document);
         assert_eq!(read.check_view, CheckView::Xml);
+        assert_eq!(read.draft_view, CheckView::Pdf);
     }
 
     #[test]
@@ -792,6 +798,7 @@ mod tests {
             check_height_share: 200,
             check_folded: CheckFolded::Result,
             check_view: CheckView::Pdf,
+            draft_view: CheckView::Both,
             check_split_width_share: 450,
             check_split_height_share: 250,
             origins_shown: false,

@@ -122,6 +122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         'checkHeightShare',
         'checkFolded',
         'checkView',
+        'draftView',
         'checkSplitWidthShare',
         'checkSplitHeightShare',
         'originsShown',

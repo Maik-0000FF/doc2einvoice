@@ -272,6 +272,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fieldActions } from './base/field-help.ts';
   import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
+  import { DocumentLead, documentLeast } from './document-lead.svelte.ts';
+  import type { SplitAxis } from './base/split.ts';
+  import type { CheckView } from '#lib/ipc/bindings/CheckView.ts';
+  import DocumentPane from './DocumentPane.svelte';
   import UntakenDialog from './UntakenDialog.svelte';
   import { hasUntaken, sourceNote } from '#lib/draft/source-note.ts';
   import PdfView from './base/PdfView.svelte';
@@ -448,13 +452,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | The PDF                                  | Seen   |
   // | ---------------------------------------- | ------ |
   // | hidden                                   | no     |
-  // | none, as of an e-invoice in a file of    | no     |
-  // | its own                                  |        |
   // | shown, open                              | yes    |
   // | shown, folded or as a strip for want of  | no     |
   // | room                                     |        |
   let pdfOpen = $state(true);
-  const pdfSeen = $derived(pdfShown && pdfOpen && draft !== undefined && draft.pdf !== 'none');
+  const pdfSeen = $derived(pdfShown && pdfOpen);
   // What the reader left out of the pages; it left nothing out of an e-invoice,
   // whose pages are only shown.
   const notes = $derived(
@@ -468,7 +470,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The frame stays while the user looks into the PDF beside the field: the
   // focus going from a field into the view keeps it, and leaving the view
   // again takes it away unless a field took the focus.
-  let pdfPane = $state<HTMLElement>();
+  let pdfPane = $state<HTMLElement | null>();
   let placeFocused = false;
 
   // The key of the field last reported as holding the focus: moving within
@@ -515,7 +517,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // A field the focus goes to reports itself meanwhile; a switch to another
     // window keeps the frame for the return.
     whenFocusLeft(
-      () => pdfPane,
+      () => pdfPane ?? undefined,
       () => {
         if (!placeFocused) {
           focusedKey = undefined;
@@ -829,6 +831,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
   let untakenDialog = $state<{ show: () => void }>();
 
+  // The e-invoice beside the draft made from it, in place of the PDF alone: what
+  // leads to a place in it and back, and how its views stood.
+  const lead = new DocumentLead({
+    id: () => draftId,
+    open: async () => {
+      pdfShown = true;
+      await tick();
+      dock?.open('aside');
+    },
+  });
+  let documentPagesStood = $state.raw<ViewStand>();
+  let documentBothStood = $state<SplitAxis>();
+  /** The least room of the form and of that pane. */
+  const leastBeside = $derived({
+    main: PANE_LEAST.main,
+    aside: documentLeast(draft?.pdf !== 'none'),
+  });
+
   /** What a choice of the filter list is: a page, a filter to switch, or all off. */
   type FilterChoice = PageChoice | 'problems' | 'required' | 'changed' | 'reset';
 
@@ -929,8 +949,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ------------- | --------------------------------------- | ------------------ |
   // | Ctrl+Shift+L  | shows fields, also folded               | the form opened,   |
   // |               |                                         | the filters opened |
-  // | Ctrl+F        | the PDF shown, the pointer or the focus | the search of the  |
-  // |               | on it                                   | PDF opened         |
+  // | Ctrl+F        | what is beside it shown, the pointer or | the search of that |
+  // |               | the focus on it                         | opened             |
   // | Ctrl+F        | shows fields, also folded               | the form opened,   |
   // |               |                                         | the search opened, |
   // |               |                                         | the focus in it    |
@@ -938,6 +958,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Ctrl+Shift+L  | no draft, or one nothing was found in   | nothing            |
   // | Ctrl+Shift+L  | covered, as by the start page           | nothing            |
   // | Ctrl+Shift+L  | a dialog is open                        | nothing            |
+  // | Escape        | in the e-invoice beside it, which was   | led back to where  |
+  // |               | led to                                  | that was from      |
   // | any other     | any                                     | nothing            |
   function onkeydown(event: KeyboardEvent): void {
     // A key a part took already, as the view of the PDF its own Ctrl and F.
@@ -948,24 +970,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (action === 'filter' && filterMenu !== undefined) {
       event.preventDefault();
       void openFilters();
-    } else if (action === 'search' && pdfAsked()) {
+    } else if (action === 'search' && besideAsked()) {
       event.preventDefault();
-      void pdfView?.openSearch();
+      if (invoiceSource === undefined) {
+        void pdfView?.openSearch();
+      } else {
+        void lead.ask().then(() => lead.pane?.openSearch(true));
+      }
     } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
       event.preventDefault();
       void openSearch();
+    } else if (
+      event.key === KEY.Escape &&
+      lead.back !== undefined &&
+      lead.pane?.holds(event.target) === true
+    ) {
+      event.preventDefault();
+      lead.back();
     }
   }
 
-  // | The PDF shown, the focus             | Ctrl and F searches          |
+  // Whether Ctrl and F is meant for what stands beside the form: the PDF, or
+  // the e-invoice the draft was made from.
+  //
+  // | It shown, the focus                  | Ctrl and F searches          |
   // | ------------------------------------ | ---------------------------- |
-  // | in the PDF                           | the PDF                      |
+  // | in it                                | it                           |
   // | in the form                          | the form, wherever the pointer is |
-  // | elsewhere, the pointer on the PDF    | the PDF                      |
+  // | elsewhere, the pointer on it         | it                           |
   // | elsewhere, the pointer elsewhere     | the form                     |
-  // | the PDF hidden                       | the form                     |
-  function pdfAsked(): boolean {
-    if (pdfView === undefined || pdfView === null || pdfPane === undefined) {
+  // | it hidden                            | the form                     |
+  function besideAsked(): boolean {
+    const view = invoiceSource === undefined ? pdfView : lead.pane;
+    if (view === undefined || view === null || pdfPane === undefined || pdfPane === null) {
       return false;
     }
     const focus = document.activeElement;
@@ -2853,9 +2890,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Shows the PDF beside the form, or hides it. */
+  /** Shows what stands beside the form, or hides it. */
   export function togglePdf(): void {
-    if (draft === undefined || draft.pdf === 'none') {
+    if (draft === undefined) {
       return;
     }
     pdfShown = !pdfShown;
@@ -2870,6 +2907,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // forgotten, so that showing it again does not scroll to it.
     if (!pdfShown && !placeFocused) {
       focusedKey = undefined;
+    }
+    if (!pdfShown) {
+      lead.hidden();
     }
   }
 
@@ -3701,7 +3741,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <Button onclick={() => untakenDialog?.show()}>{i18n.t('draft.source.details')}</Button>
       {/if}
     </div>
-    <UntakenDialog bind:this={untakenDialog} draft={draftId} />
+    <UntakenDialog
+      bind:this={untakenDialog}
+      draft={draftId}
+      onplace={(location: string, back: () => void) => {
+        void lead.show(location, back);
+      }}
+    />
   {/if}
   <!-- Stands until the draft is saved with its history whole. -->
   {#if draft !== undefined && draft.historyNote !== null}
@@ -3784,6 +3830,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
             </PdfView>
           {/key}
         {/if}
+      </div>
+    {/snippet}
+    <!-- The e-invoice as it was read, whatever was changed in the draft: its title
+         says so. Where its pages cannot be shown, its XML comes first. -->
+    {#snippet documentColumn(dock: DockedPane)}
+      <div class="draft__document" bind:this={pdfPane} onfocusout={leavePdf}>
+        <DocumentPane
+          bind:this={lead.pane}
+          id={draftId}
+          title={i18n.t('draft.document.title')}
+          embedded={draft.pdf !== 'none'}
+          xml={lead.xml}
+          missed={lead.missed}
+          initialView={draft.pdf === 'undrawable' ? 'xml' : settings.shown.draftView}
+          onview={(draftView: CheckView) => {
+            keepArrangement({ draftView });
+          }}
+          onxml={() => void lead.ask()}
+          askPages={() => Promise.resolve(draft.pdf === 'drawable' ? draft.pages : null)}
+          backLabel={i18n.t('draft.document.back')}
+          backHint={i18n.t('draft.document.backHint')}
+          onback={lead.back}
+          pane={dock}
+          {dockTools}
+          bind:stood={documentPagesStood}
+          bind:bothStood={documentBothStood}
+        />
       </div>
     {/snippet}
     {#snippet formColumn(dock: DockedPane)}
@@ -3947,15 +4020,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Dock
         bind:this={dock}
         main={formColumn}
-        aside={pdfShown && draft.pdf !== 'none' ? pdfColumn : undefined}
+        aside={!pdfShown ? undefined : invoiceSource === undefined ? pdfColumn : documentColumn}
         place={settings.shown.pdfPlace}
         shares={pdfShares}
         homes={PDF_HOMES}
         initial={untrack(() => FOLD_OF_SETTING[settings.shown.paneFolded])}
-        least={PANE_LEAST}
-        names={{ main: i18n.t('draft.form.title'), aside: i18n.t('draft.pdf.title') }}
+        least={invoiceSource === undefined ? PANE_LEAST : leastBeside}
+        names={{
+          main: i18n.t('draft.form.title'),
+          aside: i18n.t(invoiceSource === undefined ? 'draft.pdf.title' : 'draft.document.title'),
+        }}
         unfold={i18n.t('draft.dock.unfold')}
-        split={i18n.t('draft.pdf.split')}
+        split={i18n.t(invoiceSource === undefined ? 'draft.pdf.split' : 'draft.document.split')}
         bind:room={pdfRoom}
         bind:asideOpen={pdfOpen}
         onplace={(pdfPlace: DockEdge) => {
@@ -4124,6 +4200,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: none;
     justify-content: flex-end;
     padding: var(--draft-legend-padding);
+  }
+
+  /* The e-invoice beside the form fills its pane as the PDF does. */
+  .draft__document {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
   }
 
   /* The note of the e-invoice, the button to its list behind it. */

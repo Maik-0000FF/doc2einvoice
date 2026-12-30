@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What leads from the work into the document beside it and back again: from a
+// finding of a check, or from a value a draft does not hold, to its place in the
+// XML (DocumentPane.svelte). The XML is asked for once, at the first need.
+//
+// | Done                                    | Afterwards                     |
+// | --------------------------------------- | ------------------------------ |
+// | a place shown                           | the XML stands open, also      |
+// |                                         | where it was hidden or folded, |
+// |                                         | at the line of that place, the |
+// |                                         | focus on it                    |
+// | one the XML does not have, or not       | the same, or the line as it    |
+// | exactly                                 | was, and `missed` says so      |
+// | another place before the first is shown | the last one asked for         |
+// | led back                                | where that place was shown     |
+// |                                         | from                           |
+// | the document hidden                     | `missed` is forgotten: shown   |
+// |                                         | again, the XML stands at its   |
+// |                                         | beginning                      |
+
+import { tick } from 'svelte';
+
+import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
+import { documentXml, documentXmlPlace } from '#lib/ipc/document-xml.ts';
+
+/** What the pane of the document does as it is asked. */
+export interface ShownDocument {
+  readonly reveal: (line: number) => Promise<void>;
+  readonly openSearch: (byPointer?: boolean) => Promise<void>;
+  readonly showXml: () => Promise<void>;
+  readonly focusXml: () => Promise<void>;
+  readonly holds: (target: EventTarget | null) => boolean;
+}
+
+/**
+ * The least room of the pane of a document, as the dock takes it: with a PDF its
+ * title row holds the switch of the views as well.
+ */
+export const documentLeast = (hasPdf: boolean): { across: string; down: string } => ({
+  across: hasPdf ? 'var(--document-pane-min-width)' : 'var(--xml-pane-min-width)',
+  down: 'var(--xml-pane-min-height)',
+});
+
+/** The work a document stands beside. */
+export interface LeadOwner {
+  /** The identifier the core holds the document by. */
+  readonly id: () => number;
+  /** Shows the pane of the document where it is hidden or folded. */
+  readonly open: () => Promise<void>;
+}
+
+export class DocumentLead {
+  /** The pane of the document; none while it is hidden. */
+  pane = $state<ShownDocument | null>();
+  /** The XML as the core answered; none until it did. */
+  xml = $state.raw<XmlOutcome>();
+  /** How far the XML has the place looked at last, where it does not have it. */
+  missed = $state<'around' | 'none'>();
+  /** What leads back to where the last place was shown from. */
+  back = $state.raw<() => void>();
+
+  readonly #owner: LeadOwner;
+  #asked: Promise<void> | undefined;
+
+  constructor(owner: LeadOwner) {
+    this.#owner = owner;
+  }
+
+  /** Asks for the XML, once; settles when it is there, whoever asked first. */
+  readonly ask = (): Promise<void> => {
+    this.#asked ??= documentXml(this.#owner.id())
+      .catch(() => ({ kind: 'internal' }) as const)
+      .then((outcome) => {
+        this.xml = outcome;
+      });
+    return this.#asked;
+  };
+
+  /** Shows the document, wherever it was: hidden, folded or not read yet. */
+  async open(): Promise<void> {
+    await this.ask();
+    await this.#owner.open();
+    await tick();
+  }
+
+  /** Leads to a place of the XML; `back` leads back from there. */
+  async show(location: string, back: () => void): Promise<void> {
+    this.back = back;
+    this.missed = undefined;
+    await this.open();
+    await this.pane?.showXml();
+    const place = await documentXmlPlace(this.#owner.id(), location).catch(() => null);
+    // Another place was asked for meanwhile, or this one is forgotten.
+    if (this.back !== back || this.xml?.kind !== 'lines') {
+      return;
+    }
+    if (place === null) {
+      this.missed = 'none';
+      await this.pane?.focusXml();
+      return;
+    }
+    this.missed = place.exact ? undefined : 'around';
+    await this.pane?.reveal(place.line);
+  }
+
+  /** The document was hidden. */
+  hidden(): void {
+    this.missed = undefined;
+  }
+
+  /** Nothing leads back any more: what was looked at from is gone. */
+  forget(): void {
+    this.back = undefined;
+    this.missed = undefined;
+  }
+}

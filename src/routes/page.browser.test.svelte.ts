@@ -1289,30 +1289,60 @@ describe('a PDF that holds an e-invoice', () => {
     );
   });
 
-  it('has neither a PDF nor marks to show where its draft has none', async () => {
-    const source = { attachments: [], others: 1, specification: null, test: false };
-    toOpen.push(holding(), {
-      kind: 'drafted',
-      draft: {
-        ...draftOf(3, 'march.pdf', false),
-        pdf: 'none',
-        madeFromInvoice: { ...source, groupingLines: [] },
-      },
-    });
+  /** Opens the draft of the e-invoice of that PDF, and shows what is beside it. */
+  async function openOriginal(change: Partial<InvoiceDraft> = {}): Promise<void> {
+    toOpen.push(holding(), { kind: 'drafted', draft: { ...ofInvoice(3), ...change } });
     await openDraft();
     await press(i18n.t('embedded.invoice'));
-    expect(document.querySelector('.draft__pdf')).toBeNull();
+  }
+  const buttonOf = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === label,
+    );
+  const shownTree = (): HTMLElement | null =>
+    document.querySelector('[role="tabpanel"]:not([inert]) .document [role="tree"]');
+
+  it('has its XML beside its draft without a PDF, and no marks to show', async () => {
+    await openOriginal({ pdf: 'none' });
+    expect(shownTree()).not.toBeNull();
     [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
       .find((each) => each.textContent.trim() === i18n.t('app.tabView'))
       ?.click();
     await settled();
-    const button = (label: string): HTMLButtonElement | undefined =>
-      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (each) => each.textContent.trim() === label,
-      );
-    expect(button(i18n.t('app.pdf'))?.disabled).toBe(true);
-    expect(button(i18n.t('app.markFill'))?.disabled).toBe(true);
-    expect(button(i18n.t('app.markFrame'))?.disabled).toBe(true);
+    const beside = buttonOf(i18n.t('check.document.title'));
+    expect(beside?.disabled).toBe(false);
+    expect(buttonOf(i18n.t('app.markFill'))?.disabled).toBe(true);
+    expect(buttonOf(i18n.t('app.markFrame'))?.disabled).toBe(true);
+    beside?.click();
+    await settled();
+    expect(shownTree()).toBeNull();
+  });
+
+  it('is searched beside its draft where the pointer is on it, else the form', async () => {
+    const page = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [page] });
+    // The focus is in neither, the pointer on the XML.
+    const tree = shownTree();
+    expect(tree).not.toBeNull();
+    await userEvent.hover(tree ?? document.body);
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    expect(document.querySelector('.document')?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps the view chosen beside a draft, through another tab and for the next one', async () => {
+    settings.show({ draftView: 'pdf' });
+    await openOriginal({ pdf: 'undrawable' });
+    // Its pages cannot be shown: the XML comes first, and is not kept.
+    expect(shownTree()).not.toBeNull();
+    expect(settings.shown.draftView).toBe('pdf');
+    toOpen.push({ kind: 'checked', id: 9, check: checkOf('other.xml', 0) });
+    await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+    await settled();
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(shownTree()).not.toBeNull();
   });
 
   it('is asked about as well where the program is started with it', async () => {

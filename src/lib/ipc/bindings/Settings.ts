@@ -96,8 +96,12 @@ checkFolded: CheckFolded,
  */
 checkView: CheckView, 
 /**
+ * The same beside the draft made from such an invoice.
+ */
+draftView: CheckView, 
+/**
  * The share of the XML in the width of the document, in thousandths, while
- * the pages of the PDF stand beside it.
+ * the pages of the PDF stand beside it, by a check and by a draft.
  */
 checkSplitWidthShare: number, 
 /**
