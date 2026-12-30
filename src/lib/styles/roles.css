@@ -789,7 +789,7 @@
   --history-question-choices-gap: var(--look-space-8);
   --history-question-choices-margin: var(--look-space-12);
 
-  /* ---- InvoiceCheck.svelte, CheckDocument.svelte ---- */
+  /* ---- InvoiceCheck.svelte, DocumentPane.svelte ---- */
 
   --invoice-check-gap: var(--look-space-12);
   --invoice-check-min-height: 240px;

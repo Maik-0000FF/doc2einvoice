@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The XML of a check as the interface draws it: the lines of the document
+//! The XML of a check, or of the e-invoice a draft was made from, as the
+//! interface draws it: the lines of the document
 //! (`XmlLines`), long tags and values shortened. An attached file stands in an
 //! invoice as one value of megabytes, which nothing could draw; the whole of it
 //! is asked for on its own.
+
+use std::sync::{Arc, OnceLock};
 
 use doc2einvoice_validation::{Hit, LineKind, LinesError, Place, Position, XmlLines};
 use serde::{Deserialize, Serialize};
@@ -16,7 +19,38 @@ const SHOWN_CHARS: usize = 200;
 /// The most places of a search that are told, beside how many there are.
 const MOST_HITS: usize = 5000;
 
-/// The XML of a check, or why it is not shown.
+/// An XML that is shown, cut into lines at the first look and kept so for the
+/// next one. A copy of it is the same XML, cut once for all.
+#[derive(Debug, Clone)]
+pub struct ShownXml {
+    text: Arc<str>,
+    cut: Arc<OnceLock<Result<XmlLines, LinesError>>>,
+}
+
+impl ShownXml {
+    /// The XML of a text, without the mark of UTF-8 in front, not cut yet.
+    #[must_use]
+    pub fn of(text: Arc<str>) -> Self {
+        Self {
+            text,
+            cut: Arc::default(),
+        }
+    }
+
+    /// Its lines, or why there are none. Cutting a large one takes a while:
+    /// whoever holds it behind a lock looks at a copy, outside of that.
+    ///
+    /// # Errors
+    ///
+    /// Why it was not cut into lines.
+    pub fn lines(&self) -> Result<&XmlLines, &LinesError> {
+        self.cut
+            .get_or_init(|| XmlLines::of(Arc::clone(&self.text)))
+            .as_ref()
+    }
+}
+
+/// The XML of a document held, or why it is not shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
@@ -31,7 +65,7 @@ pub enum XmlOutcome {
         /// The most that are shown.
         most: usize,
     },
-    /// The check is not held any more: its tab was closed.
+    /// The document is not held any more, as its tab was closed, or has no XML.
     Closed,
     /// It could not be cut into lines, for a reason that lies in the program:
     /// what was checked is well-formed.

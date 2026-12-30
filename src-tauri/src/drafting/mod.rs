@@ -192,8 +192,11 @@ fn version_of(
     asked: &Document,
     now: impl FnOnce() -> Option<Document>,
 ) -> OpenVersion {
-    let draft_is =
-        |document: &Document| made_of.xml == document.xml() && made_of.pdf == document.pdf;
+    let draft_is = |document: &Document| {
+        made_of.text == document.text
+            && made_of.marked == document.marked
+            && made_of.pdf == document.pdf
+    };
     if draft_is(asked) {
         return OpenVersion::Same;
     }
@@ -231,7 +234,8 @@ fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
     }
     let profile = Profile::suggested_for(read.specification.as_deref());
     let source = Source::Invoice(Arc::new(InvoiceSource::new(
-        document.xml(),
+        Arc::clone(&document.text),
+        document.marked,
         document.pdf.clone(),
         read.specification,
         read.untaken,
@@ -2519,7 +2523,13 @@ mod tests {
             let stated = |entry: &doc2einvoice_model::Entry| entry.origin == Origin::Invoice;
             assert!(made.draft.entries.iter().all(stated));
             assert_eq!(made.source.kind(), DraftSource::Invoice);
-            assert_eq!(made.source.invoice().map(|source| &source.xml), Some(&xml));
+            assert_eq!(
+                made.source
+                    .invoice()
+                    .map(super::source::InvoiceSource::xml)
+                    .as_ref(),
+                Some(&xml)
+            );
             assert!(
                 super::conversion::judge(&made).invoice().is_some(),
                 "{name}"
@@ -2951,6 +2961,52 @@ mod tests {
             let again = id_of(draft_file(&session, Some(&file)));
             assert_eq!(named(again), left, "with its history: {with_history}");
         }
+        Ok(())
+    }
+
+    /// The XML of a draft is shown as that of a check: from the text both share,
+    /// without the mark in front of the file, and cut once for every look. A
+    /// draft file keeps the mark.
+    #[test]
+    fn the_xml_of_a_draft_is_shown_without_its_mark() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let marked = ["\u{FEFF}".as_bytes(), &corpus(CII)?].concat();
+        let path = written(&directory, "invoice.xml", &marked)?;
+        let Ok(document) = crate::checking::document::load(&path) else {
+            unreachable!("not read")
+        };
+        let id = id_of(super::draft_invoice(&session, &path, &document));
+        let text = session.held(id).and_then(|held| {
+            held.source
+                .invoice()
+                .map(|source| std::sync::Arc::clone(&source.text))
+        });
+        assert!(text.is_some_and(|text| std::sync::Arc::ptr_eq(&text, &document.text)));
+
+        let first = session.xml(id);
+        let lines = |xml: &Option<crate::checking::lines::ShownXml>| {
+            let cut = xml.as_ref()?.lines().ok()?;
+            Some((std::ptr::from_ref(cut), cut.lines().len()))
+        };
+        let seen = lines(&first);
+        assert!(seen.is_some_and(|(_, count)| count > 1));
+        assert_eq!(lines(&session.xml(id)), seen, "cut once");
+
+        let again = saved_and_opened(&session, id, &directory.path().join("draft.d2e"));
+        assert_eq!(
+            lines(&session.xml(again)).map(|(_, count)| count),
+            seen.map(|(_, count)| count)
+        );
+        let kept = session
+            .held(again)
+            .and_then(|held| held.source.invoice().map(super::source::InvoiceSource::xml));
+        assert_eq!(kept, Some(marked));
+
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        assert!(session.xml(drafted_id(&session, &pdf)).is_none());
+        session.let_go(again);
+        assert!(session.xml(again).is_none());
         Ok(())
     }
 

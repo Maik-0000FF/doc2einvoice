@@ -75,10 +75,10 @@ import { EXPORT_INVOICE_COMMAND, REVEAL_EXPORT_COMMAND } from '#lib/ipc/export-i
 import type { ExportOutcome } from '#lib/ipc/bindings/ExportOutcome.ts';
 import { ADD_DRAFT_PLACES_COMMAND, SET_DRAFT_VALUE_COMMAND } from '#lib/ipc/edit-draft.ts';
 import {
-  CHECK_XML_COMMAND,
-  CHECK_XML_PLACE_COMMAND,
-  CHECK_XML_REPEATED_COMMAND,
-} from '#lib/ipc/check-xml.ts';
+  DOCUMENT_XML_COMMAND,
+  DOCUMENT_XML_PLACE_COMMAND,
+  DOCUMENT_XML_REPEATED_COMMAND,
+} from '#lib/ipc/document-xml.ts';
 import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
 import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
 import { CHECK_PAGES_COMMAND } from '#lib/ipc/check-pages.ts';
@@ -272,11 +272,11 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return startedWith;
     case CHECK_PAGES_COMMAND:
       return pagesOfCheck;
-    case CHECK_XML_COMMAND:
+    case DOCUMENT_XML_COMMAND:
       return xmlOf(3);
-    case CHECK_XML_REPEATED_COMMAND:
+    case DOCUMENT_XML_REPEATED_COMMAND:
       return [];
-    case CHECK_XML_PLACE_COMMAND:
+    case DOCUMENT_XML_PLACE_COMMAND:
       done.push(`place ${String(args?.['location'])}`);
       return { line: 2, exact: true };
     case DRAFT_CHECKED_COMMAND:

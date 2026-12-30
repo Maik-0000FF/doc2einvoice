@@ -9,9 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use doc2einvoice_validation::{LinesError, XmlLines};
-
 use super::document::Document;
+use super::lines::ShownXml;
 use super::pages::PdfPages;
 use crate::documents::{DocumentId, normalized};
 
@@ -22,12 +21,9 @@ use crate::documents::{DocumentId, normalized};
 struct Kept {
     path: PathBuf,
     document: Arc<Document>,
-    lines: Arc<Lines>,
+    xml: ShownXml,
     pages: Arc<OnceLock<Option<PdfPages>>>,
 }
-
-/// The lines of a document, cut at the first look.
-type Lines = OnceLock<Result<XmlLines, LinesError>>;
 
 /// The checks that are held, each by the identifier of its document.
 ///
@@ -75,8 +71,8 @@ impl CheckSession {
             id,
             Kept {
                 path,
+                xml: ShownXml::of(Arc::clone(&document.text)),
                 document,
-                lines: Arc::default(),
                 pages: Arc::default(),
             },
         );
@@ -99,23 +95,10 @@ impl CheckSession {
             .map(|kept| (kept.path.clone(), Arc::clone(&kept.document)))
     }
 
-    /// What `look` makes of the lines of the check named; none for one not
-    /// held. They are cut outside the lock: a large document holds up nothing
-    /// but its own view.
-    pub fn with_lines<Seen>(
-        &self,
-        id: DocumentId,
-        look: impl FnOnce(Result<&XmlLines, &LinesError>) -> Seen,
-    ) -> Option<Seen> {
-        let (document, lines) = self
-            .checks()
-            .get(&id)
-            .map(|kept| (Arc::clone(&kept.document), Arc::clone(&kept.lines)))?;
-        Some(look(
-            lines
-                .get_or_init(|| XmlLines::of(Arc::clone(&document.text)))
-                .as_ref(),
-        ))
+    /// The XML of the check named, to be shown; none for one not held.
+    #[must_use]
+    pub fn xml(&self, id: DocumentId) -> Option<ShownXml> {
+        self.checks().get(&id).map(|kept| kept.xml.clone())
     }
 
     /// What `look` makes of the pages of the PDF the invoice of the check

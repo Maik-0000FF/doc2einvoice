@@ -48,13 +48,26 @@ impl Document {
     /// file had one.
     #[must_use]
     pub fn xml(&self) -> Vec<u8> {
-        let mut xml = Vec::with_capacity(BYTE_ORDER_MARK.len_utf8() + self.text.len());
-        if self.marked {
-            xml.extend(BYTE_ORDER_MARK.to_string().as_bytes());
-        }
-        xml.extend(self.text.as_bytes());
-        xml
+        bytes_of(&self.text, self.marked)
     }
+}
+
+/// The bytes of a file that holds a text, with the mark of UTF-8 in front where
+/// it had one.
+#[must_use]
+pub fn bytes_of(text: &str, marked: bool) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(BYTE_ORDER_MARK.len_utf8() + text.len());
+    if marked {
+        bytes.extend(BYTE_ORDER_MARK.to_string().as_bytes());
+    }
+    bytes.extend(text.as_bytes());
+    bytes
+}
+
+/// Whether the bytes of a file begin with the mark of UTF-8.
+#[must_use]
+pub fn is_marked(bytes: &[u8]) -> bool {
+    bytes.starts_with(BYTE_ORDER_MARK.to_string().as_bytes())
 }
 
 /// Without the content: it takes megabytes.
@@ -112,9 +125,7 @@ pub fn load(path: &Path) -> Result<Document, Refusal> {
     if read.bytes.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err(TOO_LARGE);
     }
-    let marked = read
-        .bytes
-        .starts_with(BYTE_ORDER_MARK.to_string().as_bytes());
+    let marked = is_marked(&read.bytes);
     Ok(Document {
         text: text_of(read.bytes)?.into(),
         file_name: read.file_name,

@@ -63,7 +63,7 @@ use super::legal::{TaxLawChoice, country_code};
 use super::numbering::can_be_counted;
 use super::saved_history::{self, HistoryDropped};
 use super::source::{InvoiceSource, Source};
-use crate::checking::document::MAX_DOCUMENT_BYTES;
+use crate::checking::document::{MAX_DOCUMENT_BYTES, is_marked, text_of};
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -406,7 +406,7 @@ pub fn can_be_saved(saved: &Saved) -> bool {
     let Source::Invoice(invoice) = &saved.source else {
         return true;
     };
-    invoice.xml.len() as u64 <= MAX_DOCUMENT_BYTES
+    invoice.text.len() as u64 <= MAX_DOCUMENT_BYTES
         && can_be_counted(places_named(&saved.draft, &saved.read, &saved.added))
         && leaves_room(&saved_draft(saved))
         && leaves_room(&untaken_of(invoice))
@@ -430,7 +430,7 @@ fn saved_draft(saved: &Saved) -> SavedDraft {
         read: reads_of(&saved.read),
         added: saved.added.iter().map(SavedSlot::of).collect(),
         invoice: saved.source.invoice().map(|invoice| SavedInvoice {
-            xml_sha256: sha256_hex(&invoice.xml),
+            xml_sha256: sha256_hex(&invoice.xml()),
             specification: invoice.specification.clone(),
         }),
     }
@@ -486,7 +486,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
         put(SOURCE_ENTRY, pdf)?;
     }
     if let Some(invoice) = saved.source.invoice() {
-        put(INVOICE_ENTRY, &invoice.xml)?;
+        put(INVOICE_ENTRY, &invoice.xml())?;
         put(
             UNTAKEN_ENTRY,
             &serde_json::to_vec(&untaken_of(invoice)).map_err(std::io::Error::other)?,
@@ -673,11 +673,14 @@ fn source_entries(
                 MAX_DOCUMENT_BYTES,
                 &invoice.xml_sha256,
             )?;
+            let marked = is_marked(&xml);
+            let text = text_of(xml).map_err(|_| OpenRefusal::Damaged)?;
             let untaken = entry(archive, UNTAKEN_ENTRY, LARGEST_DRAFT_BYTES)?;
             let untaken: Vec<SavedUntaken> =
                 serde_json::from_slice(&untaken).map_err(|_| OpenRefusal::Damaged)?;
             Ok(Source::Invoice(Arc::new(InvoiceSource::new(
-                xml,
+                text.into(),
+                marked,
                 pdf,
                 invoice.specification.clone(),
                 untaken
@@ -1037,7 +1040,8 @@ mod tests {
     fn sample_of_invoice(embedded: bool) -> Saved {
         let mut saved = sample();
         saved.source = Source::Invoice(Arc::new(InvoiceSource::new(
-            "\u{FEFF}<Invoice>an e-invoice</Invoice>".into(),
+            "<Invoice>an e-invoice</Invoice>".into(),
+            true,
             embedded.then(|| Arc::new(b"%PDF-1.7 a page".to_vec())),
             Some("urn:cen.eu:en16931:2017".to_owned()),
             vec![

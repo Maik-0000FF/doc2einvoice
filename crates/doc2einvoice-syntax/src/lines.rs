@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Which lines of an e-invoice are parts of others, told from its XML alone.
+//! Which lines of an e-invoice are parts of others, told from its XML alone, and
+//! what else of it no draft holds but a user has to know.
 
 use quick_xml::Reader;
 use quick_xml::escape::resolve_xml_entity;
@@ -10,6 +11,8 @@ use quick_xml::events::Event;
 use doc2einvoice_model::WHITE_SPACE;
 
 use crate::cii::names;
+use crate::names::TRUE;
+use crate::read::{TRUE_AS_NUMBER, Untaken};
 
 /// A line that says it is a part of another, which holds its amounts already.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +26,46 @@ pub struct LinePart {
 /// The local part of a name as the writer uses it.
 fn local(name: &str) -> &str {
     name.split_once(':').map_or(name, |(_, local)| local)
+}
+
+/// Whether a place ends at the first `inner` in the first `outer`, each by its
+/// local name: `…/outer[1]/inner[1]`.
+fn ends_in(place: &str, outer: &str, inner: &str) -> bool {
+    place
+        .strip_suffix("[1]")
+        .and_then(|place| place.strip_suffix(inner))
+        .and_then(|place| place.strip_suffix("[1]/"))
+        .and_then(|place| place.strip_suffix(outer))
+        .is_some_and(|before| before.ends_with('/'))
+}
+
+impl Untaken {
+    /// Whether it stands where a document says if it is a test. UBL has no such
+    /// place.
+    #[must_use]
+    pub fn is_test_mark(&self) -> bool {
+        ends_in(
+            &self.place,
+            names::LOCAL_TEST_INDICATOR,
+            local(names::INDICATOR),
+        )
+    }
+
+    /// Whether it says that the document is a test.
+    #[must_use]
+    pub fn says_test(&self) -> bool {
+        self.is_test_mark() && [TRUE, TRUE_AS_NUMBER].contains(&&*self.text)
+    }
+
+    /// Whether it names the line a line is a part of ([`parts_of_lines`]).
+    #[must_use]
+    pub fn names_whole_line(&self) -> bool {
+        ends_in(
+            &self.place,
+            local(names::ASSOCIATED_DOCUMENT_LINE_DOCUMENT),
+            names::LOCAL_PARENT_LINE_ID,
+        )
+    }
 }
 
 /// The lines that say they are parts of others, in the order of the document.
@@ -85,6 +128,33 @@ pub fn parts_of_lines(xml: &str) -> Vec<LinePart> {
 #[cfg(test)]
 mod tests {
     use super::{LinePart, parts_of_lines};
+    use crate::read::Untaken;
+
+    #[test]
+    fn a_value_left_out_is_known_by_its_place() {
+        let at = |place: &str, text: &str| Untaken {
+            term: None,
+            place: place.to_owned(),
+            text: text.to_owned(),
+        };
+        let mark = "/A[1]/TestIndicator[1]/Indicator[1]";
+        for (text, says) in [("true", true), ("1", true), ("false", false), ("", false)] {
+            assert_eq!(at(mark, text).says_test(), says, "{text}");
+            assert!(at(mark, text).is_test_mark());
+        }
+        let whole = "/A[1]/Line[3]/AssociatedDocumentLineDocument[1]/ParentLineID[1]";
+        assert!(at(whole, "1").names_whole_line());
+        for other in [
+            "/A[1]/CopyIndicator[1]/Indicator[1]",
+            "/A[1]/NoTestIndicator[1]/Indicator[1]",
+            "/A[1]/TestIndicator[1]/Indicator[2]",
+            "/A[1]/TestIndicator[1]/Indicator[1]/@x",
+            "",
+        ] {
+            assert!(!at(other, "true").is_test_mark(), "{other}");
+            assert!(!at(other, "true").names_whole_line(), "{other}");
+        }
+    }
 
     // The table of parts_of_lines, row by row.
     #[test]
