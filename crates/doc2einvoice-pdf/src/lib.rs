@@ -41,7 +41,7 @@ mod glyph;
 mod layout;
 mod reader;
 
-pub use attachments::{Attachment, AttachmentFault, AttachmentLimits, xml_attachments};
+pub use attachments::{Attachment, AttachmentFault, AttachmentLimits, HEAD_BYTES, xml_attachments};
 pub use error::PdfError;
 pub use glyph::{Extent, Glyph, Page};
 pub use layout::{Block, Line, PageLayout, Word};

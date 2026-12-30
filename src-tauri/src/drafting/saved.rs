@@ -96,9 +96,12 @@ const MOST_ENTRIES: usize = 16;
 /// and read: the draft of an invoice of many lines is some hundred kilobytes.
 pub(super) const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
 
-/// The most a draft just made from an e-invoice may take of that, and what is
-/// not in it: the rest is room for what the user changes and adds.
-const LARGEST_NEW_DRAFT_BYTES: u64 = LARGEST_DRAFT_BYTES / 8 * 7;
+/// The room a draft just made from an e-invoice leaves of that for what the
+/// user changes and adds.
+const ROOM_FOR_CHANGES: u64 = 2 * 1024 * 1024;
+
+/// The most such a draft may take, and what of the e-invoice is not in it.
+const LARGEST_NEW_DRAFT_BYTES: u64 = LARGEST_DRAFT_BYTES - ROOM_FOR_CHANGES;
 
 /// The most the draft and its history take together in a file written: what
 /// a program before the history read beside the PDF, less the room for the
@@ -404,6 +407,7 @@ pub fn can_be_saved(saved: &Saved) -> bool {
         return true;
     };
     invoice.xml.len() as u64 <= MAX_DOCUMENT_BYTES
+        && can_be_counted(places_named(&saved.draft, &saved.read, &saved.added))
         && leaves_room(&saved_draft(saved))
         && leaves_room(&untaken_of(invoice))
 }
@@ -911,6 +915,27 @@ impl SavedSlot {
     }
 }
 
+/// A draft file with its draft drawn out by spaces to more than `bytes`.
+#[cfg(test)]
+pub(super) fn with_draft_padded(file: &[u8], bytes: u64) -> std::io::Result<Vec<u8>> {
+    let mut archive = ZipArchive::new(Cursor::new(file))?;
+    let mut padded = ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let name = entry.name()?.into_owned();
+        padded.start_file(
+            name.as_str(),
+            SimpleFileOptions::default().compression_method(entry.compression()),
+        )?;
+        let copied = std::io::copy(&mut entry, &mut padded)?;
+        if name == DRAFT_ENTRY {
+            let spaces = std::io::repeat(b' ').take(bytes.saturating_sub(copied) + 1);
+            std::io::copy(&mut { spaces }, &mut padded)?;
+        }
+    }
+    Ok(padded.finish()?.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -1282,6 +1307,15 @@ mod tests {
             "read otherwise"
         );
         assert!(!can_be_saved(&of_size(LARGEST_NEW_DRAFT_BYTES)?));
+        // Groups counted beyond what a file is read with.
+        let mut far_behind = sample_of_invoice(false);
+        far_behind.draft.entries.push(
+            Entry::new(bt::INVOICE_NOTE, "x", Origin::Invoice).in_occurrences(vec![Occurrence {
+                group: bg::NOTE,
+                index: OCCURRENCES_LIMIT,
+            }]),
+        );
+        assert!(!can_be_saved(&far_behind));
         // What the user adds to it may take the rest.
         assert!(write(&of_size(LARGEST_NEW_DRAFT_BYTES)?).is_ok());
         let refused = write(&of_size(LARGEST_DRAFT_BYTES)?).err();

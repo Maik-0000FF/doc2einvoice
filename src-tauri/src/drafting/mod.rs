@@ -49,7 +49,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use doc2einvoice_model::{Draft, DraftSource, Origin};
-use doc2einvoice_pdf::PageLayout;
+use doc2einvoice_pdf::{HEAD_BYTES, PageLayout};
 use doc2einvoice_syntax::{count_values, read_invoice};
 use doc2einvoice_validation::Profile;
 
@@ -70,7 +70,7 @@ use self::view::{
 use crate::checking::document::Document;
 use crate::checking::embedded::{self, Embedded};
 use crate::documents::DocumentId;
-use crate::file::{self, HEAD_BYTES};
+use crate::file;
 
 /// Reads the PDF or draft file at the given path and holds its draft beside
 /// the others, under an identifier of its own. Without a path, the dialog
@@ -142,6 +142,8 @@ pub fn can_be_drafted(document: &Document) -> bool {
 /// |                                               | can be                         |
 /// | with more values than a draft is made of      | refused: too large; nothing is |
 /// | ([`can_be_drafted`])                          | read of it                     |
+/// | with more once read: attributes that are      | refused: too large             |
+/// | values of their own                           |                                |
 /// | with texts longer than a draft is saved with  | refused: too large             |
 /// | not read, though it was checked               | refused: internal              |
 #[must_use]
@@ -163,6 +165,11 @@ fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
     }
     let read = guarded(|| read_invoice(&document.text, Origin::Invoice))?
         .map_err(|_| DraftRefusal::Internal)?;
+    // An attribute may be a value of its own, such as a unit, which the count
+    // of the texts leaves out.
+    if read.draft.entries.len() > MOST_VALUES {
+        return Err(DraftRefusal::InvoiceTooLarge);
+    }
     let profile = Profile::suggested_for(read.specification.as_deref());
     let source = Source::Invoice(Arc::new(InvoiceSource {
         xml: document.xml(),
@@ -591,6 +598,7 @@ fn guarded<Value>(work: impl FnOnce() -> Value) -> Result<Value, DraftRefusal> {
 /// |                                         | it opened for its pages alone  |
 /// | a draft file of a later format          | refused: newer                 |
 /// | a damaged draft file                    | refused: damaged               |
+/// | a draft file, a part of it too large    | refused: part too large        |
 /// | anything else, or too large             | refused, as a PDF would be     |
 fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
     let largest = document::largest_bytes();
@@ -2158,6 +2166,28 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_file_of_which_a_part_is_too_large_says_so() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &saved);
+        session.let_go(id);
+        let limit_bytes = super::saved::LARGEST_DRAFT_BYTES;
+        let larger = super::saved::with_draft_padded(&fs::read(&saved)?, limit_bytes)?;
+        fs::write(&saved, larger)?;
+        let refused = draft_file(&session, Some(&saved));
+        assert!(
+            refused
+                == DraftOutcome::Refused {
+                    refusal: DraftRefusal::PartTooLarge { limit_bytes }
+                }
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_draft_whose_pages_cannot_be_drawn_is_saved_all_the_same() -> io::Result<()> {
         let directory = TempDir::new()?;
         let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
@@ -2466,12 +2496,16 @@ mod tests {
              </cbc:EmbeddedDocumentBinaryObject></cac:Attachment>\
              </cac:AdditionalDocumentReference>"
         ));
+        // Values of attributes alone, which no text tells of.
+        let units = "<cac:InvoiceLine><cbc:InvoicedQuantity unitCode=\"C62\"/></cac:InvoiceLine>"
+            .repeat(super::MOST_VALUES + 1);
         let refused = DraftOutcome::Refused {
             refusal: DraftRefusal::InvoiceTooLarge,
         };
         for (name, content, made) in [
             ("most.xml", notes(super::MOST_VALUES), true),
             ("more.xml", notes(super::MOST_VALUES + 1), false),
+            ("units.xml", xml(&units), false),
             ("attached.xml", attached, true),
             (
                 "long.xml",

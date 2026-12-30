@@ -26,8 +26,10 @@ use crate::reader::{BYTES_PER_MEBIBYTE, Limits, open};
 const MAX_TREE_DEPTH: usize = 16;
 const MAX_TREE_NODES: usize = 4096;
 
-/// How much of a file not named as XML is unpacked to see whether it is.
-const HEAD_BYTES: usize = 1024;
+/// How much of a file tells what kind it is: whether an embedded one not named
+/// as XML is, and how far into a file the mark of a PDF may stand, as readers of
+/// PDFs tolerate it.
+pub const HEAD_BYTES: usize = 1024;
 
 /// How much of a stage on the way is unpacked for that: a stage can be made
 /// to unpack to any size without giving the next one anything to go on.

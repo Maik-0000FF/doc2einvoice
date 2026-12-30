@@ -282,7 +282,7 @@ fn demanded_without_value(
             }
         }
     }
-    let near = Near::of(entries, &empty);
+    let near = Near::of(entries, &empty, profile);
     let counted = held_per_group(entries, &empty);
     let mut by_place: BTreeMap<Slot, Vec<&Entry>> = BTreeMap::new();
     for entry in entries {
@@ -328,52 +328,123 @@ fn demanded_without_value(
         .collect()
 }
 
+/// Values and empty places of a draft that stand together.
+#[derive(Default)]
+struct Together<'a> {
+    entries: Vec<&'a Entry>,
+    empty: Vec<&'a Slot>,
+}
+
 /// The values and the empty places of a draft by the outermost occurrence they
-/// stand in, those of the invoice itself under none.
+/// stand in, so that judging each of many places anew does not look at all of
+/// the draft each time.
 ///
-/// What is demanded within an occurrence is decided by what stands in the
-/// outermost one around it and by what stands in the invoice itself: the other
-/// lines are left out, so that judging each of many places anew does not look
-/// at all of them each time.
+/// What is demanded within an occurrence is decided by what stands in it, by
+/// what stands in the invoice itself, and by what of the other occurrences
+/// there is: a rule may demand a value of each occurrence of a group, or of its
+/// first where there is none, and under a condition a value anywhere meets.
+/// Which one it is does not matter, so that of those alike ([`Look`]) two
+/// stand for all: one is left where the other is the one judged.
 struct Near<'a> {
-    entries: BTreeMap<Option<Occurrence>, Vec<&'a Entry>>,
-    empty: BTreeMap<Option<Occurrence>, Vec<&'a Slot>>,
+    of_invoice: Together<'a>,
+    by_occurrence: BTreeMap<Occurrence, Together<'a>>,
+    standing_for_all: Vec<Occurrence>,
 }
 
 impl<'a> Near<'a> {
-    fn of(entries: &'a [Entry], empty: &[&'a Slot]) -> Self {
-        let mut near = Self {
-            entries: BTreeMap::new(),
-            empty: BTreeMap::new(),
-        };
+    fn of(entries: &'a [Entry], empty: &[&'a Slot], profile: Profile) -> Self {
+        let mut of_invoice = Together::default();
+        let mut by_occurrence: BTreeMap<Occurrence, Together<'a>> = BTreeMap::new();
         for entry in entries {
-            let around = entry.within.first().copied();
-            near.entries.entry(around).or_default().push(entry);
+            match entry.within.first() {
+                None => of_invoice.entries.push(entry),
+                Some(first) => by_occurrence.entry(*first).or_default().entries.push(entry),
+            }
         }
         for slot in empty {
-            let around = slot.within.first().copied();
-            near.empty.entry(around).or_default().push(slot);
+            match slot.within.first() {
+                None => of_invoice.empty.push(slot),
+                Some(first) => by_occurrence.entry(*first).or_default().empty.push(slot),
+            }
         }
-        near
+        let standing_for_all = standing_for_all(
+            by_occurrence
+                .iter()
+                .map(|(at, there)| (*at, there.entries.as_slice(), there.empty.as_slice())),
+            profile,
+        );
+        Self {
+            of_invoice,
+            by_occurrence,
+            standing_for_all,
+        }
     }
 
-    /// What decides at a place, without the values there: of the whole draft
-    /// for one of the invoice itself.
+    /// What decides at a place, without the values there.
     fn beside(&self, place: &Slot) -> (Vec<Entry>, Vec<&'a Slot>) {
-        let around = place.within.first().copied();
-        let decides =
-            |other: &Option<Occurrence>| around.is_none() || other.is_none() || *other == around;
-        let entries = self.entries.iter().filter(|(other, _)| decides(other));
-        let empty = self.empty.iter().filter(|(other, _)| decides(other));
+        let own = place.within.first();
+        let others = self.standing_for_all.iter().filter(|at| Some(*at) != own);
+        let there: Vec<&Together<'a>> = own
+            .into_iter()
+            .chain(others)
+            .filter_map(|at| self.by_occurrence.get(at))
+            .collect();
+        let all = || std::iter::once(&self.of_invoice).chain(there.iter().copied());
         (
-            entries
-                .flat_map(|(_, entries)| entries)
-                .filter(|entry| !(entry.term == place.term && entry.within == place.within))
+            all()
+                .flat_map(|each| &each.entries)
+                .filter(|entry| entry.term != place.term || entry.within != place.within)
                 .map(|entry| (*entry).clone())
                 .collect(),
-            empty.flat_map(|(_, slots)| slots).copied().collect(),
+            all().flat_map(|each| &each.empty).copied().collect(),
         )
     }
+}
+
+/// What of an occurrence the rules look at, but for which occurrence it is:
+/// each term in it, whether with a value, and which where a condition compares
+/// that. In which group within it a term stands does not matter outside it.
+type Look<'a> = BTreeSet<(u16, Option<&'a str>, bool)>;
+
+/// The first two of the occurrences that look alike to the rules, for each way
+/// they look, in the order given.
+pub(super) fn standing_for_all<'a: 'p, 'p>(
+    occurrences: impl Iterator<Item = (Occurrence, &'p [&'a Entry], &'p [&'a Slot])>,
+    profile: Profile,
+) -> Vec<Occurrence> {
+    let compared = compared_terms(profile);
+    let mut seen: BTreeMap<(u16, Look<'a>), usize> = BTreeMap::new();
+    occurrences
+        .filter(|(at, entries, empty)| {
+            let look: Look<'a> = entries
+                .iter()
+                .map(|entry| {
+                    let text = compared
+                        .contains(&entry.term)
+                        .then_some(entry.text.as_str());
+                    (entry.term, text, true)
+                })
+                .chain(empty.iter().map(|slot| (slot.term, None, false)))
+                .collect();
+            let alike = seen.entry((at.group, look)).or_default();
+            *alike += 1;
+            *alike <= 2
+        })
+        .map(|(at, _, _)| at)
+        .collect()
+}
+
+/// The terms whose values a condition of a rule compares.
+fn compared_terms(profile: Profile) -> BTreeSet<u16> {
+    duties_under(profile)
+        .filter_map(condition_of)
+        .flat_map(|condition| match condition {
+            Condition::Coded { terms, .. } => terms.to_vec(),
+            Condition::CodedOther { term, .. } => vec![term],
+            Condition::Given(_) => Vec::new(),
+            Condition::Differ(one, other) | Condition::CodedApart(one, other) => vec![one, other],
+        })
+        .collect()
 }
 
 /// The terms the conversion asks for in their group though no rule of a
@@ -886,7 +957,7 @@ mod tests {
 
     use doc2einvoice_model::{
         Draft, Entry, GROUPS, Occurrence, Origin, ProblemKind, Subject, TERMS, bg, bt,
-        repeatable_groups,
+        repeatable_groups, term_by_number,
     };
     use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
 
@@ -1460,6 +1531,75 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The same for drafts of few values, where what another occurrence holds
+    /// decides: each value a condition looks at, beside a value of a group that
+    /// repeats, alone in one occurrence of it or in two.
+    #[test]
+    fn the_quick_judgement_minds_the_other_occurrences_of_a_group() {
+        let conditions: Vec<Entry> = condition_codes()
+            .into_iter()
+            .flat_map(|(term, codes)| {
+                let within: Vec<Occurrence> =
+                    repeatable_groups(term_by_number(term).and_then(|term| term.group))
+                        .into_iter()
+                        .map(|group| Occurrence { group, index: 2 })
+                        .collect();
+                codes
+                    .into_iter()
+                    .map(move |code| coded(term, code, within.clone()))
+            })
+            .collect();
+        for term in &TERMS {
+            let groups = repeatable_groups(term.group);
+            if groups.is_empty() {
+                continue;
+            }
+            let of = |first: usize| {
+                let within = groups.iter().enumerate().map(|(depth, group)| Occurrence {
+                    group: *group,
+                    index: if depth == 0 { first } else { 0 },
+                });
+                value(term.number, within.collect())
+            };
+            for condition in &conditions {
+                for others in [vec![of(0)], vec![of(1)], vec![of(0), of(1)]] {
+                    let mut entries = vec![condition.clone()];
+                    entries.extend(others);
+                    for profile in Profile::ALL {
+                        assert_eq!(
+                            demanded_once_cleared(&entries, &[], profile),
+                            once_cleared_slowly(&entries, profile),
+                            "{entries:?} under {profile:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The account of the first of two credit transfers can go: the other is
+    /// paid to then. That of the only one stays demanded.
+    #[test]
+    fn an_account_is_demanded_only_where_it_is_the_last() {
+        let account = |index: usize| {
+            value(
+                bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                one(bg::CREDIT_TRANSFER, index),
+            )
+        };
+        let means = coded(bt::PAYMENT_MEANS_TYPE_CODE, "58", Vec::new());
+        let demanded = |entries: &[Entry], index: usize| {
+            demanded_once_cleared(entries, &[], Profile::En16931).contains(&Slot {
+                term: bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                within: one(bg::CREDIT_TRANSFER, index),
+            })
+        };
+        assert!(demanded(&[means.clone(), account(0)], 0));
+        let two = [means, account(0), account(1)];
+        assert!(!demanded(&two, 0));
+        assert!(!demanded(&two, 1));
     }
 
     /// Required as long as its group stands is cleared demand and more: a

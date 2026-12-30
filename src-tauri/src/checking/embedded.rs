@@ -7,14 +7,13 @@
 //! specification it names, never by the name it is embedded under: that only
 //! says whether a file that cannot be read was meant to be XML.
 
-use doc2einvoice_pdf::{AttachmentFault, AttachmentLimits, PdfError, xml_attachments};
+use doc2einvoice_pdf::{AttachmentFault, AttachmentLimits, HEAD_BYTES, PdfError, xml_attachments};
 use doc2einvoice_validation::{PartialProfile, specification_identifier};
 use serde::Serialize;
 use ts_rs::TS;
 
 use super::document::text_of;
 use super::outcome::{PartialProfileKind, Refusal};
-use crate::file::HEAD_BYTES;
 
 /// How much of what a PDF embeds is read.
 const LIMITS: AttachmentLimits = AttachmentLimits::DEFAULT;

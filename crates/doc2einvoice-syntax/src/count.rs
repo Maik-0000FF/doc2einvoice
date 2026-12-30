@@ -19,6 +19,7 @@ use doc2einvoice_model::WHITE_SPACE;
 /// | `<a x="1"/>`                                | 0: what an attribute says    |
 /// |                                             | belongs to a value           |
 /// | `<a> <b>1</b> </a>`                         | 1: white space is none       |
+/// | `<a>&#13;<b>1</b><![CDATA[ ]]></a>`         | 1: written another way, too  |
 /// | not well-formed                             | those up to the fault; it is |
 /// |                                             | refused where it is read     |
 #[must_use]
@@ -35,7 +36,12 @@ pub fn values(xml: &str) -> usize {
                 false
             }
             Ok(Event::Text(text)) => !text.trim_matches(WHITE_SPACE).is_empty(),
-            Ok(Event::CData(_) | Event::GeneralRef(_)) => true,
+            Ok(Event::CData(text)) => !text.trim_matches(WHITE_SPACE).is_empty(),
+            // One that names no character, or none there is, is no space.
+            Ok(Event::GeneralRef(named)) => !matches!(
+                named.resolve_char_ref(),
+                Ok(Some(character)) if WHITE_SPACE.contains(&character)
+            ),
             Ok(_) => false,
         };
         if holds_text && !counted {
@@ -58,6 +64,9 @@ mod tests {
             ("<a>1<![CDATA[2]]></a>", 1),
             ("<a x=\"1\"/>", 0),
             ("<a>\n <b>1</b>\t<c>2</c> <d/> </a>", 2),
+            ("<a>&#13;\n<b>1</b>&#xD;<![CDATA[ ]]></a>", 1),
+            ("<a>&#49;</a>", 1),
+            ("<a>&unknown;</a>", 1),
             ("<a><b>1</b><b>2</a>", 2),
             ("", 0),
         ] {

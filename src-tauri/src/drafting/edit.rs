@@ -40,7 +40,7 @@ use doc2einvoice_model::{
     group_chain, repeatable_groups, stands_at, term_by_number,
 };
 
-use super::demands::{demanded_places_beside, needed_at_least_once};
+use super::demands::{demanded_places_beside, needed_at_least_once, standing_for_all};
 use super::legal::{detected, law_check, legal_places, offered_places};
 use super::numbering::{IdPath, Meant, Named, path_named, placed, set_aside_at};
 use super::session::Held;
@@ -447,6 +447,9 @@ pub struct Standing<'a> {
     /// The places that stand in no occurrence.
     of_invoice: Places<'a>,
     by_occurrence: BTreeMap<Occurrence, Places<'a>>,
+    /// Those of the occurrences that stand for all that look alike to the
+    /// rules ([`standing_for_all`]).
+    alike: Vec<Occurrence>,
 }
 
 /// Places with a value, and places added.
@@ -474,6 +477,7 @@ impl<'a> Standing<'a> {
             held,
             of_invoice: Places::default(),
             by_occurrence: BTreeMap::new(),
+            alike: Vec::new(),
         };
         for entry in &held.draft.entries {
             standing.beside(&entry.within).entries.push(entry);
@@ -481,6 +485,13 @@ impl<'a> Standing<'a> {
         for slot in &held.added {
             standing.beside(&slot.within).added.push(slot);
         }
+        standing.alike = standing_for_all(
+            standing
+                .by_occurrence
+                .iter()
+                .map(|(at, places)| (*at, places.entries.as_slice(), places.added.as_slice())),
+            held.profile,
+        );
         standing
     }
 
@@ -575,9 +586,9 @@ impl<'a> Standing<'a> {
     /// Whether a value in a group would be demanded once the group is gone.
     ///
     /// What is demanded within an occurrence is decided by the values in the
-    /// outermost occurrence around it and by those of the invoice itself:
-    /// those of the other lines are left out. A test holds this to the answer
-    /// all values give.
+    /// outermost occurrence around it, by those of the invoice itself, and by
+    /// what other occurrences there are: of those that look alike to the rules
+    /// two stand for all. A test holds this to the answer all values give.
     fn demanded_once_gone(&self, target: &GroupAt) -> bool {
         match target.within.first() {
             None => self.demanded_in(
@@ -586,7 +597,11 @@ impl<'a> Standing<'a> {
             ),
             Some(first) => self.demanded_in(
                 target,
-                std::iter::once(&self.of_invoice).chain(self.by_occurrence.get(first)),
+                std::iter::once(&self.of_invoice).chain(
+                    std::iter::once(first)
+                        .chain(self.alike.iter().filter(|other| *other != first))
+                        .filter_map(|at| self.by_occurrence.get(at)),
+                ),
             ),
         }
     }
@@ -1444,6 +1459,22 @@ mod tests {
         let _removed = apply(&mut held, &second, Change::Remove);
         assert_eq!(discard(&mut held, &only), Err(EditError::StillDemanded));
         assert_eq!(held.draft.entries.len(), 1);
+    }
+
+    /// A credit transfer demands an account: one of two can go, the only one
+    /// not.
+    #[test]
+    fn a_credit_transfer_is_discarded_while_another_is_left() {
+        let transfer = |index: usize| at(bg::CREDIT_TRANSFER, index);
+        let mut held = held(vec![
+            users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(0)], "DE1"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(1)], "DE2"),
+        ]);
+        let first = occurrence(&[transfer(0)]);
+        assert_eq!(discard(&mut held.clone(), &first), Ok(()));
+        assert_eq!(discard(&mut held, &occurrence(&[transfer(1)])), Ok(()));
+        assert_eq!(discard(&mut held, &first), Err(EditError::StillDemanded));
     }
 
     #[test]
