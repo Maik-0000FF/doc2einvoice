@@ -104,7 +104,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | always, unless disabled                   | its hint ends with what the keys do       |
   // | disabled                                  | as high as its text, however long: it     |
   // |                                           | lets the wheel through, so that it could  |
-  // |                                           | not be scrolled                           |
+  // |                                           | not be scrolled; at its least lines where |
+  // |                                           | the engine cannot size it by its text     |
   //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
   // "listbox"): it suggests the codes of a list while the user types, in a
@@ -305,7 +306,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // whether the field was typed in since. None while it waits for nothing.
   let waiting = $state<{
     readonly report: number;
-    readonly text: string;
+    text: string;
+    // What was reported for that text: the empty text for line breaks alone.
+    readonly meant: string;
     typedOn: boolean;
     // Where Enter moves on to once the value is taken, if it was pressed.
     moveOn: (() => boolean) | undefined;
@@ -393,7 +396,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // Line breaks and spaces alone cannot be seen in a field of several lines,
     // and the core takes no such text: it stands for an empty field.
     const meant = severalLines && text.trim() === '' ? '' : text;
-    if (text === waiting?.text) {
+    if (meant === waiting?.meant) {
+      // The same once more, though line breaks were typed that mean nothing:
+      // the answer is that to what stands in the field now.
+      waiting.text = text;
+      waiting.typedOn = false;
       if (moveOn !== undefined) {
         waiting.moveOn = moveOn;
       }
@@ -416,7 +423,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     reports += 1;
     const report = reports;
-    waiting = { report, text, typedOn: false, moveOn };
+    waiting = { report, text, meant, typedOn: false, moveOn };
     markView?.hide();
     let took = false;
     try {
@@ -741,7 +748,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* Disabled, it lets the wheel through to the form, so that it could not be
-     scrolled: it shows all of its text. */
+     scrolled: it shows all of its text. An engine that cannot size it by its
+     text keeps it at its least lines. */
   .control-text-field--whole {
     max-height: none;
   }

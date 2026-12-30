@@ -14,6 +14,8 @@
 // | Escape                                    | the value shown, nothing reported |
 // | Enter alone in an empty field, then left  | nothing reported, the field empty |
 // | a value emptied but for a line break      | the empty text reported           |
+// | the same, another line break typed while  | reported once                     |
+// | it waits                                  |                                   |
 // | a right click                             | the menu at the pointer           |
 // | the key of the menu                       | the menu below the field          |
 // | the hint                                  | ends with the keys, but in a      |
@@ -216,6 +218,16 @@ describe('the keys of a field of several lines', () => {
     await settled();
     expect(reported).toEqual(['']);
     expect(area().value).toBe('');
+  });
+
+  it('reports an emptied value once, whatever line breaks follow', async () => {
+    draw({ value: 'old', answers: false });
+    await userEvent.click(area());
+    await userEvent.keyboard('{Control>}a{/Control}{Backspace}{Control>}{Enter}{/Control}');
+    await userEvent.keyboard('{Enter}{Control>}{Enter}{/Control}{Enter}');
+    next.focus();
+    await settled();
+    expect(reported).toEqual(['']);
   });
 
   it.each(['a\r\nb', 'a\rb'])('takes %j typed back for no change', async (value) => {
