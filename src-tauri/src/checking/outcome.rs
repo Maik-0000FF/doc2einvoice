@@ -17,6 +17,7 @@ use ts_rs::TS;
 
 use super::document::Document;
 use crate::app_info::Publication;
+use crate::drafting::can_be_drafted;
 
 /// How a request to check an invoice ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -126,6 +127,9 @@ pub struct InvoiceCheck {
     /// Whether the invoice was embedded in a PDF: only it was checked, not
     /// whether the pages show the same.
     pub embedded: bool,
+    /// Whether it states so few values that a draft can be made of it. One of a
+    /// few very long texts may be refused all the same.
+    pub draftable: bool,
     /// The syntax the invoice is written in.
     pub syntax: SyntaxKind,
     /// The profile the invoice was checked as.
@@ -296,6 +300,7 @@ impl InvoiceCheck {
         Self {
             file_name: document.file_name.clone(),
             embedded: document.pdf.is_some(),
+            draftable: can_be_drafted(document),
             syntax: report.syntax.into(),
             profile: report.profile.into(),
             rule_coverage: RuleCoverage::of(specification_identifier.as_deref(), report.profile)

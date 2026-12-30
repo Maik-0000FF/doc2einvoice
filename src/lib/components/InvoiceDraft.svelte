@@ -272,6 +272,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fieldActions } from './base/field-help.ts';
   import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
+  import UntakenDialog from './UntakenDialog.svelte';
+  import { hasUntaken, sourceNote } from '#lib/draft/source-note.ts';
   import PdfView from './base/PdfView.svelte';
   import type { ViewStand } from './base/pdf-view.ts';
   import Select from './base/Select.svelte';
@@ -430,19 +432,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
-  // Whether the PDF stands open beside the form, as the dock reports it: it
-  // stands as a strip where it is folded, and where there is no room for both,
-  // as in a small window or where the interface is shown very large; it opens
-  // again once there is. A strip shows no page, so none counts as the one shown.
-  //
-  // | The PDF                                  | Seen   |
-  // | ---------------------------------------- | ------ |
-  // | hidden                                   | no     |
-  // | shown, open                              | yes    |
-  // | shown, folded or as a strip for want of  | no     |
-  // | room                                     |        |
-  let pdfOpen = $state(true);
-  const pdfSeen = $derived(pdfShown && pdfOpen);
   // How the PDF of the draft stood: hidden or given way, it comes back with
   // its zoom and at its place. Its view reads it only as it is put up.
   let pdfStood = $state.raw<{ readonly draft: number; readonly stand: ViewStand }>();
@@ -451,6 +440,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const sendInTurn = inTurn();
 
   const draft = $derived(shown?.draft);
+  // Whether the PDF stands open beside the form, as the dock reports it: it
+  // stands as a strip where it is folded, and where there is no room for both,
+  // as in a small window or where the interface is shown very large; it opens
+  // again once there is. A strip shows no page, so none counts as the one shown.
+  //
+  // | The PDF                                  | Seen   |
+  // | ---------------------------------------- | ------ |
+  // | hidden                                   | no     |
+  // | none, as of an e-invoice in a file of    | no     |
+  // | its own                                  |        |
+  // | shown, open                              | yes    |
+  // | shown, folded or as a strip for want of  | no     |
+  // | room                                     |        |
+  let pdfOpen = $state(true);
+  const pdfSeen = $derived(pdfShown && pdfOpen && draft !== undefined && draft.pdf !== 'none');
   const notes = $derived(
     draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
   );
@@ -810,6 +814,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ),
   );
 
+  // What the draft says of the e-invoice it was made from, and the list of what
+  // it does not hold of that.
+  const invoiceSource = $derived(draft?.madeFromInvoice ?? undefined);
+  const madeOf = $derived(
+    invoiceSource === undefined
+      ? undefined
+      : sourceNote(invoiceSource, {
+          together: (names) => i18n.together(names),
+          more: (count) => i18n.t('draft.source.moreNames', { count }),
+        }),
+  );
+  let untakenDialog = $state<{ show: () => void }>();
+
   /** What a choice of the filter list is: a page, a filter to switch, or all off. */
   type FilterChoice = PageChoice | 'problems' | 'required' | 'changed' | 'reset';
 
@@ -817,9 +834,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
   }
 
-  // The list of the filter button: the pages as one choice, the filters to
-  // tick, and one entry that sets them all off.
-  const filterEntries: readonly MenuEntry<FilterChoice>[] = $derived([
+  // The list of the filter button: the pages as one choice, where values stand
+  // on any, the filters to tick, and one entry that sets them all off.
+  const pageEntries: readonly MenuEntry<FilterChoice>[] = $derived([
     {
       kind: 'group',
       label: i18n.t('draft.filter.page'),
@@ -854,6 +871,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ],
     },
     { kind: 'separator' },
+  ]);
+  const filterEntries: readonly MenuEntry<FilterChoice>[] = $derived([
+    // The values of an e-invoice stand on no page, whatever PDF is beside them.
+    ...(draft?.madeFromInvoice === null ? pageEntries : []),
     {
       kind: 'item',
       id: 'problems',
@@ -1473,7 +1494,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | only empty fields                        | that it holds nothing            |
   // | fields with values, also in groups in it | each value, the name of a        |
   // |                                          | demanded one marked              |
-  // | values read from the PDF, also one       | that these are kept, and where   |
+  // | values that were read, also one          | that these are kept, and where   |
   // | replaced or emptied since                | they are found; of an occurrence |
   // |                                          | also that they come back as the  |
   // |                                          | last one                         |
@@ -2704,7 +2725,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await settle();
     const now = shownNow()?.draft;
     return now?.conversion === 'complete'
-      ? { draft: now.id, revision: now.revision, lookAt: worthALook(now) }
+      ? {
+          draft: now.id,
+          revision: now.revision,
+          lookAt: worthALook(now),
+          ofInvoice: now.madeFromInvoice !== null,
+        }
       : undefined;
   }
 
@@ -2827,7 +2853,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** Shows the PDF beside the form, or hides it. */
   export function togglePdf(): void {
-    if (draft === undefined) {
+    if (draft === undefined || draft.pdf === 'none') {
       return;
     }
     pdfShown = !pdfShown;
@@ -3662,6 +3688,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {embeddedNoteMessages(draft.embeddedNote).map(messageText).join(' ')}
     </Note>
   {/if}
+  <!-- Stands as long as the draft is open: what of its e-invoice the export
+       will lack is not over once it was read. -->
+  {#if madeOf !== undefined}
+    <div class="draft__source">
+      <Note tone={madeOf.tone} size="body" long role="status">
+        {madeOf.messages.map(messageText).join(' ')}
+      </Note>
+      {#if invoiceSource !== undefined && hasUntaken(invoiceSource)}
+        <Button onclick={() => untakenDialog?.show()}>{i18n.t('draft.source.details')}</Button>
+      {/if}
+    </div>
+    <UntakenDialog bind:this={untakenDialog} draft={draftId} />
+  {/if}
   <!-- Stands until the draft is saved with its history whole. -->
   {#if draft !== undefined && draft.historyNote !== null}
     <Note tone="warning" size="body" long role="status">
@@ -3713,7 +3752,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <div class="draft__pdf pane" bind:this={pdfPane} onfocusout={leavePdf}>
         <!-- A new draft gets a view of its own: nothing of the pages of the
              draft before is kept. -->
-        {#if !draft.pagesDrawable}
+        {#if draft.pdf === 'undrawable'}
           {@render pdfHead(dock)}
           <div class="draft__undrawable">
             <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
@@ -3841,7 +3880,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
           {/each}
           {#if draft.slots.length === 0}
-            <Note>{i18n.t('draft.nothingFound')}</Note>
+            <Note>
+              {i18n.t(
+                draft.madeFromInvoice === null ? 'draft.nothingFound' : 'draft.nothingInInvoice',
+              )}
+            </Note>
           {:else}
             {#if problemsHidden > 0}
               <div class="draft__hidden">
@@ -3902,7 +3945,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Dock
         bind:this={dock}
         main={formColumn}
-        aside={pdfShown ? pdfColumn : undefined}
+        aside={pdfShown && draft.pdf !== 'none' ? pdfColumn : undefined}
         place={settings.shown.pdfPlace}
         shares={pdfShares}
         homes={PDF_HOMES}
@@ -4079,6 +4122,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: none;
     justify-content: flex-end;
     padding: var(--draft-legend-padding);
+  }
+
+  /* The note of the e-invoice, the button to its list behind it. */
+  .draft__source {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--draft-source-gap);
   }
 
   .draft__hidden {

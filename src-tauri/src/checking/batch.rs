@@ -564,6 +564,7 @@ mod tests {
         let check = InvoiceCheck {
             file_name: "a.xml".to_owned(),
             embedded: false,
+            draftable: true,
             syntax: SyntaxKind::Ubl,
             profile: ProfileKind::En16931,
             specification_identifier: None,

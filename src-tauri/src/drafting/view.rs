@@ -18,7 +18,9 @@ use doc2einvoice_model::{
     group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
-use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
+use doc2einvoice_validation::{
+    Duty, LegalDuty, Need, Profile, Subject as RuleSubject, category_of,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -36,6 +38,7 @@ use super::legal::{
 use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
 use super::saved_history::HistoryDropped;
 use super::session::{BackupLacks, Held};
+use super::source::InvoiceSource;
 use crate::checking::embedded::EmbeddedNote;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -59,7 +62,8 @@ pub enum DraftOutcome {
         refusal: DraftRefusal,
     },
     /// An e-invoice is embedded in the PDF. Nothing is drafted yet: the user is
-    /// asked whether to check it, or to make a draft of the printed text.
+    /// asked whether to check it, or to make a draft of it or of the printed
+    /// text.
     #[serde(rename_all = "camelCase")]
     HoldsInvoice {
         /// What names the request in the answer; the path stays in the core.
@@ -67,9 +71,11 @@ pub enum DraftOutcome {
         asked: u64,
         /// The name of the PDF, without its directory.
         name: String,
-        /// Whether its pages show text a draft can be made of; a scan does
-        /// not.
-        can_draft: bool,
+        /// Why no draft can be made of the e-invoice; none where one can.
+        invoice_refused: Option<DraftRefusal>,
+        /// Why none can be made of the printed text, as of a scan; none where
+        /// one can.
+        pages_refused: Option<DraftRefusal>,
     },
     /// A draft held was opened from the file, or saved to it. It is not read
     /// again: the window shows that draft.
@@ -77,6 +83,9 @@ pub enum DraftOutcome {
         /// The identifier of that draft.
         #[ts(type = "number")]
         id: u64,
+        /// Whether the draft was made from an e-invoice the file held before,
+        /// and the one asked for differs from it.
+        earlier: bool,
     },
     /// The file of an entry of the files opened last is no longer there, or
     /// the entry is not in the list. Nothing was read, and the drafts held
@@ -111,6 +120,20 @@ pub struct LockHolder {
     /// When it was opened there, in seconds since 1970.
     #[ts(type = "number")]
     pub opened: u64,
+}
+
+/// What the user answered to a PDF an e-invoice is embedded in, beside having
+/// it checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HoldsInvoiceDraft {
+    /// Make a draft of the e-invoice.
+    Invoice,
+    /// Make a draft of the printed text.
+    Pages,
+    /// Do not open it.
+    Cancel,
 }
 
 /// What the user answered to a draft file open in another window.
@@ -268,8 +291,8 @@ pub struct InvoiceDraft {
     pub group_problems: Vec<GroupProblem>,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
-    /// Whether the pages can be drawn: the file was read for drawing as well.
-    pub pages_drawable: bool,
+    /// Whether there is a PDF beside the draft, and whether its pages are shown.
+    pub pdf: PdfKind,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
     /// The history of the draft: its steps in their order and the marker.
@@ -285,10 +308,115 @@ pub struct InvoiceDraft {
     /// What the PDF embeds in the way of an invoice that is not checked: the
     /// draft was made of the printed text.
     pub embedded_note: Option<EmbeddedNote>,
+    /// The e-invoice the draft was made from, with what the draft does not hold
+    /// of it; none for one read from printed pages.
+    pub made_from_invoice: Option<InvoiceSourceView>,
     /// The tax law of the draft: the one chosen, the country found, which law
     /// is checked, and if none is, why: the interface says so, as a draft
     /// checked against no tax law may lack what one demands.
     pub tax_law: TaxLawView,
+}
+
+/// The PDF beside a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PdfKind {
+    /// There is none: the draft was made from an e-invoice in a file of its own.
+    None,
+    /// There is one whose pages cannot be drawn.
+    Undrawable,
+    /// Its pages are shown.
+    Drawable,
+}
+
+impl PdfKind {
+    fn of(held: &Held) -> Self {
+        match (held.source.pdf(), &held.original) {
+            (None, _) => Self::None,
+            (Some(_), None) => Self::Undrawable,
+            (Some(_), Some(_)) => Self::Drawable,
+        }
+    }
+}
+
+/// What a draft does not hold of the e-invoice it was made from, for the user to
+/// know of. The list of the values left out is asked for by itself
+/// ([`UntakenList`]), as the draft is described after every change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvoiceSourceView {
+    /// The files attached to it, each by its name.
+    pub attachments: Vec<String>,
+    /// How many other values are not in the draft.
+    pub others: usize,
+    /// The specification it says it follows (BT-24), where the invoice written
+    /// names another.
+    pub specification: Option<String>,
+    /// Whether it says it is a test.
+    pub test: bool,
+    /// The lines other lines are parts of, by the identifiers the e-invoice
+    /// gives them: they hold the amounts of these already.
+    pub grouping_lines: Vec<String>,
+}
+
+impl InvoiceSourceView {
+    fn of(invoice: &InvoiceSource, profile: Profile) -> Self {
+        Self {
+            attachments: invoice.attachments(),
+            others: invoice.others_untaken(),
+            specification: invoice.specification_replaced(profile).map(str::to_owned),
+            test: invoice.is_test(),
+            grouping_lines: invoice.grouping_lines(),
+        }
+    }
+}
+
+/// The most values left out that are listed: more could not be looked through,
+/// and a table of them would hold up the window.
+pub const MOST_UNTAKEN_LISTED: usize = 500;
+
+/// The values of an e-invoice that are not in its draft.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UntakenList {
+    /// The first [`MOST_UNTAKEN_LISTED`], in the order of the document.
+    pub listed: Vec<UntakenView>,
+    /// How many more there are.
+    pub more: usize,
+}
+
+/// One value of an e-invoice that is not in its draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UntakenView {
+    /// Where it stands, as the findings of a check name a place.
+    pub place: String,
+    /// The value; of an attached file its name.
+    pub text: String,
+}
+
+impl UntakenList {
+    /// The list of the e-invoice a draft was made from.
+    #[must_use]
+    pub fn of(invoice: &InvoiceSource) -> Self {
+        let listed: Vec<UntakenView> = invoice
+            .untaken
+            .iter()
+            .take(MOST_UNTAKEN_LISTED)
+            .map(|each| UntakenView {
+                place: each.place.clone(),
+                text: each.text.clone(),
+            })
+            .collect();
+        Self {
+            more: invoice.untaken.len() - listed.len(),
+            listed,
+        }
+    }
 }
 
 /// What the view shows of a draft beside what its judgement demands: the
@@ -572,7 +700,7 @@ impl InvoiceDraft {
             kept,
             group_problems,
             pages: held.pages.clone(),
-            pages_drawable: held.original.is_some(),
+            pdf: PdfKind::of(held),
             unsaved: held.unsaved(),
             history: HistoryView::of(&held.history, &numbering),
             saved_name: held
@@ -583,6 +711,10 @@ impl InvoiceDraft {
             read_only: held.read_only,
             history_note: HistoryNote::of(held),
             embedded_note: held.embedded.clone(),
+            made_from_invoice: held
+                .source
+                .invoice()
+                .map(|invoice| InvoiceSourceView::of(invoice, held.profile)),
             tax_law: asked.law.clone(),
         };
         draft.identified(&numbering)

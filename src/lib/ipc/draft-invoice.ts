@@ -5,8 +5,10 @@ import { invoke } from '@tauri-apps/api/core';
 
 import type { BackupEntry } from './bindings/BackupEntry.ts';
 import type { DraftOutcome } from './bindings/DraftOutcome.ts';
+import type { HoldsInvoiceDraft } from './bindings/HoldsInvoiceDraft.ts';
 import type { OpenElsewhereAnswer } from './bindings/OpenElsewhereAnswer.ts';
 import type { SaveOutcome } from './bindings/SaveOutcome.ts';
+import type { UntakenList } from './bindings/UntakenList.ts';
 
 /** A draft file another window holds, as the core names it and its holder. */
 export type OpenElsewhere = Extract<DraftOutcome, { kind: 'openElsewhere' }>;
@@ -15,7 +17,7 @@ export type OpenElsewhere = Extract<DraftOutcome, { kind: 'openElsewhere' }>;
 export type HoldsInvoice = Extract<DraftOutcome, { kind: 'holdsInvoice' }>;
 
 /** What the user wants of such a PDF. */
-export type HoldsInvoiceAnswer = 'check' | 'draft' | 'cancel';
+export type HoldsInvoiceAnswer = 'check' | HoldsInvoiceDraft;
 
 // Names of the commands as registered by the application core.
 export const DRAFT_INVOICE_COMMAND = 'draft_invoice';
@@ -27,6 +29,8 @@ export const CLOSE_DRAFT_COMMAND = 'close_draft';
 export const RELEASE_DOCUMENTS_COMMAND = 'release_documents';
 export const ANSWER_OPEN_ELSEWHERE_COMMAND = 'answer_open_elsewhere';
 export const DRAFT_ASKED_COMMAND = 'draft_asked';
+export const DRAFT_CHECKED_COMMAND = 'draft_checked';
+export const DRAFT_UNTAKEN_COMMAND = 'draft_untaken';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -83,11 +87,22 @@ export function answerOpenElsewhere(
 }
 
 /**
- * Makes a draft of the printed text of the PDF asked about as `asked`, in
- * which an e-invoice is embedded, or lets the core forget it.
+ * Makes a draft of the PDF asked about as `asked`, of the e-invoice embedded in
+ * it or of its printed text, or lets the core forget it. One refused can be
+ * answered again.
  */
-export function draftAsked(asked: number, cancel: boolean): Promise<DraftOutcome> {
-  return invoke<DraftOutcome>(DRAFT_ASKED_COMMAND, { asked, cancel });
+export function draftAsked(asked: number, answer: HoldsInvoiceDraft): Promise<DraftOutcome> {
+  return invoke<DraftOutcome>(DRAFT_ASKED_COMMAND, { asked, answer });
+}
+
+/** Makes a draft of the e-invoice of the check named, as it was checked. */
+export function draftChecked(check: number): Promise<DraftOutcome> {
+  return invoke<DraftOutcome>(DRAFT_CHECKED_COMMAND, { check });
+}
+
+/** What of the e-invoice the draft named was made from is not in the draft. */
+export function draftUntaken(draft: number): Promise<UntakenList> {
+  return invoke<UntakenList>(DRAFT_UNTAKEN_COMMAND, { draft });
 }
 
 /** The backups left by programs that ended without removing them, the newest first. */

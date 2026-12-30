@@ -66,6 +66,7 @@ import {
   BACKUPS_LEFT_COMMAND,
   CLOSE_DRAFT_COMMAND,
   DRAFT_ASKED_COMMAND,
+  DRAFT_CHECKED_COMMAND,
   DRAFT_INVOICE_COMMAND,
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
@@ -161,13 +162,14 @@ function draftOf(
     kept: [],
     groupProblems: [],
     pages: [],
-    pagesDrawable: true,
+    pdf: 'drawable',
     unsaved,
     history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName,
     readOnly: false,
     historyNote: null,
     embeddedNote: null,
+    madeFromInvoice: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -221,6 +223,7 @@ function checkOf(fileName: string, findings: number): InvoiceCheck {
   return {
     fileName,
     embedded: false,
+    draftable: true,
     syntax: 'ubl',
     profile: 'en16931',
     specificationIdentifier: null,
@@ -276,11 +279,18 @@ function core(command: string, payload?: InvokeArgs): unknown {
     case CHECK_XML_PLACE_COMMAND:
       done.push(`place ${String(args?.['location'])}`);
       return { line: 2, exact: true };
+    case DRAFT_CHECKED_COMMAND:
+      done.push(`${command} ${String(args?.['check'])}`);
+      return toOpen.shift() ?? { kind: 'cancelled' };
     case CHECK_ASKED_COMMAND:
     case DRAFT_ASKED_COMMAND: {
-      const cancelled = args?.['cancel'] === true;
-      done.push(`${command} ${String(args?.['asked'])}${cancelled ? ' cancelled' : ''}`);
-      return cancelled ? { kind: 'cancelled' } : (toOpen.shift() ?? { kind: 'cancelled' });
+      const answer = args?.['answer'];
+      done.push(
+        `${command} ${String(args?.['asked'])}${typeof answer === 'string' ? ` ${answer}` : ''}`,
+      );
+      return answer === 'cancel'
+        ? { kind: 'cancelled' }
+        : (toOpen.shift() ?? { kind: 'cancelled' });
     }
     case KEEP_SETTINGS_COMMAND:
       return args?.['settings'];
@@ -486,7 +496,7 @@ describe('the window and its tabs', () => {
     toOpen.push(
       { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
       { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
-      { kind: 'open', id: 1 },
+      { kind: 'open', id: 1, earlier: false },
     );
     await openDraft();
     await openDraft();
@@ -1145,15 +1155,16 @@ describe('the check of an e-invoice', () => {
 });
 
 describe('a PDF that holds an e-invoice', () => {
-  const holding = (canDraft: boolean): DraftOutcome => ({
+  const holding = (scan = false): DraftOutcome => ({
     kind: 'holdsInvoice',
     asked: 7,
     name: 'march.pdf',
-    canDraft,
+    invoiceRefused: null,
+    pagesRefused: scan ? { reason: 'noText' } : null,
   });
   const press = async (label: string): Promise<void> => {
     const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
-      (each) => each.textContent.trim() === label,
+      (each) => each.textContent.includes(label),
     );
     expect(button, label).toBeDefined();
     button?.click();
@@ -1161,7 +1172,7 @@ describe('a PDF that holds an e-invoice', () => {
   };
 
   it('is checked where the user wants that', async () => {
-    toOpen.push(holding(true), {
+    toOpen.push(holding(), {
       kind: 'checked',
       id: 2,
       check: { ...checkOf('march.pdf', 0), embedded: true },
@@ -1175,25 +1186,92 @@ describe('a PDF that holds an e-invoice', () => {
   });
 
   it('becomes a draft where the user wants that, and nothing where it is cancelled', async () => {
-    toOpen.push(holding(true), { kind: 'drafted', draft: draftOf(3, 'march.pdf', false) });
+    toOpen.push(holding(), { kind: 'drafted', draft: draftOf(3, 'march.pdf', false) });
     await openDraft();
-    await press(i18n.t('embedded.draft'));
-    expect(done).toEqual(['draft_asked 7']);
-    toOpen.push(holding(true));
+    await press(i18n.t('embedded.invoice'));
+    expect(done).toEqual(['draft_asked 7 invoice']);
+    expect(dialog()).toBeNull();
+    toOpen.push(holding());
     await openDraft();
     await press(i18n.t('embedded.cancel'));
-    expect(done).toEqual(['draft_asked 7', 'draft_asked 7 cancelled']);
+    expect(done).toEqual(['draft_asked 7 invoice', 'draft_asked 7 cancel']);
+  });
+
+  it('is asked about on where a way was refused, until another is gone', async () => {
+    toOpen.push(
+      holding(),
+      { kind: 'refused', refusal: { reason: 'invoiceTooLarge' } },
+      { kind: 'drafted', draft: draftOf(3, 'march.pdf', false) },
+    );
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
+      i18n.t('draft.refusal.invoiceTooLarge'),
+    );
+    await press(i18n.t('embedded.pages'));
+    expect(done).toEqual(['draft_asked 7 invoice', 'draft_asked 7 pages']);
+    expect(dialog()).toBeNull();
+  });
+
+  it('becomes a draft from its check, which stays open and says why not', async () => {
+    toOpen.push(
+      holding(),
+      { kind: 'checked', id: 2, check: { ...checkOf('march.pdf', 0), embedded: true } },
+      { kind: 'refused', refusal: { reason: 'invoiceTooLarge' } },
+      { kind: 'open', id: 2, earlier: true },
+    );
+    await openDraft();
+    await press(i18n.t('app.check'));
+    const draft = (): HTMLButtonElement | undefined =>
+      [...document.querySelectorAll<HTMLButtonElement>('.result button')].find(
+        (each) => each.textContent.trim() === i18n.t('check.draft'),
+      );
+    draft()?.click();
+    await settled();
+    expect(document.querySelector('.result [role="alert"]')?.textContent).toBe(
+      i18n.t('draft.refusal.invoiceTooLarge'),
+    );
+    draft()?.click();
+    await settled();
+    expect(done).toEqual(['check_asked 7', 'draft_checked 2', 'draft_checked 2']);
+    expect(document.body.textContent).toContain(i18n.t('draft.earlier'));
+  });
+
+  it('has neither a PDF nor marks to show where its draft has none', async () => {
+    const source = { attachments: [], others: 1, specification: null, test: false };
+    toOpen.push(holding(), {
+      kind: 'drafted',
+      draft: {
+        ...draftOf(3, 'march.pdf', false),
+        pdf: 'none',
+        madeFromInvoice: { ...source, groupingLines: [] },
+      },
+    });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(document.querySelector('.draft__pdf')).toBeNull();
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((each) => each.textContent.trim() === i18n.t('app.tabView'))
+      ?.click();
+    await settled();
+    const button = (label: string): HTMLButtonElement | undefined =>
+      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+        (each) => each.textContent.trim() === label,
+      );
+    expect(button(i18n.t('app.pdf'))?.disabled).toBe(true);
+    expect(button(i18n.t('app.markFill'))?.disabled).toBe(true);
+    expect(button(i18n.t('app.markFrame'))?.disabled).toBe(true);
   });
 
   it('is asked about as well where the program is started with it', async () => {
-    startedWith = { kind: 'draft', outcome: holding(false) };
+    startedWith = { kind: 'draft', outcome: holding(true) };
     try {
       if (component !== undefined) {
         await unmount(component);
       }
       component = mount(Page, { target });
       await settled();
-      expect(dialog()?.textContent).toContain(i18n.t('embedded.scan', { name: 'march.pdf' }));
+      expect(dialog()?.textContent).toContain(i18n.t('embedded.noText'));
     } finally {
       startedWith = null;
     }

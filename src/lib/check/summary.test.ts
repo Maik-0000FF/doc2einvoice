@@ -27,6 +27,7 @@ function check(severities: readonly (readonly SeverityKind[])[]): InvoiceCheck {
   return {
     fileName: 'invoice.xml',
     embedded: false,
+    draftable: true,
     syntax: 'ubl',
     profile: 'en16931',
     specificationIdentifier: null,

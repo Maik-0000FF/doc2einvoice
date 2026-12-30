@@ -1283,6 +1283,13 @@ impl AskedOpens {
         number
     }
 
+    /// The file asked about under `number`, still asked about after; none as
+    /// for [`Self::take`].
+    #[must_use]
+    pub fn path_of(&self, number: u64) -> Option<PathBuf> {
+        self.asked().get(&number).cloned()
+    }
+
     /// The file asked about under `number`, taken out; none for a
     /// number answered already or never given.
     #[must_use]
@@ -1809,7 +1816,9 @@ mod tests {
         let first = asked.ask(PathBuf::from("one.d2e"));
         let second = asked.ask(PathBuf::from("two.d2e"));
         assert_ne!(first, second);
+        assert_eq!(asked.path_of(first), Some(PathBuf::from("one.d2e")));
         assert_eq!(asked.take(first), Some(PathBuf::from("one.d2e")));
+        assert_eq!(asked.path_of(first), None);
         assert_eq!(asked.take(first), None);
         assert_eq!(asked.take(second + 1), None);
         asked.forget_all();

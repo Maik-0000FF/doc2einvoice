@@ -4,9 +4,10 @@
 //! What a draft was made from, kept whole with it, so that it is saved with
 //! the draft and shown beside it: the printed pages of a PDF, or an e-invoice.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use doc2einvoice_model::DraftSource;
+use doc2einvoice_model::{DraftSource, bt};
 use doc2einvoice_syntax::Untaken;
 use doc2einvoice_validation::Profile;
 
@@ -34,7 +35,63 @@ pub struct InvoiceSource {
     pub untaken: Vec<Untaken>,
 }
 
+/// How the places end at which a CII document says that it is a test, and at
+/// which a line names the one it is a part of. UBL says neither.
+const TEST_PLACE: &str = "/TestIndicator[1]/Indicator[1]";
+const PARENT_LINE_PLACE: &str = "/AssociatedDocumentLineDocument[1]/ParentLineID[1]";
+
+/// How a document writes that something is so.
+const TRUE_TEXTS: [&str; 2] = ["true", "1"];
+
 impl InvoiceSource {
+    /// The files attached to the e-invoice, each by its name.
+    #[must_use]
+    pub fn attachments(&self) -> Vec<String> {
+        self.untaken
+            .iter()
+            .filter(|each| each.term == Some(bt::ATTACHED_DOCUMENT))
+            .map(|each| each.text.clone())
+            .collect()
+    }
+
+    /// How many values are not in the draft beside the attached files and what
+    /// is said of these, such as their kind.
+    #[must_use]
+    pub fn others_untaken(&self) -> usize {
+        let of_files: Vec<String> = self
+            .untaken
+            .iter()
+            .filter(|each| each.term == Some(bt::ATTACHED_DOCUMENT))
+            .map(|each| format!("{}/@", each.place))
+            .collect();
+        self.untaken
+            .iter()
+            .filter(|each| each.term != Some(bt::ATTACHED_DOCUMENT))
+            .filter(|each| !of_files.iter().any(|file| each.place.starts_with(file)))
+            .count()
+    }
+
+    /// Whether the e-invoice says it is a test.
+    #[must_use]
+    pub fn is_test(&self) -> bool {
+        self.untaken
+            .iter()
+            .any(|each| each.place.ends_with(TEST_PLACE) && TRUE_TEXTS.contains(&&*each.text))
+    }
+
+    /// The lines other lines say they are parts of, by the identifiers these
+    /// name them with, each once, in the order of the document. They hold the
+    /// amounts of their parts already.
+    #[must_use]
+    pub fn grouping_lines(&self) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        self.untaken
+            .iter()
+            .filter(|each| each.place.ends_with(PARENT_LINE_PLACE) && seen.insert(&each.text))
+            .map(|each| each.text.clone())
+            .collect()
+    }
+
     /// The specification the e-invoice names, where an invoice written for
     /// `profile` names another.
     ///
@@ -85,9 +142,69 @@ impl Source {
 
 #[cfg(test)]
 mod tests {
+    use doc2einvoice_model::{Origin, bt};
+    use doc2einvoice_syntax::{Untaken, read_invoice};
     use doc2einvoice_validation::Profile;
 
     use super::InvoiceSource;
+
+    #[test]
+    fn what_the_draft_does_not_say_is_told_of_the_e_invoice() -> Result<(), String> {
+        let line = |id: &str, parent: &str| {
+            let parent = if parent.is_empty() {
+                String::new()
+            } else {
+                format!("<ram:ParentLineID>{parent}</ram:ParentLineID>")
+            };
+            format!(
+                "<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument>\
+                 <ram:LineID>{id}</ram:LineID>{parent}\
+                 </ram:AssociatedDocumentLineDocument></ram:IncludedSupplyChainTradeLineItem>"
+            )
+        };
+        let of = |test: &str| -> Result<InvoiceSource, String> {
+            let lines = [
+                ("1", ""),
+                ("1.1", "1"),
+                ("1.2", "1"),
+                ("2", ""),
+                ("2.1", "2"),
+            ];
+            let lines: String = lines.map(|(id, parent)| line(id, parent)).concat();
+            let xml = format!(
+                "<rsm:CrossIndustryInvoice \
+                 xmlns:rsm=\"urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100\" \
+                 xmlns:ram=\"urn:un:unece:uncefact:data:standard:\
+                 ReusableAggregateBusinessInformationEntity:100\" \
+                 xmlns:udt=\"urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100\">\
+                 <rsm:ExchangedDocumentContext><ram:TestIndicator>\
+                 <udt:Indicator>{test}</udt:Indicator></ram:TestIndicator>\
+                 </rsm:ExchangedDocumentContext><rsm:SupplyChainTradeTransaction>{lines}\
+                 </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"
+            );
+            let read = read_invoice(&xml, Origin::Invoice).map_err(|error| format!("{error:?}"))?;
+            Ok(InvoiceSource {
+                xml: xml.into_bytes(),
+                pdf: None,
+                specification: None,
+                untaken: read.untaken,
+            })
+        };
+        let told = of("true")?;
+        assert!(told.is_test());
+        assert_eq!(told.grouping_lines(), ["1", "2"]);
+        assert!(told.attachments().is_empty());
+        assert!(!of("false")?.is_test());
+
+        let mut attached = told;
+        attached.untaken.push(Untaken {
+            term: Some(bt::ATTACHED_DOCUMENT),
+            place: "/x".to_owned(),
+            text: "hours.pdf".to_owned(),
+        });
+        assert_eq!(attached.attachments(), ["hours.pdf"]);
+        Ok(())
+    }
 
     #[test]
     fn a_specification_the_invoice_will_not_name_is_told() {

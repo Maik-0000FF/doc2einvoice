@@ -116,6 +116,8 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::set_window_title,
         commands::discard_draft_group,
         commands::draft_invoice,
+        commands::draft_checked,
+        commands::draft_untaken,
         commands::save_draft,
         commands::export_invoice,
         commands::reveal_export,

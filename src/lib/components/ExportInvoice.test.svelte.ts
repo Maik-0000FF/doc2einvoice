@@ -33,6 +33,7 @@ const ASKED: ExportAsked = {
   draft: 7,
   revision: 3,
   lookAt: [{ name: 'export.lookAt.derivedOne' }],
+  ofInvoice: false,
 };
 
 let target: HTMLElement;
@@ -193,6 +194,7 @@ describe('the dialog', () => {
         check: {
           fileName: 'invoice.xml',
           embedded: false,
+          draftable: true,
           syntax: 'ubl',
           profile: 'en16931',
           specificationIdentifier: null,

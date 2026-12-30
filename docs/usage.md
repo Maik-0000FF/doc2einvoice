@@ -5,12 +5,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Using doc2einvoice
 
-The application does two things: it reads an invoice from a PDF into a draft that
-is reviewed and corrected in a form and exported as an e-invoice, and it checks
-an existing e-invoice.
+The application does two things: it reads an invoice from a PDF, or an existing
+e-invoice, into a draft that is reviewed and corrected in a form and exported as
+an e-invoice, and it checks an existing e-invoice.
 
 - [The window](#the-window)
 - [Reading an invoice from a PDF](#reading-an-invoice-from-a-pdf)
+- [A draft from an e-invoice](#a-draft-from-an-e-invoice)
 - [The draft and its form](#the-draft-and-its-form)
 - [Changing, adding and deleting](#changing-adding-and-deleting)
 - [Exporting the e-invoice](#exporting-the-e-invoice)
@@ -77,9 +78,10 @@ and nothing leaves the machine.
 What was read is a suggestion. Every value has to be reviewed.
 
 **A PDF that contains an e-invoice**, as ZUGFeRD and Factur-X do, is asked about
-first: check the e-invoice, or create a draft from the printed text. The same is
-asked for a file of the list and for one the program is started with. A scan can
-only be checked, as it holds no text to read.
+first: check the e-invoice, create a draft from it, or create one from the
+printed text. The same is asked for a file of the list and for one the program is
+started with. A way that cannot be taken says why: a scan holds no text to read,
+and an e-invoice may be too large for a draft.
 
 Some embedded data cannot be checked. The draft is then created at once, and a
 note above it says why:
@@ -88,6 +90,35 @@ note above it says why:
   invoice.
 - ZUGFeRD 1.0 is older than EN 16931.
 - Several e-invoices are embedded, or one that is damaged or larger than 32 MiB.
+
+## A draft from an e-invoice
+
+A draft is created from an e-invoice in two ways: by **Create draft** below the
+verdict of its check, or by the question asked when a PDF it is embedded in is
+opened. It opens in a tab of its own, and the check stays open.
+
+The values are taken over as the e-invoice states them. The draft starts with the
+invoice standard the e-invoice names, which can be changed in the draft; as what
+it was checked last does not matter. A note above the form says what of the
+e-invoice the draft does not hold:
+
+- files attached to it, which are missing from the export as well,
+- that it is marked as a test,
+- lines that sum up other lines: they include the amounts of these already, while
+  the draft has all of them as lines of their own,
+- the specification it names, where the export names another,
+- how many other details were not taken over. **Details** lists them with their
+  places.
+
+The whole e-invoice is kept in the draft file. An e-invoice of more than 20 000
+values, or with very long texts, can be checked, but no draft is created from it.
+
+An XML file has no pages: there is no PDF beside the form. Of an e-invoice embedded
+in a PDF the pages are shown to compare them by eye; no marks show on them, as the
+values were not read there.
+
+Where the file has changed since its draft was created, the draft that is open is
+shown, with a note. Close it to create one from the new version.
 
 ## The draft and its form
 
@@ -191,8 +222,8 @@ automatic backup is left out of it, which a note says.
 
 **Clear history**, by a right click on the buttons of the bar, removes the changes
 and the values typed before, and leaves the draft as it is; the next save leaves
-none of them in the file. What was read from the PDF stays in the file, also where
-another value took its place, so that it can be restored, and so does the PDF
+none of them in the file. What was read stays in the file, also where another
+value took its place, so that it can be restored, and so does the original file
 itself. Neither the changes nor the earlier values are ever part of the invoice.
 
 **Restoring.** The button with the arrow brings back what was read at a field
@@ -200,7 +231,7 @@ and drops what was entered. It shows only where a value was read.
 
 **Deleting.** The button with the bin deletes the field: its value goes from
 the invoice, and the field from the form. It asks first and says what that
-means. A value read from the PDF is kept: when the field is added again,
+means. A value that was read is kept: when the field is added again,
 restoring brings the value back. A value that was typed is lost. A field whose
 value the invoice needs has no bin: emptied, it stays, marked as missing. To
 empty the text of a value without deleting the field, empty it in the field
@@ -234,8 +265,8 @@ address, has a bin at its heading, and so has each occurrence of a group that
 occurs more than once, such as any invoice line. The only invoice line and the
 only row of the VAT breakdown have none, as every invoice needs one. The bin
 deletes the whole group and asks first. The later occurrences move up with all
-they hold, also where the last field of one is deleted by itself. Values read
-from the PDF are kept: **Add** lists them under **Deleted fields** and puts them
+they hold, also where the last field of one is deleted by itself. Values that
+were read are kept: **Add** lists them under **Deleted fields** and puts them
 back as the last occurrence, while undoing brings one back to its place.
 
 ## Exporting the e-invoice
@@ -245,9 +276,9 @@ draft as XML. It is available once the draft becomes an invoice. Before the firs
 export a notice says what the program does not answer for; it is agreed to once.
 
 1. Choose the format, UBL or CII. The choice is kept for the next export.
-2. Look at what the dialog names: values that were calculated or suggested,
-   amounts with a changed sign, and amounts that differ from what their parts
-   make.
+2. Look at what the dialog names: what is missing of the e-invoice the draft was
+   created from, values that were calculated or suggested, amounts with a changed
+   sign, and amounts that differ from what their parts make.
 3. Confirm that all values were compared with the original. This is asked at
    every export.
 4. Choose **Export**, then a name for the file.
@@ -262,8 +293,9 @@ the value, and the other format where the invoice can be written in that one.
 An export never overwrites a file: where the name is taken, choose another. The
 draft stays as it is, and is not saved by an export.
 
-Export only invoices that you issue yourself: a PDF you received does not become
-a valid original invoice.
+Export only invoices that you issue yourself: an invoice you received does not
+become a valid original invoice. An invoice that was already sent is not replaced,
+but corrected by a new document that refers to it.
 
 ## The PDF beside the form
 
@@ -357,7 +389,8 @@ place in the document and the wording of the rule as its publisher wrote it. An
 error makes the invoice invalid; a warning or a note does not.
 
 To check the same invoice as another profile, choose it in the list next to
-**Checked as**.
+**Checked as**. To edit it, choose **Create draft** below the verdict
+([A draft from an e-invoice](#a-draft-from-an-e-invoice)).
 
 The XML that was checked stands beside the result, indented and coloured, to read
 and not to change. The two panes are moved, sized and folded as the form and the

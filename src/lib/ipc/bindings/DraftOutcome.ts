@@ -24,14 +24,23 @@ asked: number,
  */
 name: string, 
 /**
- * Whether its pages show text a draft can be made of; a scan does
- * not.
+ * Why no draft can be made of the e-invoice; none where one can.
  */
-canDraft: boolean, } | { "kind": "open", 
+invoiceRefused: DraftRefusal | null, 
+/**
+ * Why none can be made of the printed text, as of a scan; none where
+ * one can.
+ */
+pagesRefused: DraftRefusal | null, } | { "kind": "open", 
 /**
  * The identifier of that draft.
  */
-id: number, } | { "kind": "gone" } | { "kind": "openElsewhere", 
+id: number, 
+/**
+ * Whether the draft was made from an e-invoice the file held before,
+ * and the one asked for differs from it.
+ */
+earlier: boolean, } | { "kind": "gone" } | { "kind": "openElsewhere", 
 /**
  * What names the request in the answer; the path stays in the core.
  */

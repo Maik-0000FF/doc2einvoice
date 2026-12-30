@@ -53,7 +53,8 @@ use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, GroupPlace,
-    LockHolder, OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome, TaxLawChoiceView,
+    HoldsInvoiceDraft, LockHolder, OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome,
+    TaxLawChoiceView, UntakenList,
 };
 use crate::file;
 use crate::notices;
@@ -1598,12 +1599,13 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
     }
     if asking
         && let Some(path) = path
-        && let Some(can_draft) = drafting::beside_an_invoice(path)
+        && let Some(ways) = drafting::beside_an_invoice(path)
     {
         return DraftOutcome::HoldsInvoice {
             asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
             name: name_of(path),
-            can_draft,
+            invoice_refused: ways.invoice_refused,
+            pages_refused: ways.pages_refused,
         };
     }
     let read_only = matches!(opening, Opening::Answered { read_only: true });
@@ -1655,35 +1657,108 @@ fn name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Makes a draft of the PDF asked about as `asked`, in which an e-invoice is
-/// embedded, of its printed text; or lets go of it where the user cancelled.
-/// A request answered already, or never made, is answered as gone.
+/// Makes the draft chosen of the PDF asked about as `asked`, in which an
+/// e-invoice is embedded, or lets go of it where the user cancelled.
+///
+/// | The request                    | Answer            | Afterwards            |
+/// |--------------------------------|-------------------|-----------------------|
+/// | answered already, or never     | gone              | nothing asked about   |
+/// | made                           |                   |                       |
+/// | cancelled                      | cancelled         | no longer asked about |
+/// | a draft of the e-invoice or of | drafted, or open  | no longer asked about |
+/// | the printed text               |                   |                       |
+/// | the same, refused              | refused           | still asked about: the |
+/// |                                |                   | user may choose again |
 #[tauri::command]
-pub async fn draft_asked(app: AppHandle, asked: u64, cancel: bool) -> DraftOutcome {
+pub async fn draft_asked(app: AppHandle, asked: u64, answer: HoldsInvoiceDraft) -> DraftOutcome {
     off_the_event_loop(
-        move || match app.state::<AskedOpens>().take(asked) {
-            None => DraftOutcome::Gone,
-            Some(_) if cancel => DraftOutcome::Cancelled,
-            Some(path) => {
-                let answered = Opening::Answered { read_only: false };
-                open_draft(&app, Some(&path), answered)
+        move || {
+            let opens = app.state::<AskedOpens>();
+            let Some(path) = opens.path_of(asked) else {
+                return DraftOutcome::Gone;
+            };
+            let outcome = match answer {
+                HoldsInvoiceDraft::Cancel => DraftOutcome::Cancelled,
+                HoldsInvoiceDraft::Pages => {
+                    let answered = Opening::Answered { read_only: false };
+                    open_draft(&app, Some(&path), answered)
+                }
+                HoldsInvoiceDraft::Invoice => draft_embedded(&app, &path),
+            };
+            if !matches!(outcome, DraftOutcome::Refused { .. }) {
+                let _answered = opens.take(asked);
             }
+            outcome
         },
         DRAFT_LOST,
     )
     .await
 }
 
+/// Makes a draft of the e-invoice embedded in the PDF at `path`, and notes the
+/// PDF as opened.
+fn draft_embedded(app: &AppHandle, path: &Path) -> DraftOutcome {
+    let outcome = drafting::draft_embedded(&app.state::<DraftSession>(), path);
+    if matches!(outcome, DraftOutcome::Drafted { .. }) {
+        note_opened(app, RecentKind::Pdf, path);
+    }
+    outcome
+}
+
+/// Makes a draft of the e-invoice of the check named: of the document that was
+/// checked, not of the file as it is now. A check that is not held is answered
+/// as gone.
+#[tauri::command]
+pub async fn draft_checked(app: AppHandle, check: u64) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let id = DocumentId::from_number(check);
+            app.state::<CheckSession>().read_from(id).map_or(
+                DraftOutcome::Gone,
+                |(path, document)| {
+                    drafting::draft_invoice(&app.state::<DraftSession>(), &path, &document)
+                },
+            )
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// The values of the e-invoice the draft named was made from that are not in
+/// it; none for one not held, or read from printed pages.
+#[tauri::command]
+pub async fn draft_untaken(app: AppHandle, draft: u64) -> UntakenList {
+    off_the_event_loop(
+        move || {
+            app.state::<DraftSession>()
+                .held(DocumentId::from_number(draft))
+                .and_then(|held| held.source.invoice().map(UntakenList::of))
+                .unwrap_or_default()
+        },
+        UntakenList::default(),
+    )
+    .await
+}
+
 /// Checks the e-invoice embedded in the PDF asked about as `asked`. A request
-/// answered already, or never made, has nothing to check.
+/// answered already, or never made, has nothing to check; one refused is still
+/// asked about, as for [`draft_asked`].
 #[tauri::command]
 pub async fn check_asked(app: AppHandle, asked: u64) -> CheckOutcome {
     off_the_event_loop(
-        move || match app.state::<AskedOpens>().take(asked) {
-            None => CheckOutcome::Refused {
-                refusal: Refusal::NothingToCheck,
-            },
-            Some(path) => open_check(&app, &path),
+        move || {
+            let opens = app.state::<AskedOpens>();
+            let Some(path) = opens.path_of(asked) else {
+                return CheckOutcome::Refused {
+                    refusal: Refusal::NothingToCheck,
+                };
+            };
+            let outcome = open_check(&app, &path);
+            if !matches!(outcome, CheckOutcome::Refused { .. }) {
+                let _answered = opens.take(asked);
+            }
+            outcome
         },
         CHECK_LOST,
     )

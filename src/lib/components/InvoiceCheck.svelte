@@ -79,6 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let {
     id,
     initial,
+    ondraft,
     openName = $bindable(),
     documentShown = $bindable(true),
     documentRoom = $bindable(true),
@@ -88,6 +89,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     id: number;
     /** The result as the core answered when the file was checked. */
     initial: InvoiceCheck;
+    /** Makes a draft of the invoice checked; answers why not, where refused. */
+    ondraft: () => Promise<string | undefined>;
     /** The name of the file whose result is shown. */
     openName?: string | undefined;
     /** Whether the document stands beside the result. */
@@ -264,6 +267,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       down: 'var(--xml-pane-min-height)',
     },
   });
+  // A draft of the invoice is being made, and why the last one was refused.
+  let drafting = $state(false);
+  let draftRefused = $state<string>();
+
+  async function makeDraft(): Promise<void> {
+    if (drafting) {
+      return;
+    }
+    drafting = true;
+    draftRefused = undefined;
+    draftRefused = await ondraft();
+    drafting = false;
+  }
+
   // A check again runs, and nothing starts another one meanwhile.
   let busy = $state(false);
   let refusal = $state<Refusal>();
@@ -366,6 +383,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {check}
           {busy}
           {repeated}
+          {drafting}
+          {draftRefused}
+          ondraft={() => {
+            void makeDraft();
+          }}
           onprofile={(profile: ProfileKind) => {
             void again(profile);
           }}
