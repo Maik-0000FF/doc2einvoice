@@ -489,7 +489,7 @@ impl<'a> Standing<'a> {
             standing
                 .by_occurrence
                 .iter()
-                .map(|(at, places)| (*at, places.entries.as_slice(), places.added.as_slice())),
+                .map(|(at, places)| (*at, places.entries.as_slice())),
             held.profile,
         );
         standing
@@ -1628,10 +1628,12 @@ mod tests {
         assert_eq!(outcome(&[&country, &date], &delivery, unchecked), Ok(()));
     }
 
-    /// The answer of the values around a group is that of the whole draft.
+    /// The answer for a group is that of the whole draft, also where some of the
+    /// lines and credit transfers that look alike are left out.
     #[test]
-    fn what_stands_in_other_lines_decides_nothing() {
-        let lines: Vec<Entry> = (0..3)
+    fn a_group_is_judged_as_by_the_whole_draft() {
+        const CATEGORIES: [&str; 7] = ["S", "S", "S", "S", "E", "AE", "AE"];
+        let lines: Vec<Entry> = (0..CATEGORIES.len())
             .flat_map(|index| {
                 let line = [at(bg::LINE, index)];
                 let allowance = [at(bg::LINE, index), at(bg::LINE_ALLOWANCE, 0)];
@@ -1641,7 +1643,7 @@ mod tests {
                     users(
                         bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
                         &line,
-                        ["S", "E", "AE"][index],
+                        CATEGORIES[index],
                     ),
                     users(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance, "1"),
                 ]
@@ -1650,16 +1652,25 @@ mod tests {
                 users(bt::SELLER_NAME, &[], "Seller"),
                 users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
             ])
+            .chain((0..4).map(|index| {
+                users(
+                    bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                    &[at(bg::CREDIT_TRANSFER, index)],
+                    "DE1",
+                )
+            }))
             .collect();
         for profile in [Profile::En16931, Profile::XRechnung] {
             let mut held = held(lines.clone());
             held.profile = profile;
             let standing = Standing::of(&held);
+            assert!(standing.alike.len() < standing.by_occurrence.len());
             for group in GROUPS {
-                for index in 0..3 {
+                for index in 0..CATEGORIES.len() {
                     let within: Vec<Occurrence> = repeatable_groups(Some(group.number))
                         .into_iter()
-                        .map(|number| at(number, if number == bg::LINE { index } else { 0 }))
+                        .enumerate()
+                        .map(|(depth, number)| at(number, if depth == 0 { index } else { 0 }))
                         .collect();
                     let target = GroupAt {
                         group: group.number,

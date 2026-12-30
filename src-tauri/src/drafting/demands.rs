@@ -343,7 +343,7 @@ struct Together<'a> {
 /// what stands in the invoice itself, and by what of the other occurrences
 /// there is: a rule may demand a value of each occurrence of a group, or of its
 /// first where there is none, and under a condition a value anywhere meets.
-/// Which one it is does not matter, so that of those alike ([`Look`]) two
+/// Which one it is does not matter, so that of those alike ([`Seen`]) two
 /// stand for all: one is left where the other is the one judged.
 struct Near<'a> {
     of_invoice: Together<'a>,
@@ -370,7 +370,7 @@ impl<'a> Near<'a> {
         let standing_for_all = standing_for_all(
             by_occurrence
                 .iter()
-                .map(|(at, there)| (*at, there.entries.as_slice(), there.empty.as_slice())),
+                .map(|(at, there)| (*at, there.entries.as_slice())),
             profile,
         );
         Self {
@@ -401,49 +401,100 @@ impl<'a> Near<'a> {
     }
 }
 
-/// What of an occurrence the rules look at, but for which occurrence it is:
-/// each term in it, whether with a value, and which where a condition compares
-/// that. In which group within it a term stands does not matter outside it.
-type Look<'a> = BTreeSet<(u16, Option<&'a str>, bool)>;
+/// What the rules see of an occurrence from outside it.
+///
+/// | In the occurrence                             | Seen                           |
+/// |-----------------------------------------------|--------------------------------|
+/// | a value a condition compares, such as the VAT | its term and its text          |
+/// | category of a line                            |                                |
+/// | a value a condition asks to be given          | its term                       |
+/// | a value in a group that meets a rule as one   | the group                      |
+/// | of several values                             |                                |
+/// | any other value, and an empty place           | nothing: that the occurrence   |
+/// |                                               | is there is all that counts    |
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Seen<'a> {
+    Compared(u16, &'a str),
+    Given(u16),
+    Group(u16),
+}
 
-/// The first two of the occurrences that look alike to the rules, for each way
-/// they look, in the order given.
+/// The terms and the groups of [`Seen`] under a profile.
+struct Watched {
+    compared: BTreeSet<u16>,
+    given: BTreeSet<u16>,
+    groups: BTreeSet<u16>,
+}
+
+impl Watched {
+    fn under(profile: Profile) -> Self {
+        let mut watched = Self {
+            compared: BTreeSet::new(),
+            given: BTreeSet::new(),
+            groups: BTreeSet::new(),
+        };
+        for duty in duties_under(profile) {
+            match condition_of(duty) {
+                Some(Condition::Coded { terms, .. }) => watched.compared.extend(terms),
+                Some(Condition::CodedOther { term, .. }) => {
+                    watched.compared.insert(term);
+                }
+                Some(Condition::Differ(one, other) | Condition::CodedApart(one, other)) => {
+                    watched.compared.extend([one, other]);
+                }
+                Some(Condition::Given(term)) => {
+                    watched.given.insert(term);
+                }
+                None => {}
+            }
+            if !duty.or.is_empty() {
+                let choices = std::iter::once(&duty.subject).chain(duty.or);
+                watched.groups.extend(choices.filter_map(|each| match each {
+                    Subject::Group(group) => Some(*group),
+                    Subject::Term(_) => None,
+                }));
+            }
+        }
+        watched
+    }
+
+    fn seen_of<'a>(&self, entries: &[&'a Entry]) -> BTreeSet<Seen<'a>> {
+        let mut seen = BTreeSet::new();
+        for entry in entries {
+            if self.compared.contains(&entry.term) {
+                seen.insert(Seen::Compared(entry.term, &entry.text));
+            }
+            if self.given.contains(&entry.term) {
+                seen.insert(Seen::Given(entry.term));
+            }
+            let groups = groups_of_value(entry).into_iter().map(|(group, _)| group);
+            seen.extend(
+                groups
+                    .filter(|group| self.groups.contains(group))
+                    .map(Seen::Group),
+            );
+        }
+        seen
+    }
+}
+
+/// The first two of the occurrences that look alike to the rules ([`Seen`]),
+/// for each way they look, in the order given.
 pub(super) fn standing_for_all<'a: 'p, 'p>(
-    occurrences: impl Iterator<Item = (Occurrence, &'p [&'a Entry], &'p [&'a Slot])>,
+    occurrences: impl Iterator<Item = (Occurrence, &'p [&'a Entry])>,
     profile: Profile,
 ) -> Vec<Occurrence> {
-    let compared = compared_terms(profile);
-    let mut seen: BTreeMap<(u16, Look<'a>), usize> = BTreeMap::new();
+    let watched = Watched::under(profile);
+    let mut looks: BTreeMap<(u16, BTreeSet<Seen<'a>>), usize> = BTreeMap::new();
     occurrences
-        .filter(|(at, entries, empty)| {
-            let look: Look<'a> = entries
-                .iter()
-                .map(|entry| {
-                    let text = compared
-                        .contains(&entry.term)
-                        .then_some(entry.text.as_str());
-                    (entry.term, text, true)
-                })
-                .chain(empty.iter().map(|slot| (slot.term, None, false)))
-                .collect();
-            let alike = seen.entry((at.group, look)).or_default();
+        .filter(|(at, entries)| {
+            let alike = looks
+                .entry((at.group, watched.seen_of(entries)))
+                .or_default();
             *alike += 1;
             *alike <= 2
         })
-        .map(|(at, _, _)| at)
-        .collect()
-}
-
-/// The terms whose values a condition of a rule compares.
-fn compared_terms(profile: Profile) -> BTreeSet<u16> {
-    duties_under(profile)
-        .filter_map(condition_of)
-        .flat_map(|condition| match condition {
-            Condition::Coded { terms, .. } => terms.to_vec(),
-            Condition::CodedOther { term, .. } => vec![term],
-            Condition::Given(_) => Vec::new(),
-            Condition::Differ(one, other) | Condition::CodedApart(one, other) => vec![one, other],
-        })
+        .map(|(at, _)| at)
         .collect()
 }
 
@@ -962,7 +1013,7 @@ mod tests {
     use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
 
     use super::{
-        ASKED_BY_THE_CONVERSION_ALONE, Slot, alone_in_a_group, alternatives,
+        ASKED_BY_THE_CONVERSION_ALONE, Near, Slot, alone_in_a_group, alternatives,
         asked_by_the_conversion_beside, asked_by_the_conversion_once_cleared, deciding_groups,
         demanded_once_cleared, demanded_places, demanded_places_beside,
         demanded_while_its_group_stands, given_by_profile, given_places, needed_at_least_once,
@@ -1420,25 +1471,29 @@ mod tests {
     const DIFFERENT_AMOUNTS: [&str; 2] = ["100.00", "119.00"];
     /// How many occurrences of each repeatable group the drafts below use.
     const OCCURRENCES: usize = 2;
+    /// How many of each outermost one the drafts of many occurrences use.
+    const MANY_OCCURRENCES: usize = 5;
     /// How many of the values in a hundred a draft holds, in turn: sparse ones,
     /// where a value is often the last of its group, and full ones.
     const DENSITIES: [u64; 4] = [5, 15, 40, 80];
 
-    /// A value of every term at every occurrence the drafts use. The codes a
-    /// condition looks at are dealt out to the occurrences in turn, beginning
-    /// with the one at `first`: a term that stands once has another one with
-    /// each, so that two terms also state the same code.
-    fn every_value(first: usize) -> Vec<Entry> {
+    /// A value of every term at every occurrence the drafts use, so many of the
+    /// outermost groups and of those within each. The codes a condition looks
+    /// at are dealt out to the occurrences in turn, beginning with the one at
+    /// `first`: a term that stands once has another one with each, so that two
+    /// terms also state the same code.
+    fn every_value(first: usize, outermost: usize, within_those: usize) -> Vec<Entry> {
         let codes = condition_codes();
         let mut entries = Vec::new();
         for term in &TERMS {
             let repeated = repeatable_groups(term.group);
             let mut withins: Vec<Vec<Occurrence>> = vec![Vec::new()];
-            for group in repeated {
+            for (depth, group) in repeated.into_iter().enumerate() {
+                let occurrences = if depth == 0 { outermost } else { within_those };
                 withins = withins
                     .into_iter()
                     .flat_map(|within| {
-                        (0..OCCURRENCES).map(move |index| {
+                        (0..occurrences).map(move |index| {
                             let mut deeper = within.clone();
                             deeper.push(Occurrence { group, index });
                             deeper
@@ -1483,7 +1538,12 @@ mod tests {
         (0..turns)
             .flat_map(|first| DENSITIES.map(|percent| (first, percent)))
             .zip(0..)
-            .map(|((first, percent), seed)| (seed, some_of(&every_value(first), seed, percent)))
+            .map(|((first, percent), seed)| {
+                (
+                    seed,
+                    some_of(&every_value(first, OCCURRENCES, OCCURRENCES), seed, percent),
+                )
+            })
     }
 
     /// Among those drafts are both answers to the conditions that compare two
@@ -1530,6 +1590,61 @@ mod tests {
                     "draft {seed} under {profile:?}"
                 );
             }
+        }
+    }
+
+    /// The same for drafts of more occurrences than stand for all: only there
+    /// some are left out.
+    #[test]
+    fn the_quick_judgement_answers_the_same_for_many_occurrences() {
+        let turns = condition_codes().values().map(Vec::len).max().unwrap_or(1);
+        let mut left_out = 0;
+        for (first, seed) in (0..turns).zip(0..) {
+            for percent in DENSITIES {
+                let entries = some_of(&every_value(first, MANY_OCCURRENCES, 1), seed, percent);
+                for profile in Profile::ALL {
+                    let near = Near::of(&entries, &[], profile);
+                    left_out += near.by_occurrence.len() - near.standing_for_all.len();
+                    assert_eq!(
+                        demanded_once_cleared(&entries, &[], profile),
+                        once_cleared_slowly(&entries, profile),
+                        "draft {seed}, {percent} percent, under {profile:?}"
+                    );
+                }
+            }
+        }
+        assert!(left_out > 0, "all were looked at");
+    }
+
+    /// Lines that differ only in what no rule looks at from outside them look
+    /// alike, however many ways they differ.
+    #[test]
+    fn lines_with_different_fields_look_alike_to_the_rules() {
+        let fields = [
+            bt::ITEM_NAME,
+            bt::INVOICED_QUANTITY,
+            bt::INVOICE_LINE_NOTE,
+            bt::ITEM_DESCRIPTION,
+        ];
+        let mut entries = Vec::new();
+        for index in 0..1 << fields.len() {
+            let category = if index % 2 == 0 { "S" } else { "Z" };
+            entries.push(coded(
+                bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+                category,
+                line(index),
+            ));
+            for (bit, term) in fields.into_iter().enumerate() {
+                if index >> bit & 1 == 1 {
+                    entries.push(value(term, line(index)));
+                }
+            }
+        }
+        for profile in Profile::ALL {
+            let near = Near::of(&entries, &[], profile);
+            let all: Vec<usize> = near.standing_for_all.iter().map(|at| at.index).collect();
+            // Two of each category.
+            assert_eq!(all, [0, 1, 2, 3], "{profile:?}");
         }
     }
 
