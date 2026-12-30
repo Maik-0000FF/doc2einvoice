@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use doc2einvoice_model::WHITE_SPACE;
 use xmlparser::{ElementEnd, Token, Tokenizer};
 
 use crate::error::ValidationError;
@@ -33,10 +34,6 @@ pub const MAX_LINES: usize = 200_000;
 /// How many spaces a level of depth is indented by, in a copied text and as
 /// the interface draws it.
 pub const INDENT: usize = 2;
-
-/// What XML takes as white space. Any other, as a space that does not break,
-/// is a part of the text.
-const WHITE_SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// The prefix of the attributes that declare a namespace, and the one name of
 /// the attribute that declares the default one.

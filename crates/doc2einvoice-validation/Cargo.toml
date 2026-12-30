@@ -12,9 +12,10 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-# The names of the business terms the conditions of the demands look at. The
-# model tests itself against this crate, so a type of the model handed out
-# here would be another type in those tests: only numbers and texts pass.
+# The names of the business terms the conditions of the demands look at, and
+# the white space of XML. The model tests itself against this crate, so a type
+# of the model handed out here would be another type in those tests: only
+# numbers, characters and texts pass.
 doc2einvoice-model.workspace = true
 doc2einvoice-schematron.workspace = true
 oxixml-schema.workspace = true

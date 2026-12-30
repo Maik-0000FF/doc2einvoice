@@ -2,16 +2,95 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What both syntaxes derive from an invoice in the same way before writing
-//! it in their own elements.
+//! it in their own elements, and the form of the payment terms, which the
+//! reader tells in the same way.
+
+use std::borrow::Cow;
 
 use doc2einvoice_model::{
     Amount, CreditTransfer, CurrencyCode, Invoice, ItemClassification, PaymentInstructions,
+    WHITE_SPACE,
 };
 use iban::{Iban, IbanLike};
 
 use crate::error::Gap;
 use crate::names::{LIST_ID, LIST_VERSION_ID};
 use crate::xml::{Attribute, optional_attribute};
+
+/// What the lines of the payment terms (BT-20) begin and end with that state a
+/// discount for paying early, as in `#SKONTO#TAGE=14#PROZENT=2.00#`.
+const TERMS_LINE_MARK: char = '#';
+
+/// What ends a line of the payment terms, and what the rule on the lines of a
+/// discount asks for behind the last one (BR-DE-18). A carriage return alone
+/// ends none: it is written as a character of its own, and stays one.
+pub(crate) const TERMS_BREAK: char = '\n';
+
+/// Whether the rule on the lines of a discount (BR-DE-18) looks for a line
+/// break at the end of these payment terms: once a line begins with a mark, it
+/// wants one behind the last two marks of the text, whatever line they are in.
+/// Whether the line is a sound one is not asked: `#a#` breaks the rule with a
+/// break as without. White space around the text does not count.
+///
+/// | Payment terms                             | Asks for a break at the end    |
+/// |-------------------------------------------|--------------------------------|
+/// | `#SKONTO#TAGE=14#PROZENT=2.00#`           | yes                            |
+/// | the same behind other lines, or two of    | yes                            |
+/// | them                                      |                                |
+/// | the same with a carriage return before    | yes                            |
+/// | each line break                           |                                |
+/// | such a line, then `Ref #1#`               | yes                            |
+/// | two such lines, a carriage return alone   | yes, though they stay refused: |
+/// | between them                              | the rule reads them as one     |
+/// | `#a#`                                     | yes, though it stays refused   |
+/// | such a line, then `30 Tage`               | no: a break is there already   |
+/// | such a line, then `Ref #1# bis Ende`      | no: none at the end would help |
+/// | `Ref #1#` alone                           | no: no line begins with a mark |
+/// | `30 Tage`, a carriage return alone, such  | no: the line begins with       |
+/// | a line                                    | `30 Tage`                      |
+/// | such a line, a no-break space before or   | no: it is part of the line     |
+/// | behind it                                 |                                |
+/// | `# 1 Zahlbar`, `Los #`, `#`               | no: not two marks              |
+/// | `##`                                      | no: nothing between them       |
+/// | empty or blank                            | no                             |
+pub(crate) fn asks_for_break(terms: &str) -> bool {
+    let mut lines = terms.trim_matches(WHITE_SPACE).split(TERMS_BREAK);
+    let begins = lines.clone().any(|line| {
+        line.trim_start_matches(WHITE_SPACE)
+            .starts_with(TERMS_LINE_MARK)
+    });
+    let between_marks = lines
+        .next_back()
+        .and_then(|last| last.strip_suffix(TERMS_LINE_MARK))
+        .and_then(|last| last.split_once(TERMS_LINE_MARK))
+        .is_some_and(|(_, between)| !between.is_empty());
+    begins && between_marks
+}
+
+/// Whether a line break is in the white space at the end of a text.
+pub(crate) fn ends_with_break(text: &str) -> bool {
+    text[text.trim_end_matches(WHITE_SPACE).len()..].contains(TERMS_BREAK)
+}
+
+/// The payment terms (BT-20) as both syntaxes write them: as they are given,
+/// with a line break added at the end where the rule asks for one and there is
+/// none. It is white space around the value, so it is written whatever rules
+/// the invoice is checked by.
+///
+/// | Payment terms                             | Written                        |
+/// |-------------------------------------------|--------------------------------|
+/// | a line of a discount at the end           | with a break behind it         |
+/// | the same with spaces behind it            | the spaces kept, then a break  |
+/// | the same with a break behind it, also     | as given                       |
+/// | between spaces                            |                                |
+/// | any other, see [`asks_for_break`]         | as given                       |
+pub(crate) fn payment_terms(terms: &str) -> Cow<'_, str> {
+    if asks_for_break(terms) && !ends_with_break(terms) {
+        Cow::Owned(format!("{terms}{TERMS_BREAK}"))
+    } else {
+        Cow::Borrowed(terms)
+    }
+}
 
 /// The attributes of the code of a classification of an item (BT-158): its
 /// scheme and the version of the scheme, as both syntaxes name them. A blank
@@ -278,7 +357,60 @@ mod tests {
 
     use doc2einvoice_model::ItemClassification;
 
-    use super::{Account, account, classification_attributes};
+    use super::{Account, account, asks_for_break, classification_attributes, payment_terms};
+
+    const DISCOUNT: &str = "#SKONTO#TAGE=14#PROZENT=2.00#";
+
+    // The table of asks_for_break, row by row.
+    #[test]
+    fn a_line_of_a_discount_asks_for_a_break() {
+        for (terms, asks) in [
+            (DISCOUNT.to_owned(), true),
+            (format!("\n {DISCOUNT}  \n "), true),
+            (format!("30 Tage\n{DISCOUNT}"), true),
+            (format!("{DISCOUNT}\n{DISCOUNT}"), true),
+            (format!("30 Tage\r\n{DISCOUNT}\r\n"), true),
+            (format!("{DISCOUNT}\nRef #1#"), true),
+            (format!("{DISCOUNT}\r{DISCOUNT}"), true),
+            ("#a#".to_owned(), true),
+            (format!("{DISCOUNT}\n30 Tage"), false),
+            (format!("{DISCOUNT}\nRef #1# bis Ende"), false),
+            ("Ref #1#".to_owned(), false),
+            (format!("30 Tage\r{DISCOUNT}"), false),
+            (format!("\u{A0}{DISCOUNT}"), false),
+            (format!("{DISCOUNT}\u{A0}"), false),
+            ("# 1 Zahlbar".to_owned(), false),
+            ("Los #".to_owned(), false),
+            ("#".to_owned(), false),
+            ("##".to_owned(), false),
+            (String::new(), false),
+            (" \n".to_owned(), false),
+        ] {
+            assert_eq!(asks_for_break(&terms), asks, "{terms:?}");
+        }
+    }
+
+    // The table of payment_terms, row by row.
+    #[test]
+    fn payment_terms_are_written_with_the_break_they_ask_for() {
+        for terms in [
+            DISCOUNT.to_owned(),
+            format!("{DISCOUNT}  "),
+            format!("{DISCOUNT}\r"),
+        ] {
+            assert_eq!(payment_terms(&terms), format!("{terms}\n"));
+        }
+        for terms in [
+            format!("{DISCOUNT}\n"),
+            format!("{DISCOUNT}\r\n"),
+            format!("{DISCOUNT}  \n "),
+            format!("{DISCOUNT}\n30 Tage"),
+            "30 Tage".to_owned(),
+            String::new(),
+        ] {
+            assert_eq!(payment_terms(&terms), terms);
+        }
+    }
 
     #[test]
     fn the_attributes_of_a_classification_follow_their_table() {

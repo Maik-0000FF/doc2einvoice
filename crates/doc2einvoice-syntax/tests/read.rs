@@ -22,8 +22,8 @@ use doc2einvoice_syntax::{
 use doc2einvoice_validation::{MAX_NESTING_DEPTH, Profile, Validator, XmlLines};
 use rust_decimal::Decimal;
 use support::{
-    CREDIT_NOTE, EN16931, NamedPayment, Payment, complete, exempt, minimal, named_invoice,
-    named_with_vat_point_code, paid_by_card, with_vat_point_code,
+    CREDIT_NOTE, DISCOUNT, EN16931, NamedPayment, Payment, complete, exempt, minimal,
+    named_invoice, named_with_vat_point_code, paid_by_card, with_vat_point_code,
 };
 
 const ORIGIN: Origin = Origin::Rule;
@@ -661,17 +661,9 @@ fn words_that_tell_a_value_are_read_however_they_are_written() {
     };
     let terms =
         |text: &str| format!("<cac:PaymentTerms><cbc:Note>{text}</cbc:Note></cac:PaymentTerms>");
-    let table: [(String, &[&str]); 18] = [
-        // The rules ask for the line break behind the line of a discount, and
-        // for none behind another.
-        (
-            terms("\n  30 Tage\n#SKONTO#TAGE=14#PROZENT=2.00#\n  "),
-            &["20: 30 Tage\n#SKONTO#TAGE=14#PROZENT=2.00#\n"],
-        ),
-        (
-            terms("#SKONTO#TAGE=14#PROZENT=2.00#"),
-            &["20: #SKONTO#TAGE=14#PROZENT=2.00#"],
-        ),
+    let table: [(String, &[&str]); 16] = [
+        // The line break behind the line of a discount is kept, see
+        // a_line_break_is_kept_in_the_payment_terms_alone; none behind another.
         (terms("Los #\n"), &["20: Los #"]),
         (terms("#\n"), &["20: #"]),
         // In no other field.
@@ -1093,19 +1085,72 @@ fn what_cii_writes_otherwise_is_read_as_the_standard_says() {
 /// has no line of its own.
 #[test]
 fn a_line_break_is_kept_in_the_payment_terms_alone() {
-    let discount = "#SKONTO#TAGE=14#PROZENT=2.00#";
+    // As the rules ask for it, and none where the document has none.
+    for (written, expected) in [
+        (
+            format!("\n  30 Tage\n{DISCOUNT}\n  "),
+            format!("30 Tage\n{DISCOUNT}\n"),
+        ),
+        (DISCOUNT.to_owned(), DISCOUNT.to_owned()),
+    ] {
+        let read = ubl(&format!(
+            "<cac:PaymentTerms><cbc:Note>{written}</cbc:Note></cac:PaymentTerms>"
+        ));
+        assert_eq!(shown(&read), [format!("20: {expected}")], "{written:?}");
+    }
     let read = cii(
         "",
         &format!(
-            "<ram:SpecifiedTradePaymentTerms><ram:Description>{discount}\n</ram:Description>\
+            "<ram:SpecifiedTradePaymentTerms><ram:Description>{DISCOUNT}\n</ram:Description>\
              <ram:DirectDebitMandateID>#M-1#\n</ram:DirectDebitMandateID>\
              </ram:SpecifiedTradePaymentTerms>"
         ),
     );
     assert_eq!(
         shown(&read),
-        [format!("20: {discount}\n"), "89: #M-1#".to_owned()]
+        [format!("20: {DISCOUNT}\n"), "89: #M-1#".to_owned()]
     );
+}
+
+/// The break added behind the line of a discount is read again as part of the
+/// terms, and none is added to it. The white space around a text is not read,
+/// so the first document may differ from the second, never that from a third.
+#[test]
+fn the_break_behind_a_discount_is_added_once() {
+    let table = [
+        (DISCOUNT.to_owned(), format!("{DISCOUNT}\n")),
+        (format!(" {DISCOUNT}  "), format!("{DISCOUNT}\n")),
+        (format!("{DISCOUNT}\n\n"), format!("{DISCOUNT}\n")),
+        (
+            format!("{DISCOUNT}\nRef #1#"),
+            format!("{DISCOUNT}\nRef #1#\n"),
+        ),
+        (
+            format!("{DISCOUNT}\n30 Tage"),
+            format!("{DISCOUNT}\n30 Tage"),
+        ),
+    ];
+    for (terms, expected) in table {
+        for document in DOCUMENTS {
+            let again = |invoice: &Invoice| {
+                let xml = write(invoice, document).unwrap_or_else(|error| unreachable!("{error}"));
+                let made = made(&read(&xml));
+                (
+                    xml,
+                    made.unwrap_or_else(|| unreachable!("no invoice: {terms:?}")),
+                )
+            };
+            let given = Invoice {
+                payment_terms: Some(terms.clone()),
+                ..minimal()
+            };
+            let (_, first) = again(&given);
+            assert_eq!(first.payment_terms.as_ref(), Some(&expected), "{terms:?}");
+            let (second_xml, second) = again(&first);
+            let (third_xml, _) = again(&second);
+            assert_eq!(second_xml, third_xml, "{terms:?}");
+        }
+    }
 }
 
 #[test]

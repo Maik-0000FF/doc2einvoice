@@ -19,6 +19,10 @@ pub type Text = String;
 /// carriage return.
 const ALLOWED_CONTROLS: [char; 3] = ['\t', '\n', '\r'];
 
+/// The white space of XML, which around a value is none of it. Any other, as a
+/// no-break space, is part of the value.
+pub const WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
 /// The first character XML 1.0 allows that is no control character.
 const FIRST_PLAIN: char = ' ';
 
