@@ -89,6 +89,7 @@ import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import { KEY } from './base/keys.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
@@ -141,6 +142,48 @@ const closedDrafts: number[] = [];
 // What the core has of the e-invoice of a draft that is not in it; none where it
 // cannot be asked.
 let untakenAnswer: UntakenList | undefined;
+
+// The XML of the e-invoice of a draft: whether it can be shown, and how often it
+// was asked for.
+let xmlShown = true;
+let xmlAsked = 0;
+let xmlRead: Promise<void> = Promise.resolve();
+
+vi.mock('#lib/ipc/document-xml.ts', () => {
+  const line = (kind: string, end: number, head: string, tail = ''): unknown => ({
+    kind,
+    depth: kind === 'whole' ? 1 : 0,
+    end,
+    head,
+    headLength: head.length,
+    value: '',
+    valueLength: 0,
+    tail,
+  });
+  return {
+    documentXml: () => {
+      xmlAsked += 1;
+      return xmlRead.then(() =>
+        xmlShown
+          ? {
+              kind: 'lines',
+              lines: [
+                line('open', 2, '<Invoice>'),
+                line('whole', 1, '<Note/>'),
+                line('close', 2, '', '</Invoice>'),
+              ],
+            }
+          : { kind: 'tooMany', most: 200_000 },
+      );
+    },
+    documentXmlPlace: () => Promise.resolve({ line: 1, exact: true }),
+    documentXmlRepeated: () => Promise.resolve([]),
+    documentXmlSearch: () => Promise.resolve({ count: 0, hits: [] }),
+    documentXmlValue: () => Promise.resolve(null),
+    documentXmlTag: () => Promise.resolve(null),
+    documentXmlCopy: () => Promise.resolve(true),
+  };
+});
 
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftUntaken: (): Promise<UntakenList> =>
@@ -713,10 +756,16 @@ describe('InvoiceDraft and where the PDF stands', () => {
 describe('InvoiceDraft made from an e-invoice', () => {
   const HOURS = 'hours.pdf';
 
-  async function openOf(hasPdf: boolean, slots: DraftSlot[] = [READ_NUMBER]): Promise<void> {
-    const outcome = drafted(1, hasPdf ? 1 : 0, slots);
+  beforeEach(() => {
+    xmlShown = true;
+    xmlAsked = 0;
+    xmlRead = Promise.resolve();
+  });
+
+  async function openOf(pdf: Draft['pdf'], slots: DraftSlot[] = [READ_NUMBER]): Promise<void> {
+    const outcome = drafted(1, pdf === 'drawable' ? 1 : 0, slots);
     if (outcome.kind === 'drafted') {
-      outcome.draft.pdf = hasPdf ? 'drawable' : 'none';
+      outcome.draft.pdf = pdf;
       outcome.draft.madeFromInvoice = {
         attachments: [HOURS],
         others: 2,
@@ -733,44 +782,90 @@ describe('InvoiceDraft made from an e-invoice', () => {
 
   const button = (label: string): HTMLButtonElement | undefined =>
     [...target.querySelectorAll('button')].find((each) => each.textContent.trim() === label);
+  const tree = (): HTMLElement | null => target.querySelector('.document [role="tree"]');
+  const dialog = (): HTMLDialogElement | null =>
+    target.querySelector<HTMLDialogElement>('dialog[open]');
+  const backButton = (): HTMLElement | null =>
+    target.querySelector(`button[aria-label="${i18n.t('draft.document.back')}"]`);
+  const passed = async (): Promise<void> => {
+    await vi.runAllTimersAsync();
+    flushSync();
+    await tick();
+    await vi.runAllTimersAsync();
+    flushSync();
+  };
+  const escape = async (from: Element | null): Promise<void> => {
+    from?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: KEY.Escape, bubbles: true, cancelable: true }),
+    );
+    await passed();
+  };
+  /** Opens the list of what is left out and presses the place of its row. */
+  async function leadIntoXml(): Promise<void> {
+    untakenAnswer = { listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out' }], more: 4 };
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    button('Note')?.click();
+    await passed();
+  }
 
   it('says what is missing, and lists it', async () => {
     untakenAnswer = { listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out' }], more: 4 };
-    await openOf(false);
+    await openOf('none');
     expect(target.querySelector('.draft__source')?.textContent).toContain(HOURS);
     button(i18n.t('draft.source.details'))?.click();
-    flushSync();
-    await vi.runAllTimersAsync();
-    flushSync();
-    const list = target.querySelector('dialog[open]')?.textContent;
-    expect(list).toContain('left out');
-    expect(list).toContain(i18n.t('draft.source.more', { count: 4 }));
+    await passed();
+    expect(dialog()?.textContent).toContain('left out');
+    expect(dialog()?.textContent).toContain(i18n.t('draft.source.more', { count: 4 }));
   });
 
   it('says so where the list cannot be shown', async () => {
     untakenAnswer = undefined;
-    await openOf(false);
+    await openOf('none');
     button(i18n.t('draft.source.details'))?.click();
-    await vi.runAllTimersAsync();
-    flushSync();
-    expect(target.querySelector('dialog[open] [role="alert"]')?.textContent).toBe(
+    await passed();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
       i18n.t('draft.source.failed'),
     );
   });
 
-  it('has no PDF beside the form without one, whatever is asked', async () => {
-    await openOf(false);
-    expect(target.querySelector('.draft__pdf')).toBeNull();
+  it('has its XML beside the form without a PDF, and no other view to choose', async () => {
+    await openOf('none');
+    expect(tree()).not.toBeNull();
+    expect(target.querySelector('.document')?.textContent).toContain(
+      i18n.t('draft.document.title'),
+    );
+    expect(target.querySelector('.document [role="radiogroup"]')).toBeNull();
     component?.togglePdf();
     flushSync();
+    expect(tree()).toBeNull();
     component?.togglePdf();
-    flushSync();
-    expect(target.querySelector('.draft__pdf')).toBeNull();
+    await passed();
+    expect(tree()).not.toBeNull();
+    expect(xmlAsked).toBe(1);
   });
 
-  it('shows the pages of the PDF it was embedded in, and filters by none of them', async () => {
-    await openOf(true);
-    expect(target.querySelector('.draft__pdf')).not.toBeNull();
+  it('shows the pages first where it has some, and asks for no XML until then', async () => {
+    await openOf('drawable');
+    expect(target.querySelector('.document .pdf-view__image')).not.toBeNull();
+    expect(xmlAsked).toBe(0);
+    [...target.querySelectorAll<HTMLElement>('.document [role="radio"]')]
+      .find((each) => each.textContent.trim() === i18n.t('xml.title'))
+      ?.click();
+    await passed();
+    expect(tree()).not.toBeNull();
+    expect(settings.shown.draftView).toBe('xml');
+    expect(settings.shown.checkView).toBe('xml');
+  });
+
+  it('shows the XML first where the pages cannot be shown, and does not keep that', async () => {
+    await openOf('undrawable');
+    expect(tree()).not.toBeNull();
+    expect(settings.shown.draftView).toBe('pdf');
+  });
+
+  it('filters by no page', async () => {
+    await openOf('drawable');
     target
       .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
       ?.click();
@@ -782,8 +877,84 @@ describe('InvoiceDraft made from an e-invoice', () => {
     expect(entries.some((each) => each.includes(i18n.t('draft.filter.allPages')))).toBe(false);
   });
 
+  it('leads from the list to a place in the XML, also hidden, and back to its row', async () => {
+    await openOf('drawable');
+    component?.togglePdf();
+    flushSync();
+    await leadIntoXml();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(tree());
+    expect(target.querySelector('[aria-selected="true"]')?.textContent).toContain('Note');
+    await escape(tree());
+    expect(dialog()).not.toBeNull();
+    expect(document.activeElement).toBe(button('Note'));
+    // The way back is used once: the list closed again stays closed.
+    dialog()?.close();
+    await passed();
+    await escape(tree());
+    expect(dialog()).toBeNull();
+    expect(backButton()).toBeNull();
+  });
+
+  it('leads back no more once the document was hidden', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    expect(backButton()).not.toBeNull();
+    component?.togglePdf();
+    flushSync();
+    component?.togglePdf();
+    await passed();
+    await escape(tree());
+    expect(dialog()).toBeNull();
+  });
+
+  it('shows the document at once, and leads to the place when the XML is there', async () => {
+    let answer: () => void = () => undefined;
+    xmlRead = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await openOf('drawable');
+    component?.togglePdf();
+    flushSync();
+    await leadIntoXml();
+    expect(target.querySelector('.document')).not.toBeNull();
+    expect(tree()).toBeNull();
+    answer();
+    await passed();
+    expect(document.activeElement).toBe(tree());
+  });
+
+  it('names the attribute a value stands in', async () => {
+    const at = '/Invoice[1]/File[1]';
+    untakenAnswer = {
+      listed: [
+        { place: at, text: 'hours.pdf' },
+        { place: `${at}/@mimeCode`, text: 'application/pdf' },
+      ],
+      more: 0,
+    };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    expect(button('File')).toBeDefined();
+    expect(button('File › @mimeCode')).toBeDefined();
+  });
+
+  it('leaves Escape to a field of the form, also where the XML cannot be shown', async () => {
+    xmlShown = false;
+    await openOf('none');
+    await leadIntoXml();
+    expect(dialog()).toBeNull();
+    // The button that leads back has the focus, so that the key does as it says.
+    expect(document.activeElement).toBe(backButton());
+    await escape(target.querySelector('.draft__form input, .draft__form textarea'));
+    expect(dialog()).toBeNull();
+    await escape(backButton());
+    expect(dialog()).not.toBeNull();
+  });
+
   it('names the e-invoice where nothing was found in it', async () => {
-    await openOf(false, []);
+    await openOf('none', []);
     expect(target.textContent).toContain(i18n.t('draft.nothingInInvoice'));
   });
 });

@@ -634,13 +634,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const NO_DRAFT = 'app.unavailable.noDraft';
   const NO_DOCUMENT = 'app.unavailable.noDocument';
 
-  /** Whether there is a PDF beside the draft shown; none where none is. */
-  const hasPdf = $derived(
-    activeDraft === undefined ? undefined : activeDraft.initial.pdf !== 'none',
-  );
-
   /** Whether the draft shown has values marked in a PDF: read off its pages. */
   const hasMarks = $derived(activeDraft?.initial.madeFromInvoice === null);
+  /** Whether it was made from an e-invoice, which stands beside it. */
+  const ofInvoice = $derived(activeDraft !== undefined && !hasMarks);
 
   function viewSwitchState(action: ViewSwitch): AppActionState {
     const marks = action === 'markFill' || action === 'markFrame';
@@ -692,6 +689,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label: 'check.document.title',
     hint: 'check.document.hint',
   } as const;
+  /** The same while a draft made from an e-invoice is. */
+  const ORIGINAL_BUTTON = { ...DOCUMENT_BUTTON, hint: 'draft.document.hint' } as const;
 
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
@@ -725,17 +724,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     togglePdf:
       activeCheck === undefined
         ? {
-            available: draftShowing && !startShown && hasPdf === true,
-            reason:
-              draftShowing && !startShown && hasPdf === false
-                ? 'app.unavailable.noPdf'
-                : NO_DOCUMENT,
+            available: draftShowing && !startShown,
+            reason: NO_DOCUMENT,
             running: false,
-            pressed: activeDraft?.pdfShown === true && hasPdf === true,
+            button: ofInvoice ? ORIGINAL_BUTTON : undefined,
+            pressed: activeDraft?.pdfShown === true,
             // Shown by its switch, but given way for want of room.
             note:
-              activeDraft?.pdfShown === true && hasPdf === true && !activeDraft.pdfRoom
-                ? 'app.pdfNoRoom'
+              activeDraft?.pdfShown === true && !activeDraft.pdfRoom
+                ? ofInvoice
+                  ? 'draft.document.noRoom'
+                  : 'app.pdfNoRoom'
                 : undefined,
           }
         : {

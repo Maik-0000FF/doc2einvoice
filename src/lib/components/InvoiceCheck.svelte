@@ -51,8 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
-  import { documentXml, documentXmlPlace, documentXmlRepeated } from '#lib/ipc/document-xml.ts';
+  import { documentXmlRepeated } from '#lib/ipc/document-xml.ts';
   import { checkInvoiceAgain, closeCheck } from '#lib/ipc/check-invoice.ts';
   import { checkPages } from '#lib/ipc/check-pages.ts';
 
@@ -76,6 +75,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { viewActionOfKey, type ViewStand } from './base/pdf-view.ts';
   import { scrollArea } from './base/scroll-area.ts';
   import type { SplitAxis } from './base/split.ts';
+  import { DocumentLead, documentLeast } from './document-lead.svelte.ts';
   import DocumentPane from './DocumentPane.svelte';
   import CheckResult from './CheckResult.svelte';
 
@@ -132,75 +132,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   let dock = $state<{ open: (pane: DockPane) => void }>();
-  // The document beside the result; none while it is hidden.
-  let shownDocument = $state<{
-    reveal: (line: number) => Promise<void>;
-    openSearch: () => Promise<void>;
-    showXml: () => Promise<void>;
-    focusXml: () => Promise<void>;
-    holds: (target: EventTarget | null) => boolean;
-  } | null>();
+  // What leads from a finding to its place in the document, and back.
+  const lead = new DocumentLead({
+    id: () => id,
+    open: async () => {
+      documentShown = true;
+      await tick();
+      dock?.open('aside');
+    },
+  });
   // How the pages of the PDF stood, and how both views did beside each other,
   // for when the document is shown again.
   let pagesStood = $state.raw<ViewStand>();
   let bothStood = $state<SplitAxis>();
 
-  // The XML, asked for once it is shown: a check looked at for its verdict
-  // alone costs nothing more.
-  let xml = $state.raw<XmlOutcome>();
-  let xmlAsked: Promise<void> | undefined;
-  $effect(() => {
-    if (documentShown) {
-      untrack(() => void askXml());
-    }
-  });
-  /** Asks for the XML, once; settles when it is there, whoever asked first. */
-  function askXml(): Promise<void> {
-    xmlAsked ??= documentXml(id)
-      .catch(() => ({ kind: 'internal' }) as const)
-      .then((outcome) => {
-        xml = outcome;
-      });
-    return xmlAsked;
-  }
-
-  /** Shows the document, wherever it was: hidden, folded or not read yet. */
-  async function openDocument(): Promise<void> {
-    documentShown = true;
-    await askXml();
-    await tick();
-    dock?.open('aside');
-    await tick();
-  }
-
-  // What leads back to the finding whose place was looked at last.
-  let back = $state.raw<() => void>();
-  // How far the XML has the place looked at last, where it does not have it.
-  let missed = $state<'around' | 'none'>();
-
-  async function showPlace(location: string, toFinding: () => void): Promise<void> {
-    back = toFinding;
-    missed = undefined;
-    await openDocument();
-    await shownDocument?.showXml();
-    const place = await documentXmlPlace(id, location).catch(() => null);
-    // Another place was pressed meanwhile, or the invoice checked again.
-    if (back !== toFinding || xml?.kind !== 'lines') {
-      return;
-    }
-    if (place === null) {
-      missed = 'none';
-      await shownDocument?.focusXml();
-      return;
-    }
-    missed = place.exact ? undefined : 'around';
-    await shownDocument?.reveal(place.line);
-  }
-
   async function backToFinding(): Promise<void> {
     dock?.open('main');
     await tick();
-    back?.();
+    lead.back?.();
   }
 
   /** Shows the document beside the result, or hides it. */
@@ -211,8 +160,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         dock?.open('aside');
       });
     } else {
-      // Shown again, the XML stands at its beginning, not at that place.
-      missed = undefined;
+      lead.hidden();
     }
   }
 
@@ -231,10 +179,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | elsewhere                                 | no                            |
    */
   function leadsBack(target: EventTarget | null): boolean {
-    if (shownDocument === undefined || shownDocument === null || isTextInput(target)) {
+    const { pane, xml } = lead;
+    if (pane === undefined || pane === null || isTextInput(target)) {
       return false;
     }
-    return shownDocument.holds(target) || (xml !== undefined && xml.kind !== 'lines');
+    return pane.holds(target) || (xml !== undefined && xml.kind !== 'lines');
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -244,8 +193,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     if (viewActionOfKey(event) === 'search') {
       event.preventDefault();
-      void openDocument().then(() => shownDocument?.openSearch());
-    } else if (event.key === KEY.Escape && back !== undefined && leadsBack(event.target)) {
+      void lead.search();
+    } else if (event.key === KEY.Escape && lead.back !== undefined && leadsBack(event.target)) {
       event.preventDefault();
       void backToFinding();
     }
@@ -278,15 +227,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The result shown; none once the check is closed.
   let check = $state<InvoiceCheck | undefined>(untrack(() => initial));
-  // Where the invoice is embedded in a PDF, the title row of the document holds
-  // the switch of its views as well.
   const paneLeast = $derived({
     main: { across: 'var(--check-pane-min-width)', down: 'var(--check-pane-min-height)' },
-    aside: {
-      across:
-        check?.embedded === true ? 'var(--document-pane-min-width)' : 'var(--xml-pane-min-width)',
-      down: 'var(--xml-pane-min-height)',
-    },
+    aside: documentLeast(check?.embedded === true),
   });
   // A draft of the invoice is being made, and why the last one was refused.
   let drafting = $state(false);
@@ -326,8 +269,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     switch (outcome.kind) {
       case 'checked':
         check = outcome.check;
-        back = undefined;
-        missed = undefined;
+        lead.forget();
         refusal = undefined;
         return;
       case 'refused':
@@ -359,7 +301,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     check = undefined;
     refusal = undefined;
     failure = undefined;
-    xml = undefined;
+    lead.xml = undefined;
   }
 </script>
 
@@ -413,7 +355,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             void again(profile);
           }}
           onplace={(location: string, toFinding: () => void) => {
-            void showPlace(location, toFinding);
+            void lead.show(location, toFinding);
           }}
         />
       {/if}
@@ -423,11 +365,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet documentPane(pane: DockedPane)}
   <DocumentPane
-    bind:this={shownDocument}
+    bind:this={lead.pane}
+    title={i18n.t('check.document.title')}
     {id}
     embedded={check?.embedded === true}
-    {xml}
-    {missed}
+    xml={lead.xml}
+    missed={lead.missed}
+    onxml={lead.ask}
     initialView={settings.shown.checkView}
     onview={(checkView: CheckView) => {
       keepArrangement({ checkView });
@@ -435,7 +379,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     askPages={() => checkPages(id)}
     backLabel={i18n.t('check.xml.back')}
     backHint={i18n.t('check.xml.backHint')}
-    onback={back === undefined
+    onback={lead.back === undefined
       ? undefined
       : () => {
           void backToFinding();

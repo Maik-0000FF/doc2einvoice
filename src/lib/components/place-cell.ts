@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /**
- * Leads to the place of a finding in the document (PlaceCell.svelte); given
- * what leads back to the finding again.
+ * Leads to a place in the document (PlaceCell.svelte); given what leads back to
+ * the row it was pressed in.
  */
 export type LeadToPlace = (location: string, back: () => void) => void;

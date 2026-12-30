@@ -8,22 +8,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // of the two or both to compare them. Each view has its tools in a row of
   // its own; a document of XML alone has them in the title row and no switch.
   //
-  // What differs with the work its owner gives: which view is shown first and
-  // where the choice is kept, how the pages are had, and what leads back from
-  // the XML and is called.
+  // What differs with the work its owner gives: its title, which view is shown
+  // first and where the choice is kept, how the pages are had, and what leads
+  // back from the XML and is called.
   //
   // Both are split along the longer side of the pane (views.ts `splitOf`).
   //
   // | What happens                             | Shown afterwards              |
   // | ---------------------------------------- | ----------------------------- |
-  // | opened                                   | what was chosen last          |
+  // | opened                                   | what the owner says, such as  |
+  // |                                          | what was chosen last          |
   // | chosen by the switch                     | that, told to the owner       |
   // | both chosen, the pane too small for them | the one shown last by itself; |
   // |                                          | both again once they fit      |
   // | the owner leads to the XML (`showXml`)   | the XML in place of the PDF,  |
   // |                                          | not told; both stay           |
   // | searched (`openSearch`)                  | the view with the focus, or   |
-  // |                                          | the only one; else the XML    |
+  // |                                          | the only one; else that under |
+  // |                                          | the pointer where the owner   |
+  // |                                          | says so, else the XML         |
   // | the pages cannot be shown                | a note in their place         |
   // | what has the focus goes, as the pages    | the focus on the view that is |
   // | where both no longer fit                 | left                          |
@@ -68,11 +71,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     id,
+    title,
     embedded,
     xml,
     missed,
     initialView,
     onview,
+    onxml,
     askPages,
     onback,
     backLabel,
@@ -84,6 +89,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }: {
     /** The identifier the core holds the document by. */
     id: number;
+    /** What the document is called in the title row. */
+    title: string;
     /** Whether the XML is embedded in a PDF, whose pages can be shown. */
     embedded: boolean;
     /** The XML as the core answered; none until it did. */
@@ -94,6 +101,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     initialView: CheckView;
     /** The user chose what is shown. */
     onview: (view: CheckView) => void;
+    /** The XML comes to be seen: it is needed from now on; settles once it is there. */
+    onxml: () => Promise<void>;
     /** The sizes of the pages of the PDF; null where they cannot be shown. */
     askPages: () => Promise<readonly CheckPage[] | null>;
     /** Leads back to where the XML was looked at from, if it was led to. */
@@ -184,6 +193,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onview(next);
   }
 
+  let backButton = $state<{ focus: () => void } | null>();
   let xmlView = $state<{
     reveal: (line: number) => Promise<void>;
     openSearch: () => Promise<void>;
@@ -206,6 +216,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   $effect(() => {
     if (view !== 'xml') {
       untrack(() => void readPages());
+    }
+    if (view !== 'pdf') {
+      untrack(() => void onxml());
     }
   });
 
@@ -248,24 +261,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await xmlView?.reveal(line);
   }
 
+  /** Puts the focus on the button that leads back, where there is one. */
+  export function focusBack(): void {
+    backButton?.focus();
+  }
+
   /** Puts the focus on the XML. */
   export async function focusXml(): Promise<void> {
     await showXml();
     xmlView?.focus();
   }
 
-  /** Opens the search of the view with the focus, or of the only one seen. */
-  export async function openSearch(): Promise<void> {
+  /**
+   * Opens the search of the view with the focus, or of the only one seen;
+   * `byPointer`, of the one the pointer is on where the focus is elsewhere.
+   */
+  export async function openSearch(byPointer = false): Promise<void> {
     if (view === 'pdf') {
       await readPages();
       await tick();
     }
-    const inPages = view === 'pdf' || pdfPart?.contains(document.activeElement) === true;
+    const focus = document.activeElement;
+    const pointed =
+      byPointer && root?.contains(focus) !== true && pdfPart?.matches(':hover') === true;
+    const inPages = view === 'pdf' || pdfPart?.contains(focus) === true || pointed;
     if (inPages && pdfView !== undefined && pdfView !== null) {
       await pdfView.openSearch();
       return;
     }
     await showXml();
+    await onxml();
+    await tick();
     await xmlView?.openSearch();
   }
 
@@ -297,16 +323,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
 {/snippet}
 
-{#snippet title(viewTools?: Snippet)}
+{#snippet titleRow(viewTools?: Snippet)}
   <PaneHead
-    title={i18n.t('check.document.title')}
+    {title}
     grab={pane.movable ? pane.grab : undefined}
     dragging={pane.dragging}
     middle={embedded ? switcher : undefined}
+    middleWhole
   >
     {#snippet tools()}
       {#if onback !== undefined}
         <Button
+          bind:this={backButton}
           icon={CornerUpLeft}
           label={backLabel}
           hint={{ text: backHint, keys: keysOf(BACK, say, MAC_OS) }}
@@ -321,7 +349,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet xmlHead(viewTools?: Snippet)}
   {#if !embedded}
-    {@render title(viewTools)}
+    {@render titleRow(viewTools)}
   {:else if viewTools !== undefined}
     <div class="document__tools pane-head">{@render viewTools()}</div>
   {/if}
@@ -388,7 +416,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <div class="document pane" bind:this={root}>
   {#if embedded}
-    {@render title()}
+    {@render titleRow()}
   {/if}
   <SplitViews
     first={xmlPart}

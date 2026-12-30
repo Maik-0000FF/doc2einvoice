@@ -25,6 +25,12 @@
      and a part of a page, in px as the gutter reads them. */
   --pdf-pane-min-width: 240px;
   --pdf-pane-min-height: 160px;
+  /* The same of an XML beside a form or a result: it shows a short element
+     whole. */
+  --xml-pane-min-width: 240px;
+  --xml-pane-min-height: 160px;
+  /* Of both, with the switch of the views beside the name and the tools. */
+  --document-pane-min-width: 380px;
 
   /* The frame of a field that has a problem. */
   --field-frame-width: 1.5px;
@@ -794,14 +800,10 @@
   --invoice-check-gap: var(--look-space-12);
   --invoice-check-min-height: 240px;
   --invoice-check-result-padding: var(--look-space-12);
-  /* The least room of its panes: the table of the findings keeps its columns
-     apart, the XML shows a short element whole. */
+  /* The least room of the result: the table of the findings keeps its columns
+     apart. */
   --check-pane-min-width: 360px;
   --check-pane-min-height: 200px;
-  --xml-pane-min-width: 240px;
-  --xml-pane-min-height: 160px;
-  /* With the switch of its views beside its name and its tools. */
-  --document-pane-min-width: 380px;
 
   /* ---- XmlView.svelte ---- */
 

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The short names of the places the findings of a check are about.
+// The short names of places in an e-invoice: those the findings of a check are
+// about, and those of the values its draft does not hold.
 
 /** What a check found somewhere, by the place it names. */
 interface Located {
@@ -137,6 +138,22 @@ export function placeNames(
     const own = named.get(pathOf(steps));
     return own === undefined || steps.length === 0 ? undefined : nameOf(own);
   });
+}
+
+/**
+ * A name with the attribute a place leads to, where it leads to one: values are
+ * told apart by it that stand on one element, as the name and the kind of an
+ * attached file do.
+ *
+ * | Place                       | Name   | With it         |
+ * | --------------------------- | ------ | --------------- |
+ * | `/Invoice[1]/ID[1]/@scheme` | `ID`   | `ID › @scheme`  |
+ * | `/Invoice[1]/ID[1]`         | `ID`   | `ID`            |
+ * | `/`                         | none   | none            |
+ */
+export function withAttribute(name: string | undefined, location: string): string | undefined {
+  const [attribute] = /@[^/]+$/u.exec(location) ?? [];
+  return name === undefined || attribute === undefined ? name : `${name}${WITHIN}${attribute}`;
 }
 
 /** The short name of the place of each finding, worked out once for all. */

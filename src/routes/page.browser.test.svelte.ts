@@ -55,6 +55,8 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { InvoiceSourceView } from '#lib/ipc/bindings/InvoiceSourceView.ts';
+import type { UntakenList } from '#lib/ipc/bindings/UntakenList.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
 import { CHECK_ASKED_COMMAND, CHECK_INVOICE_COMMAND } from '#lib/ipc/check-invoice.ts';
 import { OPEN_START_FILE_COMMAND } from '#lib/ipc/start-file.ts';
@@ -67,6 +69,7 @@ import {
   CLOSE_DRAFT_COMMAND,
   DRAFT_ASKED_COMMAND,
   DRAFT_CHECKED_COMMAND,
+  DRAFT_UNTAKEN_COMMAND,
   DRAFT_INVOICE_COMMAND,
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
@@ -240,6 +243,8 @@ function checkOf(fileName: string, findings: number): InvoiceCheck {
 
 // What the fake core answers to the next files asked for, in order.
 const toOpen: (DraftOutcome | CheckOutcome)[] = [];
+// What of the e-invoice of a draft is not in it.
+let untaken: UntakenList = { listed: [], more: 0 };
 // The drafts it holds, by their identifiers.
 let drafts: Record<number, InvoiceDraft> = {};
 // Whether it asks whether the history is saved, where it is not told.
@@ -279,6 +284,8 @@ function core(command: string, payload?: InvokeArgs): unknown {
     case DOCUMENT_XML_PLACE_COMMAND:
       done.push(`place ${String(args?.['location'])}`);
       return { line: 2, exact: true };
+    case DRAFT_UNTAKEN_COMMAND:
+      return untaken;
     case DRAFT_CHECKED_COMMAND:
       done.push(`${command} ${String(args?.['check'])}`);
       return toOpen.shift() ?? { kind: 'cancelled' };
@@ -1289,30 +1296,123 @@ describe('a PDF that holds an e-invoice', () => {
     );
   });
 
-  it('has neither a PDF nor marks to show where its draft has none', async () => {
-    const source = { attachments: [], others: 1, specification: null, test: false };
-    toOpen.push(holding(), {
-      kind: 'drafted',
-      draft: {
-        ...draftOf(3, 'march.pdf', false),
-        pdf: 'none',
-        madeFromInvoice: { ...source, groupingLines: [] },
-      },
-    });
+  /** Opens the draft of the e-invoice of that PDF, and shows what is beside it. */
+  async function openOriginal(change: Partial<InvoiceDraft> = {}): Promise<void> {
+    toOpen.push(holding(), { kind: 'drafted', draft: { ...ofInvoice(3), ...change } });
     await openDraft();
     await press(i18n.t('embedded.invoice'));
-    expect(document.querySelector('.draft__pdf')).toBeNull();
+  }
+  const buttonOf = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === label,
+    );
+  const shownTree = (): HTMLElement | null =>
+    document.querySelector('[role="tabpanel"]:not([inert]) .document [role="tree"]');
+
+  it('has its XML beside its draft without a PDF, and no marks to show', async () => {
+    await openOriginal({ pdf: 'none' });
+    expect(shownTree()).not.toBeNull();
     [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
       .find((each) => each.textContent.trim() === i18n.t('app.tabView'))
       ?.click();
     await settled();
-    const button = (label: string): HTMLButtonElement | undefined =>
-      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (each) => each.textContent.trim() === label,
-      );
-    expect(button(i18n.t('app.pdf'))?.disabled).toBe(true);
-    expect(button(i18n.t('app.markFill'))?.disabled).toBe(true);
-    expect(button(i18n.t('app.markFrame'))?.disabled).toBe(true);
+    const beside = buttonOf(i18n.t('check.document.title'));
+    expect(beside?.disabled).toBe(false);
+    expect(buttonOf(i18n.t('app.markFill'))?.disabled).toBe(true);
+    expect(buttonOf(i18n.t('app.markFrame'))?.disabled).toBe(true);
+    beside?.click();
+    await settled();
+    expect(shownTree()).toBeNull();
+  });
+
+  it('is searched beside its draft where the pointer is on it, else the form', async () => {
+    const page = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [page], slots: [SLOT] });
+    // The focus is in neither, the pointer on the XML.
+    const tree = shownTree();
+    expect(tree).not.toBeNull();
+    await userEvent.hover(tree ?? document.body);
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    const inOriginal = (): boolean =>
+      document.querySelector('.document')?.contains(document.activeElement) === true;
+    expect(inOriginal()).toBe(true);
+    // The pointer still on the XML, the focus in the form: that is searched.
+    document.querySelector<HTMLElement>('.draft__form button, .draft__form input')?.focus();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    expect(inOriginal()).toBe(false);
+    expect(document.querySelector('.draft__form-column')?.contains(document.activeElement)).toBe(
+      true,
+    );
+  });
+
+  it('cuts its title short before its tools lie over each other', async () => {
+    settings.show({ draftView: 'xml', pdfPlace: 'right', pdfWidthShare: 1 });
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x' }], more: 0 };
+    const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
+    await openOriginal({ madeFromInvoice: source });
+    buttonOf(i18n.t('draft.source.details'))?.click();
+    await settled();
+    const row = document.querySelector<HTMLElement>('dialog[open] table button');
+    expect(row, 'the place of the row').not.toBeNull();
+    row?.click();
+    await settled();
+    const box = (selector: string): DOMRect | undefined =>
+      document.querySelector(`.document ${selector}`)?.getBoundingClientRect();
+    const [name, views, tools] = [
+      box('.pane-title__name'),
+      box('.pane-title__middle > *'),
+      box('.pane-title__tools'),
+    ];
+    expect(
+      document.querySelector(`[aria-label="${i18n.t('draft.document.back')}"]`),
+    ).not.toBeNull();
+    expect(name?.right ?? Infinity).toBeLessThanOrEqual(views?.left ?? 0);
+    expect(views?.right ?? Infinity).toBeLessThanOrEqual(tools?.left ?? 0);
+  });
+
+  it('has the focus on "Details" once the list led back to by its button is closed', async () => {
+    settings.show({ draftView: 'xml' });
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x' }], more: 0 };
+    const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
+    await openOriginal({ madeFromInvoice: source });
+    const details = buttonOf(i18n.t('draft.source.details'));
+    details?.click();
+    await settled();
+    document.querySelector<HTMLElement>('dialog[open] table button')?.click();
+    await settled();
+    document.querySelector<HTMLElement>(`[aria-label="${i18n.t('draft.document.back')}"]`)?.focus();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(dialog()).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(details);
+  });
+
+  it('keeps the view chosen beside a draft, through another tab and for the next one', async () => {
+    settings.show({ draftView: 'pdf' });
+    await openOriginal();
+    expect(shownTree()).toBeNull();
+    [...document.querySelectorAll<HTMLElement>('.document [role="radio"]')]
+      .find((each) => each.textContent.trim() === i18n.t('xml.title'))
+      ?.click();
+    await settled();
+    expect(shownTree()).not.toBeNull();
+    expect(settings.shown.draftView).toBe('xml');
+    toOpen.push({ kind: 'checked', id: 9, check: checkOf('other.xml', 0) });
+    await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+    await settled();
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(shownTree()).not.toBeNull();
+    // The next draft begins with it.
+    toOpen.push({ kind: 'drafted', draft: { ...ofInvoice(4), fileName: 'april.pdf' } });
+    await openDraft();
+    expect(shownTree()).not.toBeNull();
   });
 
   it('is asked about as well where the program is started with it', async () => {

@@ -44,7 +44,7 @@ ribbon with two tabs:
 | Invoice | Standard   | the standard the invoice is written for: EN 16931 or XRechnung      |
 | Invoice | Tax law    | the tax law the details of the invoice are looked at by             |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| View    | Panes      | show or hide the PDF of a draft, or the document of a check         |
+| View    | Panes      | show or hide the PDF or the document beside the work                |
 | View    | History    | show or hide the bar with the changes of the draft                  |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
@@ -114,9 +114,15 @@ e-invoice the draft does not hold:
 The whole e-invoice is kept in the draft file. An e-invoice of more than 20 000
 values, or with very long texts, can be checked, but no draft is created from it.
 
-An XML file has no pages: there is no PDF beside the form. Of an e-invoice embedded
-in a PDF the pages are shown to compare them by eye; no marks show on them, as the
+Beside the form stands the original document: the XML of the e-invoice and, where it
+is embedded in a PDF, the pages of that as well, to be shown as **XML**, **PDF** or
+**Both**, as beside the result of a check. The pages come first where they can be
+shown; what is chosen is kept for the next draft. The original stays as it was
+read: changes of the draft do not show there. No marks show on the pages, as the
 values were not read there.
+
+A place in the list of **Details** is a button that leads to it in the XML. Escape
+there, or **Back to the list**, opens the list again at that row.
 
 Only one draft of an e-invoice is open at a time. Where the one that is open was
 made from another version of the file than the one checked, a note says which of
@@ -319,7 +325,7 @@ Ctrl stands for Command on macOS.
 | Ctrl+O             | read an invoice from a PDF                                  |
 | Ctrl+Shift+O       | check an e-invoice, in XML or embedded in a PDF             |
 | Ctrl+E             | export the e-invoice                                        |
-| Ctrl+B             | show or hide the PDF, or the document beside a check        |
+| Ctrl+B             | show or hide the PDF or the document beside the work        |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
 | Ctrl+F             | search the form, the PDF or the XML                         |
@@ -337,7 +343,7 @@ Ctrl stands for Command on macOS.
 | Page Up, Page Down | in the PDF: the previous, the next page                     |
 | Home, End          | in the PDF: the first, the last page                        |
 | Arrows, Enter      | in the XML: from line to line, fold and unfold              |
-| Escape             | in the document beside a check: back to the finding         |
+| Escape             | in the document: back to the finding or to the list         |
 
 The hint of a button names its key. In the ribbon the hint is a card with the name,
 the key and what the button does, or why it cannot be used just then.
