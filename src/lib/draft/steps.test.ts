@@ -11,6 +11,7 @@ import {
   folderHintKey,
   freeFolderName,
   markerAtKey,
+  shortChange,
   shortValue,
   type StepNames,
   stepsChanged,
@@ -81,9 +82,34 @@ describe('shortValue', () => {
     ['short', 'RE-1', 'RE-1'],
     ['long', 'a'.repeat(40), `${'a'.repeat(32)}…`],
     ['cut after a space', `${'a'.repeat(31)} bcd`, `${'a'.repeat(31)}…`],
-    ['over several lines', 'one\n  two', 'one two'],
+    ['over several lines', 'one\n  two', 'one ↵ two'],
+    ['another line break', 'one\r\ntwo\rthree', 'one ↵ two ↵ three'],
+    ['a line break at its end', 'one\n', 'one ↵'],
+    ['spaces without a break', 'one \t two', 'one two'],
   ])('%s', (_case, value, shown) => {
     expect(shortValue(value)).toBe(shown);
+  });
+});
+
+// The table of shortChange (steps.ts), row by row.
+describe('shortChange', () => {
+  const DISCOUNT = '30 days\n#SKONTO#TAGE=14#PROZENT=2.00#';
+
+  it.each([
+    ['nothing before', undefined, 'a'.repeat(40), undefined, `${'a'.repeat(32)}…`],
+    ['nothing after', 'one', undefined, 'one', undefined],
+    ['differing at the start', 'one\ntwo', 'one two', 'one ↵ two', 'one two'],
+    ['a line break added late', DISCOUNT, `${DISCOUNT}\n`, '…ROZENT=2.00#', '…ROZENT=2.00# ↵'],
+    [
+      'differing late, long after it',
+      `${'a'.repeat(40)}b${'c'.repeat(40)}`,
+      `${'a'.repeat(40)}d${'c'.repeat(40)}`,
+      `…${'a'.repeat(12)}b${'c'.repeat(19)}…`,
+      `…${'a'.repeat(12)}d${'c'.repeat(19)}…`,
+    ],
+    ['the same as shown', 'one  two', 'one two', 'one two', 'one two'],
+  ])('%s', (_case, before, after, shownBefore, shownAfter) => {
+    expect(shortChange(before, after)).toEqual({ before: shownBefore, after: shownAfter });
   });
 });
 

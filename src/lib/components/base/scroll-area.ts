@@ -24,6 +24,8 @@
 // | a press on the track beside the thumb | the area moves a page towards it  |
 // | the area, its content or what stands  | placed anew                       |
 // | around it changes size                |                                   |
+// | the text typed into the area, once    | placed anew                       |
+// | said (`contentChanged`)               |                                   |
 
 import type { Attachment } from 'svelte/attachments';
 
@@ -53,6 +55,18 @@ const DRAGGING_ATTRIBUTE = 'data-dragging';
 /** The classes of a bar and its thumb (base.css). */
 export const BAR_CLASS = 'scroll-bar';
 const THUMB_CLASS = 'scroll-bar__thumb';
+
+/** What tells an area that its content is another, see `contentChanged`. */
+const CONTENT_EVENT = 'scroll-area-content';
+
+/**
+ * Tells an area that its content is another where nothing else does: the text
+ * of a field of several lines is no element, so that no size of one changes
+ * with it.
+ */
+export function contentChanged(area: HTMLElement): void {
+  area.dispatchEvent(new Event(CONTENT_EVENT));
+}
 
 /** The tokens the bars are measured by (roles.css). */
 const SIZE_TOKEN = '--scrollbar-size';
@@ -352,11 +366,13 @@ export function scrollArea(
     window.addEventListener('resize', placeAll);
 
     area.addEventListener('scroll', onscroll, { passive: true });
+    area.addEventListener(CONTENT_EVENT, placeAll);
     placeAll();
 
     return () => {
       clearTimeout(lingering);
       area.removeEventListener('scroll', onscroll);
+      area.removeEventListener(CONTENT_EVENT, placeAll);
       window.removeEventListener('resize', placeAll);
       watch?.disconnect();
       changes.disconnect();

@@ -134,10 +134,13 @@ opens the rows that hold a hit.
 ## Changing, adding and deleting
 
 **Changing.** Type into a field and press Enter, or leave the field. Escape
-brings back the value that stood there. Numbers and dates are typed and shown
-in the notation chosen in the settings; the draft keeps the form of the
-standard. A code of a list, such as a country or a currency, is read as its list
-writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
+brings back the value that stood there. The payment terms, the notes and the
+description of an item have several lines, and so has any text whose value holds
+a line break: there Enter begins a new line, and Ctrl+Enter (Command+Enter on
+macOS) takes what was typed. Numbers and dates are typed and shown in the
+notation chosen in the settings; the draft keeps the form of the standard. A
+code of a list, such as a country or a currency, is read as its list writes it:
+`de` becomes `DE`. A value read from the PDF is never rewritten.
 
 **Undoing.** Every change of a draft can be undone, and done again: a value
 typed, a field deleted, restored or added, an occurrence deleted, another
@@ -292,6 +295,7 @@ Ctrl stands for Command on macOS.
 | Ctrl+Y             | redo it; Ctrl+Shift+Z as well                               |
 | Ctrl+Q             | quit (on macOS, Command+Q of the system)                    |
 | Enter, Escape      | in a field: take what was typed, or give it up              |
+| Ctrl+Enter         | in a field of several lines: take it; Enter begins a line   |
 | F1                 | in a field: open its help (on macOS also Command+?)         |
 | Ctrl+Plus, Ctrl+-  | the whole program, or in the PDF its pages: larger, smaller |
 | Ctrl+0             | the program at 100 %, or in the PDF the width of the page   |

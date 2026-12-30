@@ -462,6 +462,16 @@
   --text-field-more-font-size: var(--look-font-size-label);
   --text-field-mark-inset: var(--look-space-8);
   --text-field-mark-room: var(--look-space-4);
+  /* A field of several lines: as high as its text, from two lines on, which is
+     also what an engine that cannot size it by its text draws, up to so many
+     that the field still leaves the form in view; the edge is what stands
+     above and below the lines. Its mark stands at its first line, clear of its
+     scroll bar. */
+  --text-field-lines-least: 2lh;
+  --text-field-lines-most: 10lh;
+  --text-field-lines-edge: calc(2 * (var(--control-padding-block) + var(--look-border-width)));
+  --text-field-lines-mark-top: calc(var(--look-control-height) / 2);
+  --text-field-lines-mark-inset: calc(var(--look-space-8) + var(--scrollbar-size));
 
   /* ---- Toast.svelte, ToastHost.svelte ---- */
 
@@ -825,6 +835,7 @@
 
   /* ---- FieldMark.svelte ---- */
 
+  --field-mark-top: 50%;
   --field-mark-inset-inline-end: var(--look-space-8);
   /* A field that sends a value shows so at its end (FieldMark.svelte): a
      turning circle while it waits, a tick once its owner took the value,

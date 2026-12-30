@@ -126,6 +126,17 @@ const fn term(
     }
 }
 
+/// The terms whose value is running text, which takes several lines as a rule:
+/// the payment terms, the note of the invoice, the note of a line and the
+/// description of an item. Any other text may hold several lines as well, as a
+/// name printed over two, but is seldom typed so.
+pub const RUNNING_TEXTS: [u16; 4] = [
+    bt::PAYMENT_TERMS,
+    bt::INVOICE_NOTE,
+    bt::INVOICE_LINE_NOTE,
+    bt::ITEM_DESCRIPTION,
+];
+
 /// Every business term, by number. BT-4 is not assigned in the standard.
 pub const TERMS: [Term; 164] = [
     term(

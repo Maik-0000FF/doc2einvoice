@@ -9,6 +9,7 @@
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
+import runningTexts from '#lib/ipc/bindings/running-texts.json';
 import listedCodes from '#lib/ipc/bindings/listed-codes.json';
 import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
 import allCodes from '#lib/ipc/bindings/all-codes.json';
@@ -20,6 +21,8 @@ import {
   type NamedCodeList,
   type SystemNamedCodeList,
 } from '#lib/i18n/translate.ts';
+import type { FieldLines } from '#lib/components/base/fields.ts';
+import type { KnownTerm } from '#lib/ipc/bindings/KnownTerm.ts';
 import { PARTIAL_PROFILE_NAMES } from '#lib/check/summary.ts';
 import type { EmbeddedNote } from '#lib/ipc/bindings/EmbeddedNote.ts';
 import { BYTES_PER_MEBIBYTE } from '#lib/file/summary.ts';
@@ -1006,6 +1009,27 @@ export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set([
     'vatExemptionReason',
   ] satisfies (keyof typeof CODE_LIST_KEYS)[]),
 ]);
+
+/** The terms whose value is running text, as the core lists them. */
+const RUNNING_TEXTS: ReadonlySet<string> = new Set(runningTexts);
+
+/**
+ * How many lines the field of a term holds.
+ *
+ * | Term                                       | Lines                        |
+ * | ------------------------------------------ | ---------------------------- |
+ * | running text, as the payment terms         | several                      |
+ * | any other text, as a name                  | several where its value      |
+ * |                                            | holds a line break, else one |
+ * | an amount, a day, a code, an identifier, a | one                          |
+ * | reference, or no term of the standard      |                              |
+ */
+export function linesOf(term: KnownTerm | null): FieldLines {
+  if (term?.dataType !== 'text') {
+    return 'one';
+  }
+  return RUNNING_TEXTS.has(term.identifier) ? 'several' : 'asNeeded';
+}
 
 /** The list of codes a business term takes, if it takes codes of one. */
 export function codeListOf(identifier: string): string | undefined {

@@ -2574,10 +2574,10 @@ mod tests {
         COMMON_PAYMENT_MEANS_CODES, COMMON_UNIT_CODES, COMMON_VAT_EXEMPTION_REASON_CODES,
         COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry,
         FormPart, GROUPS, ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence,
-        Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS,
-        Term, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
-        code_list, example_of, form_rank, repeatable_groups, scheme_countries, scheme_of,
-        term_by_number, vat_exemption_country,
+        Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, RUNNING_TEXTS, Scheme, SchemeList,
+        Subject, TERMS, Term, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
+        VatCategory, bg, bt, code_list, example_of, form_rank, repeatable_groups, scheme_countries,
+        scheme_of, term_by_number, vat_exemption_country,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -3943,6 +3943,31 @@ mod tests {
         write_lists(
             XRECHNUNG_RECOMMENDED_FILE,
             [(CodeList::InvoiceType, XRECHNUNG_INVOICE_TYPE_CODES.to_vec())],
+        )
+    }
+
+    /// The file that lists the terms whose value is running text, which the
+    /// form gives a field of several lines.
+    const RUNNING_TEXTS_FILE: &str = "running-texts.json";
+
+    #[test]
+    fn the_running_texts_are_written_for_the_interface() -> io::Result<()> {
+        let terms: Vec<KnownTerm> = RUNNING_TEXTS
+            .into_iter()
+            .filter_map(KnownTerm::of)
+            .collect();
+
+        // Each is a term, and a text.
+        assert_eq!(terms.len(), RUNNING_TEXTS.len());
+        assert!(
+            terms
+                .iter()
+                .all(|term| term.data_type == DataTypeKind::Text)
+        );
+        let identifiers: Vec<&str> = terms.iter().map(|term| term.identifier.as_str()).collect();
+        crate::file::write_beside_bindings(
+            RUNNING_TEXTS_FILE,
+            &format!("{}\n", serde_json::to_string_pretty(&identifiers)?),
         )
     }
 

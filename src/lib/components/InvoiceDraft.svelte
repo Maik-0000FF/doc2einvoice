@@ -75,7 +75,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     freeFolderName,
     markerAtKey,
     type StepEntry as ListedStep,
-    shortValue,
+    shortChange,
     STEP_KEYS,
     stepsChanged,
     stepSubject,
@@ -186,6 +186,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     codeListOf,
     embeddedNoteMessages,
     HISTORY_NOTE_TEXT,
+    linesOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
     stepFailureMessage,
@@ -1833,15 +1834,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | failed                         | that it is not applied, and why          |
   function stepHint(step: StepView, made: boolean): HistoryStepShown['hint'] {
     const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
-    const shownValue = (value: string | null) =>
-      value === null ? i18n.t('draft.history.valueNone') : shortValue(form.show(value));
+    const shown = shortChange(
+      step.valueBefore === null ? undefined : form.show(step.valueBefore),
+      step.value === null ? undefined : form.show(step.value),
+    );
     const lines = [
       step.name === null ? undefined : nameByChange(step),
       step.term === null || (step.value === null && step.valueBefore === null)
         ? undefined
         : i18n.t('draft.history.value', {
-            before: shownValue(step.valueBefore),
-            after: shownValue(step.value),
+            before: shown.before ?? i18n.t('draft.history.valueNone'),
+            after: shown.after ?? i18n.t('draft.history.valueNone'),
           }),
       made ? undefined : i18n.t('draft.history.rolledBack'),
       made && step.suppressed ? i18n.t('draft.history.suppressed') : undefined,
@@ -3364,11 +3367,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : place;
   }
 
-  // A value read at a place, shown as its field shows a value.
+  // A value read at a place, shown as its field shows a value, but for line
+  // breaks at its end: its origin follows on the same line.
   function candidateText(slot: DraftSlot, entry: DraftEntry): string {
     const origin = i18n.t(ORIGIN_KEYS[entry.origin]);
     const page = pageOf(entry);
-    const value = formOf(slot).show(entry.text);
+    const value = formOf(slot).show(entry.text).trimEnd();
     return page === ''
       ? i18n.t('draft.candidate', { value, origin })
       : i18n.t('draft.candidate.onPage', { value, origin, page });
@@ -3435,6 +3439,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         forgetRefusal(slot);
       }}
       hint={hintOf(slot)}
+      lines={linesOf(slot.term)}
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
@@ -4091,8 +4096,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--icon-button-gap);
   }
 
+  /* A value read keeps its line breaks. */
   .draft__candidate {
     align-items: center;
+    white-space: pre-line;
     min-height: var(--field-note-height);
   }
 </style>

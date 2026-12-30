@@ -49,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { hintOf, MAC_OS, type Say } from './actions.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import { isTextInput } from './fields.ts';
   import { KEY } from './keys.ts';
   import Menu from './Menu.svelte';
   import Note from './Note.svelte';
@@ -581,7 +582,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Told by the document: the engine tells the element the selection begins or
   // the focus is in, which may lie outside the view. A field copies its own.
   function oncopy(event: ClipboardEvent): void {
-    if (selected !== undefined && !(event.target instanceof HTMLInputElement)) {
+    if (selected !== undefined && !isTextInput(event.target)) {
       event.preventDefault();
       void copySelected();
     }

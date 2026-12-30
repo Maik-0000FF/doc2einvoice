@@ -34,7 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/app/settings.svelte.ts';
   import { zoomChoices } from '#lib/app/interface-zoom.ts';
   import { joinParts } from '#lib/i18n/format.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
   import type { MessageKey } from '#lib/i18n/translate.ts';
   import type { Appearance } from '#lib/ipc/bindings/Appearance.ts';
@@ -48,9 +48,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { HistoryInFile } from '#lib/ipc/bindings/HistoryInFile.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
+  import { keysOf, MAC_OS } from './base/actions.ts';
   import Button from './base/Button.svelte';
   import Dialog from './base/Dialog.svelte';
   import type { DialogSize } from './base/dialog-size.ts';
+  import { LINES_ACTIONS } from './base/fields.ts';
   import type { IconDrawing } from './base/icon.ts';
   import Note from './base/Note.svelte';
   import PageList from './base/PageList.svelte';
@@ -638,7 +640,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Section key="input" title={i18n.t('settings.inputSection')}>
         <SettingsRow
           label={i18n.t('settings.enterKey')}
-          hint={i18n.t('settings.enterKeyHint')}
+          hint={i18n.t('settings.enterKeyHint', {
+            keys: keysOf(LINES_ACTIONS.apply, say, MAC_OS) ?? '',
+          })}
           names="group"
         >
           {#snippet control(id)}
