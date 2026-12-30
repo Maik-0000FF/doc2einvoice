@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { SchemaNote } from '#lib/ipc/bindings/SchemaNote.ts';
 
+  import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
@@ -28,6 +29,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     check,
     busy,
     repeated,
+    drafting,
+    draftRefused,
+    ondraft,
     onprofile,
     onplace,
   }: {
@@ -36,6 +40,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     busy: boolean;
     /** The places of elements the document has several of (`placeNames`). */
     repeated?: readonly string[] | undefined;
+    /** Whether a draft of the invoice is being made. */
+    drafting: boolean;
+    /** Why the draft asked for last was refused. */
+    draftRefused?: string | undefined;
+    /** Asks for a draft of the invoice. */
+    ondraft: () => void;
     /** Asks for the invoice to be checked again as another profile. */
     onprofile: (profile: ProfileKind) => void;
     /** Leads to the place of a finding in the document. */
@@ -89,6 +99,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <Note tone={check.conforms ? 'success' : 'danger'} size="large" strong role="status">
     {i18n.t(check.conforms ? 'check.verdict.conforms' : 'check.verdict.fails')}
   </Note>
+  <!-- What can be done with the invoice stands right below its verdict: above
+       all where that says it has faults. The hint says what the draft is made
+       of, as the question before a PDF is opened does. -->
+  <div class="result__action">
+    <Button
+      hint={i18n.t('embedded.invoiceText')}
+      disabled={!check.draftable}
+      busy={drafting}
+      onclick={ondraft}
+    >
+      {i18n.t('check.draft')}
+    </Button>
+    {#if !check.draftable}
+      <Note>{i18n.t('draft.refusal.invoiceTooLarge')}</Note>
+    {:else if draftRefused !== undefined}
+      <Note tone="danger" long role="alert">{draftRefused}</Note>
+    {/if}
+  </div>
   <Note spaced>{i18n.t('check.verdict.scope')}</Note>
   <!-- A verdict on the PDF would be read into it otherwise. -->
   {#if check.embedded}
@@ -138,6 +166,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .result {
     width: 100%;
     text-align: left;
+  }
+
+  .result__action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--result-action-gap);
+    margin-block: var(--result-action-margin);
   }
 
   .result__rule-set {

@@ -676,11 +676,11 @@ fn source_entries(
             let untaken = entry(archive, UNTAKEN_ENTRY, LARGEST_DRAFT_BYTES)?;
             let untaken: Vec<SavedUntaken> =
                 serde_json::from_slice(&untaken).map_err(|_| OpenRefusal::Damaged)?;
-            Ok(Source::Invoice(Arc::new(InvoiceSource {
+            Ok(Source::Invoice(Arc::new(InvoiceSource::new(
                 xml,
                 pdf,
-                specification: invoice.specification.clone(),
-                untaken: untaken
+                invoice.specification.clone(),
+                untaken
                     .into_iter()
                     .map(|untaken| Untaken {
                         term: untaken.term,
@@ -688,7 +688,7 @@ fn source_entries(
                         text: untaken.text,
                     })
                     .collect(),
-            })))
+            ))))
         }
         (false, Some(_), _) | (false, None, None) | (true, None, _) => Err(OpenRefusal::Damaged),
     }
@@ -1036,11 +1036,11 @@ mod tests {
     /// stands as it was stated, one was changed by the user.
     fn sample_of_invoice(embedded: bool) -> Saved {
         let mut saved = sample();
-        saved.source = Source::Invoice(Arc::new(InvoiceSource {
-            xml: "\u{FEFF}<Invoice>an e-invoice</Invoice>".into(),
-            pdf: embedded.then(|| Arc::new(b"%PDF-1.7 a page".to_vec())),
-            specification: Some("urn:cen.eu:en16931:2017".to_owned()),
-            untaken: vec![
+        saved.source = Source::Invoice(Arc::new(InvoiceSource::new(
+            "\u{FEFF}<Invoice>an e-invoice</Invoice>".into(),
+            embedded.then(|| Arc::new(b"%PDF-1.7 a page".to_vec())),
+            Some("urn:cen.eu:en16931:2017".to_owned()),
+            vec![
                 Untaken {
                     term: Some(bt::ATTACHED_DOCUMENT),
                     place: "/Invoice[1]/Attachment[1]".to_owned(),
@@ -1052,7 +1052,7 @@ mod tests {
                     text: "ä".to_owned(),
                 },
             ],
-        }));
+        )));
         for entry in saved.read.values_mut().flatten() {
             entry.origin = Origin::Invoice;
             entry.location = None;

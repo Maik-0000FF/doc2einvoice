@@ -91,6 +91,7 @@ function result(fileName: string, profile: ProfileKind = 'en16931'): Check {
   return {
     fileName,
     embedded: false,
+    draftable: true,
     syntax: 'ubl',
     profile,
     specificationIdentifier: null,
@@ -144,6 +145,7 @@ beforeEach(() => {
     props: {
       id: ID,
       initial: result('invoice.xml'),
+      ondraft: () => Promise.resolve(undefined),
       get covered() {
         return covered;
       },
@@ -283,6 +285,7 @@ describe('the XML beside the result', () => {
           ...result('invoice.xml'),
           schemaFindings: [{ code: 'cvc-1', message: 'Wrong.', location: place }],
         },
+        ondraft: () => Promise.resolve(undefined),
       },
     });
     flushSync();
@@ -311,6 +314,7 @@ describe('the XML beside the result', () => {
           ...result('invoice.xml'),
           schemaFindings: [{ code: 'cvc-1', message: 'Wrong.', location: place }],
         },
+        ondraft: () => Promise.resolve(undefined),
       },
     });
     flushSync();

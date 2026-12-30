@@ -30,6 +30,9 @@ stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
   of the PDF and shown in a form, beside the pages they were found on. Every
   value can be corrected, removed or added, and the form says what still keeps
   the draft from becoming an invoice.
+- **Edit an existing e-invoice.** A draft can be created from an e-invoice as
+  well, an XML file or one embedded in a PDF. The form names what of it the draft
+  does not hold, such as attached files.
 - **Export the e-invoice.** A draft that becomes an invoice is written as an XML
   file in UBL or CII, for EN 16931 or XRechnung, after it passed the validation.
 - **Check an existing e-invoice.** An XML file in UBL or CII, or one embedded in
@@ -53,9 +56,9 @@ stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
 
 ## Usage
 
-The application reads an invoice from a PDF into a draft, exports it as an
-e-invoice and checks e-invoices, all in its window; checking also runs on the
-command line, and the window can be started with a file. The
+The application reads an invoice from a PDF or an e-invoice into a draft, exports
+it as an e-invoice and checks e-invoices, all in its window; checking also runs
+on the command line, and the window can be started with a file. The
 [usage guide](docs/usage.md) describes the window, the draft and its form, the
 keys, what a result shows and where the limits are.
 

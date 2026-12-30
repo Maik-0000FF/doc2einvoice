@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     activeDocument,
     closed,
     cycled,
+    namedAlike,
     moved,
     opened,
     shown,
@@ -86,6 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+  import type { OpenVersion } from '#lib/ipc/bindings/OpenVersion.ts';
   import type { InvoiceCheck as CheckData } from '#lib/ipc/bindings/InvoiceCheck.ts';
   import type { InvoiceDraft as DraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -101,6 +103,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     answerOpenElsewhere,
     draftAsked,
+    draftChecked,
     type HoldsInvoice,
     type HoldsInvoiceAnswer,
     backupsLeft,
@@ -217,6 +220,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Why the last file asked for was not opened; it goes with the next file
   // opened.
   let openError = $state<string>();
+  // What is to say of the tab just shown in place of opening its file anew; it
+  // goes with the next tab shown.
+  let openNotice = $state<string>();
   const workspaceOpen = $derived(tabs.list.length > 0);
   const draftShowing = $derived(activeDraft !== undefined);
   // The start page stands while nothing is open, or while it was asked for:
@@ -236,8 +242,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A document is shown: its panes lie on the desk.
   const panesSeen = $derived(tabs.list.some((tab) => tab.id === tabs.active));
   const activeCheck = $derived(active?.kind === 'check' ? active : undefined);
+  /** What a tab holds, as its name says it where another has the same name. */
+  function kindOf(tab: DocumentTab): 'check' | 'draft' | 'draftOfInvoice' {
+    if (tab.kind === 'check') {
+      return 'check';
+    }
+    return tab.initial.madeFromInvoice === null ? 'draft' : 'draftOfInvoice';
+  }
+  const KIND_NAMES = {
+    check: 'app.tab.check',
+    draft: 'app.tab.draft',
+    draftOfInvoice: 'app.tab.draftOfInvoice',
+  } as const satisfies Record<ReturnType<typeof kindOf>, MessageKey>;
+  // The names of the tabs, by the identifiers of their documents.
+  const tabNames = $derived.by(() => {
+    const named = tabs.list.map((tab) => ({ name: tab.openName ?? '', kind: kindOf(tab) }));
+    const alike = namedAlike(named);
+    return new Map(
+      tabs.list.map((tab, at) => {
+        const { name = '', kind = 'draft' } = named[at] ?? {};
+        return [tab.id, alike[at] === true ? i18n.t(KIND_NAMES[kind], { name }) : name];
+      }),
+    );
+  });
   // What the row back and the title name: the document shown.
-  const openName = $derived(active?.openName);
+  const openName = $derived(active?.openName === undefined ? undefined : tabNames.get(active.id));
   // Only a draft can be saved, so only a draft has changes that are not.
   const openUnsaved = $derived(activeDraft?.unsaved === true);
   // The title of the window: the document shown first, with the dot of its
@@ -266,15 +295,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   // The start page going away would leave the focus nowhere, whatever made
-  // it go (the row back, Escape, a file opened from a tile): it goes to the
-  // work then, unless something else took it meanwhile.
+  // it go (the row back, Escape, a file opened from a tile), and so would a tab
+  // that gives way to another with the focus in it, or a question that goes
+  // with what it was asked from: it goes to the work then, unless something
+  // else took it meanwhile.
   $effect(() => {
-    if (startShown) {
+    const { active: shownTab } = tabs;
+    if (startShown || holdingAsked !== undefined || shownTab === undefined) {
       return;
     }
     void tick().then(() => {
       const active = document.activeElement;
-      if (active === null || active === document.body) {
+      // What is covered or no longer drawn, as a button of the question just
+      // closed, still has the focus until the browser takes it away.
+      const lost =
+        active === null ||
+        active === document.body ||
+        active.closest('[inert]') !== null ||
+        active.getClientRects().length === 0;
+      if (lost) {
         workspace?.focus();
       }
     });
@@ -315,12 +354,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabs = shown(tabs, id);
     startAsked = false;
     openError = undefined;
+    openNotice = undefined;
+  }
+
+  /** Shows the tab after the one shown, or the one before it. */
+  function showNext(forward: boolean): void {
+    const { active } = cycled(tabs, forward);
+    if (active !== undefined) {
+      showTab(active);
+    }
   }
 
   /** Opens a tab for a document just read or checked, after the one shown. */
   function addTab(tab: DocumentTab): void {
     tabs = opened(tabs, tab);
     openError = undefined;
+    openNotice = undefined;
     startAsked = false;
   }
 
@@ -341,19 +390,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | open        | the question whether to open it read-only, anyway or   |
   // | elsewhere   | not; the answer is read like any file asked for        |
   // | holds an    | the question whether to check it or to make a draft of |
-  // | invoice     | the printed text                                       |
-  async function read(request: () => Promise<DraftOutcome>): Promise<void> {
+  // | invoice     | it or of the printed text                              |
+  //
+  // Where something else asked for it, such as that question, why a file is
+  // refused or failed is told there (`refused`).
+  async function read(
+    request: () => Promise<DraftOutcome>,
+    refused: (reason: string) => void = refusedToOpen,
+  ): Promise<void> {
     reads += 1;
     try {
-      takeDraft(await readInTurn(request));
+      takeDraft(await readInTurn(request), refused);
     } catch (error) {
-      openError = i18n.t('draft.failed', { detail: String(error) });
+      refused(i18n.t('draft.failed', { detail: String(error) }));
     } finally {
       reads -= 1;
     }
   }
 
-  function takeDraft(outcome: DraftOutcome): void {
+  /** What is said where a draft open is of another version than asked for. */
+  const VERSION_NOTES = {
+    draftEarlier: 'draft.version.draftEarlier',
+    checkEarlier: 'draft.version.checkEarlier',
+    differs: 'draft.version.differs',
+  } as const satisfies Record<Exclude<OpenVersion, 'same'>, MessageKey>;
+
+  function refusedToOpen(reason: string): void {
+    openError = reason;
+  }
+
+  function takeDraft(outcome: DraftOutcome, refused = refusedToOpen): void {
     switch (outcome.kind) {
       case 'cancelled':
         return;
@@ -374,26 +440,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
         });
         return;
       case 'open':
-        openError = undefined;
         showTab(outcome.id);
+        openNotice =
+          outcome.version === 'same' ? undefined : i18n.t(VERSION_NOTES[outcome.version]);
         return;
       case 'refused':
-        openError = said(draftRefusalMessage(outcome.refusal));
+        refused(said(draftRefusalMessage(outcome.refusal)));
         return;
       case 'gone':
-        openError = i18n.t('draft.gone');
+        refused(i18n.t('draft.gone'));
         return;
       case 'holdsInvoice':
         openError = undefined;
         // One question is asked at a time, as below.
         answerHolding?.('cancel');
         holdingAsked = outcome;
+        holdingRefused = undefined;
         answerHolding = (answer: HoldsInvoiceAnswer) => {
-          if (answer === 'check') {
-            void check(() => checkAsked(outcome.asked));
-          } else {
-            void read(() => draftAsked(outcome.asked, answer === 'cancel'));
-          }
+          void goWay(outcome, answer);
         };
         return;
       case 'openElsewhere':
@@ -412,6 +476,46 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // told the answer, in the same way.
   let holdingAsked = $state<HoldsInvoice>();
   let answerHolding: ((answer: HoldsInvoiceAnswer) => void) | undefined;
+  // The way chosen that runs, and why the last one was refused: the question
+  // stays then, for another way.
+  let holdingRuns = $state<Exclude<HoldsInvoiceAnswer, 'cancel'>>();
+  let holdingRefused = $state<string>();
+
+  /** Goes the way chosen with a PDF that holds an e-invoice. */
+  async function goWay(asked: HoldsInvoice, answer: HoldsInvoiceAnswer): Promise<void> {
+    if (answer === 'cancel') {
+      answerHolding = undefined;
+      await read(() => draftAsked(asked.asked, answer));
+      return;
+    }
+    if (holdingRuns !== undefined) {
+      return;
+    }
+    holdingRuns = answer;
+    holdingRefused = undefined;
+    let refusal: string | undefined;
+    const refused = (reason: string): void => {
+      refusal = reason;
+    };
+    await (answer === 'check'
+      ? check(() => checkAsked(asked.asked), refused)
+      : read(() => draftAsked(asked.asked, answer), refused));
+    holdingRuns = undefined;
+    // Another file was asked about meanwhile: this question is gone, and what
+    // it would have said is told as for any file.
+    if (holdingAsked?.asked !== asked.asked) {
+      if (refusal !== undefined) {
+        refusedToOpen(refusal);
+      }
+      return;
+    }
+    if (refusal === undefined) {
+      holdingAsked = undefined;
+      answerHolding = undefined;
+    } else {
+      holdingRefused = refusal;
+    }
+  }
 
   // The draft file another window holds, while its question is open, and
   // what is told the answer. Every answer, Cancel too, goes to the core,
@@ -419,18 +523,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let elsewhereAsked = $state<OpenElsewhere>();
   let answerElsewhere: ((answer: OpenElsewhereAnswer) => void) | undefined;
 
-  async function check(request: () => Promise<CheckOutcome>): Promise<void> {
+  async function check(
+    request: () => Promise<CheckOutcome>,
+    refused: (reason: string) => void = refusedToOpen,
+  ): Promise<void> {
     checks += 1;
     try {
-      takeCheck(await readInTurn(request));
+      takeCheck(await readInTurn(request), refused);
     } catch (error) {
-      openError = i18n.t('check.failed', { detail: String(error) });
+      refused(i18n.t('check.failed', { detail: String(error) }));
     } finally {
       checks -= 1;
     }
   }
 
-  function takeCheck(outcome: CheckOutcome): void {
+  function takeCheck(outcome: CheckOutcome, refused = refusedToOpen): void {
     switch (outcome.kind) {
       case 'cancelled':
         return;
@@ -449,8 +556,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         showTab(outcome.id);
         return;
       case 'refused':
-        openError = said(refusalMessage(outcome.refusal));
+        refused(said(refusalMessage(outcome.refusal)));
     }
+  }
+
+  /**
+   * Makes a draft of the e-invoice of the check named, in a tab of its own; the
+   * check stays open. Why it was refused goes back to where it was asked for.
+   */
+  async function draftOfCheck(id: number): Promise<string | undefined> {
+    let refusal: string | undefined;
+    await read(
+      () => draftChecked(id),
+      (reason) => {
+        refusal = reason;
+      },
+    );
+    return refusal;
   }
 
   // A window that starts holds no document: the core lets go of what it still
@@ -512,10 +634,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const NO_DRAFT = 'app.unavailable.noDraft';
   const NO_DOCUMENT = 'app.unavailable.noDocument';
 
+  /** Whether there is a PDF beside the draft shown; none where none is. */
+  const hasPdf = $derived(
+    activeDraft === undefined ? undefined : activeDraft.initial.pdf !== 'none',
+  );
+
+  /** Whether the draft shown has values marked in a PDF: read off its pages. */
+  const hasMarks = $derived(activeDraft?.initial.madeFromInvoice === null);
+
   function viewSwitchState(action: ViewSwitch): AppActionState {
+    const marks = action === 'markFill' || action === 'markFrame';
     return {
-      available: draftShowing,
-      reason: NO_DRAFT,
+      available: draftShowing && (!marks || hasMarks),
+      reason: draftShowing ? 'app.unavailable.noMarks' : NO_DRAFT,
       running: false,
       pressed: viewSwitchOn(action, settings.shown),
     };
@@ -594,13 +725,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     togglePdf:
       activeCheck === undefined
         ? {
-            available: draftShowing && !startShown,
-            reason: NO_DOCUMENT,
+            available: draftShowing && !startShown && hasPdf === true,
+            reason:
+              draftShowing && !startShown && hasPdf === false
+                ? 'app.unavailable.noPdf'
+                : NO_DOCUMENT,
             running: false,
-            pressed: activeDraft?.pdfShown === true,
+            pressed: activeDraft?.pdfShown === true && hasPdf === true,
             // Shown by its switch, but given way for want of room.
             note:
-              activeDraft?.pdfShown === true && !activeDraft.pdfRoom ? 'app.pdfNoRoom' : undefined,
+              activeDraft?.pdfShown === true && hasPdf === true && !activeDraft.pdfRoom
+                ? 'app.pdfNoRoom'
+                : undefined,
           }
         : {
             available: !startShown,
@@ -668,7 +804,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? undefined
         : keys.map((key) => ({
             key,
-            name: tabs.list.find((tab) => tab.id === key)?.openName ?? '',
+            name: tabNames.get(key) ?? '',
           }));
   });
 
@@ -719,6 +855,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         tabs = closed(tabs, tab.id);
       }
       openError = undefined;
+      openNotice = undefined;
     });
   }
 
@@ -1092,10 +1229,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }
         return;
       case 'nextTab':
-        tabs = cycled(tabs, true);
+        showNext(true);
         return;
       case 'previousTab':
-        tabs = cycled(tabs, false);
+        showNext(false);
         return;
       case 'close':
         if (active !== undefined) {
@@ -1171,7 +1308,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
-        name: tab.openName ?? '',
+        name: tabNames.get(tab.id) ?? '',
         on: tab.id === tabs.active && !startShown,
         unsaved: tab.kind === 'draft' && tab.unsaved,
       }))}
@@ -1210,7 +1347,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         data-focus-target
         bind:this={workspace}
       >
-        {#if closeFailure !== undefined || (openError !== undefined && !startShown)}
+        {#if closeFailure !== undefined || ((openError ?? openNotice) !== undefined && !startShown)}
           <div class="shell__notes">
             {#if closeFailure !== undefined}
               <Note tone="danger" size="body" role="alert">
@@ -1220,11 +1357,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {#if openError !== undefined && !startShown}
               <Note tone="danger" size="body" long role="alert">{openError}</Note>
             {/if}
+            {#if openNotice !== undefined && !startShown}
+              <Note tone="warning" size="body" role="status">{openNotice}</Note>
+            {/if}
           </div>
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
-            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+            <TabPanel label={tabNames.get(tab.id) ?? ''} shown={tab.id === tabs.active}>
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}
@@ -1246,6 +1386,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   bind:this={checkParts[tab.id]}
                   id={tab.id}
                   initial={tab.initial}
+                  ondraft={() => draftOfCheck(tab.id)}
                   bind:openName={tab.openName}
                   bind:documentShown={tab.documentShown}
                   bind:documentRoom={tab.documentRoom}
@@ -1346,10 +1487,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
   <HoldsInvoiceQuestion
     bind:asked={holdingAsked}
+    running={holdingRuns}
+    refused={holdingRefused}
     onanswer={(answer: HoldsInvoiceAnswer) => {
-      const told = answerHolding;
-      answerHolding = undefined;
-      told?.(answer);
+      answerHolding?.(answer);
     }}
   />
   <OpenElsewhereQuestion

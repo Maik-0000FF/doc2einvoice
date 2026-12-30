@@ -28,6 +28,7 @@ const NAMES: GapNames = {
 const CHECK: InvoiceCheck = {
   fileName: 'invoice.xml',
   embedded: false,
+  draftable: true,
   syntax: 'cii',
   profile: 'en16931',
   specificationIdentifier: null,
@@ -80,8 +81,10 @@ const placeholders = (text: string): Set<string> =>
 /** A draft of slots with the values given, only what is looked at of each. */
 function draftOf(
   slots: { origins?: DraftEntry['origin'][]; adjusted?: boolean; hints?: number }[],
+  madeFromInvoice: InvoiceDraft['madeFromInvoice'] = null,
 ): InvoiceDraft {
   return {
+    madeFromInvoice,
     slots: slots.map(({ origins = [], adjusted = false, hints = 0 }) => ({
       entries: origins.map((origin) => ({ origin })),
       adjustment: adjusted ? {} : null,
@@ -107,6 +110,22 @@ describe('worthALook', () => {
       { name: 'export.lookAt.suggestedOne' },
       { name: 'export.lookAt.adjustedOne' },
       { name: 'export.lookAt.differsOne' },
+    ]);
+  });
+
+  it('names first what the export lacks of the e-invoice of the draft', () => {
+    const source = {
+      attachments: ['a.pdf', 'b.pdf'],
+      others: 3,
+      specification: null,
+      test: true,
+      groupingLines: ['1'],
+    };
+    expect(worthALook(draftOf([{ origins: ['derived'] }], source))).toEqual([
+      { name: 'export.lookAt.attached', values: { count: 2 } },
+      { name: 'export.lookAt.test' },
+      { name: 'export.lookAt.groupingOne' },
+      { name: 'export.lookAt.derivedOne' },
     ]);
   });
 });

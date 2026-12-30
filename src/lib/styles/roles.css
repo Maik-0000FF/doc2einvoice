@@ -524,6 +524,19 @@
   --tile-title-font-weight: var(--look-font-weight-bold);
   --tile-text-font-size: var(--look-font-size-label);
 
+  /* ---- Choices.svelte ---- */
+
+  /* The ways a dialog asks to choose from, one below the other, as wide as the
+     dialog and as high as their words. */
+  --choices-gap: var(--look-space-8);
+  --choice-padding: var(--look-space-12);
+  --choice-border-width: var(--look-border-width);
+  --choice-radius: var(--look-radius-xl);
+  --choice-words-gap: var(--look-space-2);
+  --choice-title-font-size: var(--look-font-size-body);
+  --choice-title-font-weight: var(--look-font-weight-bold);
+  --choice-text-font-size: var(--look-font-size-label);
+
   /* ---- Rail.svelte ---- */
 
   --rail-padding-block: var(--look-space-14);
@@ -607,6 +620,7 @@
   --draft-history-gap: var(--split-gutter);
   --draft-history-room: calc(var(--history-height) + var(--draft-history-gap));
   --draft-gap: var(--look-space-12);
+  --draft-source-gap: var(--look-space-12);
   --draft-schemed-gap: var(--look-space-4);
   /* What stands below the title row of the form: the search, how many fields
      the filters leave; and the legend at its lower edge, which stays while the
@@ -749,6 +763,8 @@
 
   /* ---- CheckResult.svelte ---- */
 
+  --result-action-gap: var(--look-space-12);
+  --result-action-margin: var(--look-space-8);
   --result-rule-set-margin-top: var(--look-space-12);
 
   /* ---- CloseQuestion.svelte ---- */

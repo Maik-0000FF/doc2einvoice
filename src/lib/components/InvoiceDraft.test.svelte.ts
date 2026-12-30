@@ -83,6 +83,7 @@ import type { ExportAsked } from '#lib/draft/export.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
+import type { UntakenList } from '#lib/ipc/bindings/UntakenList.ts';
 import type { SaveAsked } from '#lib/ipc/draft-invoice.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
@@ -137,7 +138,15 @@ const INTERFACE_LOCALE = i18n.locale;
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
 
+// What the core has of the e-invoice of a draft that is not in it; none where it
+// cannot be asked.
+let untakenAnswer: UntakenList | undefined;
+
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
+  draftUntaken: (): Promise<UntakenList> =>
+    untakenAnswer === undefined
+      ? Promise.reject(new Error('gone'))
+      : Promise.resolve(untakenAnswer),
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   closeDraft: (draft: number): Promise<void> => {
@@ -332,13 +341,14 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     kept: [],
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
-    pagesDrawable: true,
+    pdf: 'drawable',
     unsaved: false,
     history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
     historyNote: null,
     embeddedNote: null,
+    madeFromInvoice: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -697,6 +707,84 @@ describe('InvoiceDraft and where the PDF stands', () => {
     flushSync();
     expect(settings.shown.paneFolded).toBe('none');
     expect(tracks()).toEqual(['form', 'line', 'pdf']);
+  });
+});
+
+describe('InvoiceDraft made from an e-invoice', () => {
+  const HOURS = 'hours.pdf';
+
+  async function openOf(hasPdf: boolean, slots: DraftSlot[] = [READ_NUMBER]): Promise<void> {
+    const outcome = drafted(1, hasPdf ? 1 : 0, slots);
+    if (outcome.kind === 'drafted') {
+      outcome.draft.pdf = hasPdf ? 'drawable' : 'none';
+      outcome.draft.madeFromInvoice = {
+        attachments: [HOURS],
+        others: 2,
+        specification: null,
+        test: false,
+        groupingLines: [],
+      };
+    }
+    answers.push(outcome);
+    prepare({ target });
+    flushSync();
+    await readNext();
+  }
+
+  const button = (label: string): HTMLButtonElement | undefined =>
+    [...target.querySelectorAll('button')].find((each) => each.textContent.trim() === label);
+
+  it('says what is missing, and lists it', async () => {
+    untakenAnswer = { listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out' }], more: 4 };
+    await openOf(false);
+    expect(target.querySelector('.draft__source')?.textContent).toContain(HOURS);
+    button(i18n.t('draft.source.details'))?.click();
+    flushSync();
+    await vi.runAllTimersAsync();
+    flushSync();
+    const list = target.querySelector('dialog[open]')?.textContent;
+    expect(list).toContain('left out');
+    expect(list).toContain(i18n.t('draft.source.more', { count: 4 }));
+  });
+
+  it('says so where the list cannot be shown', async () => {
+    untakenAnswer = undefined;
+    await openOf(false);
+    button(i18n.t('draft.source.details'))?.click();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(target.querySelector('dialog[open] [role="alert"]')?.textContent).toBe(
+      i18n.t('draft.source.failed'),
+    );
+  });
+
+  it('has no PDF beside the form without one, whatever is asked', async () => {
+    await openOf(false);
+    expect(target.querySelector('.draft__pdf')).toBeNull();
+    component?.togglePdf();
+    flushSync();
+    component?.togglePdf();
+    flushSync();
+    expect(target.querySelector('.draft__pdf')).toBeNull();
+  });
+
+  it('shows the pages of the PDF it was embedded in, and filters by none of them', async () => {
+    await openOf(true);
+    expect(target.querySelector('.draft__pdf')).not.toBeNull();
+    target
+      .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+      ?.click();
+    flushSync();
+    const entries = [...target.querySelectorAll('[role^="menuitem"]')].map(
+      (each) => each.textContent,
+    );
+    expect(entries.some((each) => each.includes(i18n.t('draft.filter.problems')))).toBe(true);
+    expect(entries.some((each) => each.includes(i18n.t('draft.filter.allPages')))).toBe(false);
+  });
+
+  it('names the e-invoice where nothing was found in it', async () => {
+    await openOf(false, []);
+    expect(target.textContent).toContain(i18n.t('draft.nothingInInvoice'));
   });
 });
 
@@ -2861,7 +2949,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     const text = dialog()?.textContent ?? '';
     expect(text).toContain('Delete the field “Invoice number”?');
     expect(text).toContain('Required in EN 16931');
-    expect(text).toContain('The value read from the PDF is kept');
+    expect(text).toContain('The value that was read is kept');
     expect(text).toContain('RE-1');
     press('Cancel');
     expect(removedTerms).toEqual([]);

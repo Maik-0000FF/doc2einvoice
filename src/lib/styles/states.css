@@ -456,6 +456,17 @@
   opacity: var(--disabled-opacity);
 }
 
+/* One that says itself why it cannot be used (Choices.svelte): what it would do
+   is faded, the reason stays as legible as any text. While it runs nothing of
+   it is faded. */
+[data-control][data-explained][aria-disabled='true'] {
+  opacity: 1;
+}
+
+[data-control][data-explained][aria-disabled='true']:not([aria-busy='true']) [data-faded] {
+  opacity: var(--disabled-opacity);
+}
+
 /* Running goes before disabled: the control stays as it is, busy. */
 [data-control][aria-busy='true'] {
   cursor: progress;

@@ -20,6 +20,8 @@ export interface ExportAsked {
   /** The revision the user compares, the only one exported. */
   readonly revision: number;
   readonly lookAt: readonly Message[];
+  /** Whether it was made from an e-invoice, which may have been sent. */
+  readonly ofInvoice: boolean;
 }
 
 /** The two syntaxes, in the order they are offered. */
@@ -27,6 +29,9 @@ export const SYNTAXES: readonly SyntaxKind[] = ['ubl', 'cii'];
 
 /** Kinds of values worth a look, each by the text for one and for several. */
 const LOOK_AT = {
+  attached: ['export.lookAt.attachedOne', 'export.lookAt.attached'],
+  test: ['export.lookAt.test', 'export.lookAt.test'],
+  grouping: ['export.lookAt.groupingOne', 'export.lookAt.grouping'],
   derived: ['export.lookAt.derivedOne', 'export.lookAt.derived'],
   model: ['export.lookAt.suggestedOne', 'export.lookAt.suggested'],
   adjusted: ['export.lookAt.adjustedOne', 'export.lookAt.adjusted'],
@@ -35,10 +40,14 @@ const LOOK_AT = {
 
 /**
  * What of a draft is worth a look before it is exported, by kind and number:
- * the values the page does not print as they stand.
+ * what of its e-invoice it lacks, and the values that are not as they were
+ * printed.
  *
  * | The values                                  | Named               |
  * | ------------------------------------------- | ------------------- |
+ * | files attached to the e-invoice             | missing             |
+ * | a test, as the e-invoice says               | that it was one     |
+ * | lines of the e-invoice that sum up others   | their number        |
  * | calculated from others of the page          | calculated          |
  * | suggested                                   | suggested           |
  * | written with another sign than printed      | with another sign   |
@@ -48,7 +57,11 @@ const LOOK_AT = {
  */
 export function worthALook(draft: InvoiceDraft): Message[] {
   const entries = draft.slots.flatMap((slot) => slot.entries);
+  const source = draft.madeFromInvoice;
   const counts: Record<keyof typeof LOOK_AT, number> = {
+    attached: source?.attachments.length ?? 0,
+    test: source?.test === true ? 1 : 0,
+    grouping: source?.groupingLines.length ?? 0,
     derived: entries.filter((entry) => entry.origin === 'derived').length,
     model: entries.filter((entry) => entry.origin === 'model').length,
     adjusted: draft.slots.filter((slot) => slot.adjustment !== null).length,

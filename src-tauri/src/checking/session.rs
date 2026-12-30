@@ -91,6 +91,14 @@ impl CheckSession {
             .map(|kept| Arc::clone(&kept.document))
     }
 
+    /// The file the check named was read from, and its document, if it is held.
+    #[must_use]
+    pub fn read_from(&self, id: DocumentId) -> Option<(PathBuf, Arc<Document>)> {
+        self.checks()
+            .get(&id)
+            .map(|kept| (kept.path.clone(), Arc::clone(&kept.document)))
+    }
+
     /// What `look` makes of the lines of the check named; none for one not
     /// held. They are cut outside the lock: a large document holds up nothing
     /// but its own view.

@@ -203,6 +203,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         })}
       </Note>
     {/if}
+    <!-- What was sent already is not put right by sending it again. -->
+    {#if asked?.ofInvoice === true}
+      <Note>{i18n.t('export.sentAlready')}</Note>
+    {/if}
     <Checkbox
       label={i18n.t('export.confirm')}
       disabled={running || outdated}

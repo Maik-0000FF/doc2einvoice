@@ -16,6 +16,7 @@ import {
   opened,
   shown,
   tabChoices,
+  namedAlike,
 } from './documents.ts';
 
 const draft = (id: number): OpenDocument => ({ id, kind: 'draft' });
@@ -135,5 +136,18 @@ describe('tabChoices', () => {
       'closeAll',
     ]);
     expect(tabChoices(three(1), 9)).toEqual([]);
+  });
+});
+
+describe('namedAlike', () => {
+  it('names the kind only where another kind has the same name', () => {
+    expect(
+      namedAlike([
+        { name: 'a.pdf', kind: 'check' },
+        { name: 'a.pdf', kind: 'draft' },
+        { name: 'b.pdf', kind: 'draft' },
+        { name: 'b.pdf', kind: 'draft' },
+      ]),
+    ).toEqual([true, true, false, false]);
   });
 });

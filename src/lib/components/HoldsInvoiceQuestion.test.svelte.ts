@@ -17,22 +17,34 @@ let component: ReturnType<typeof mount> | undefined;
 let told: string[];
 
 const dialog = (): HTMLDialogElement | null => target.querySelector('dialog[open]');
-const labels = (): string[] =>
-  [...target.querySelectorAll('.dialog__actions button')].map((each) => each.textContent.trim());
+const ways = (): HTMLButtonElement[] => [
+  ...target.querySelectorAll<HTMLButtonElement>('li button'),
+];
+const button = (label: string): HTMLButtonElement | undefined =>
+  [...target.querySelectorAll('button')].find((each) => each.textContent.includes(label));
 
-function ask(canDraft: boolean): void {
-  const asked: HoldsInvoice = { kind: 'holdsInvoice', asked: 1, name: 'march.pdf', canDraft };
+const BOTH: HoldsInvoice = {
+  kind: 'holdsInvoice',
+  asked: 1,
+  name: 'march.pdf',
+  invoiceRefused: null,
+  pagesRefused: null,
+};
+
+function ask(props: {
+  asked?: HoldsInvoice;
+  running?: 'check' | 'invoice' | 'pages';
+  refused?: string;
+}): void {
   component = mount(HoldsInvoiceQuestion, {
     target,
-    props: { asked, onanswer: (answer: string) => told.push(answer) },
+    props: { asked: BOTH, ...props, onanswer: (answer: string) => told.push(answer) },
   });
   flushSync();
 }
 
 function press(label: string): void {
-  [...target.querySelectorAll<HTMLButtonElement>('.dialog__actions button')]
-    .find((each) => each.textContent.trim() === label)
-    ?.click();
+  button(label)?.click();
   flushSync();
 }
 
@@ -59,18 +71,56 @@ afterEach(() => {
 
 it.each([
   ['app.check', 'check'],
-  ['embedded.draft', 'draft'],
-  ['embedded.cancel', 'cancel'],
-] as const)('names the PDF, tells the answer %s and goes', (label, answer) => {
-  ask(true);
+  ['embedded.invoice', 'invoice'],
+  ['embedded.pages', 'pages'],
+] as const)('names the PDF, tells the way %s and stays until it is gone', (label, answer) => {
+  ask({});
   expect(dialog()?.textContent).toContain('march.pdf');
   press(i18n.t(label));
   expect(told).toEqual([answer]);
+  expect(dialog()).not.toBeNull();
+});
+
+it('begins at the check, the first of the three', () => {
+  ask({});
+  expect(ways()).toHaveLength(3);
+  expect(document.activeElement).toBe(ways()[0]);
+  expect(ways()[0]?.textContent).toContain(i18n.t('app.check'));
+});
+
+it('goes when it is cancelled', () => {
+  ask({});
+  press(i18n.t('embedded.cancel'));
+  expect(told).toEqual(['cancel']);
   expect(dialog()).toBeNull();
 });
 
-it('offers no draft of a scan, and does not speak of one', () => {
-  ask(false);
-  expect(labels()).toEqual([i18n.t('embedded.cancel'), i18n.t('app.check')]);
-  expect(dialog()?.textContent).toContain(i18n.t('embedded.scan', { name: 'march.pdf' }));
+it('says of a scan and of an e-invoice too large why they are not drafted', () => {
+  ask({
+    asked: {
+      ...BOTH,
+      invoiceRefused: { reason: 'invoiceTooLarge' },
+      pagesRefused: { reason: 'noText' },
+    },
+  });
+  expect(ways()[1]?.textContent).toContain(i18n.t('draft.refusal.invoiceTooLarge'));
+  expect(ways()[2]?.textContent).toContain(i18n.t('embedded.noText'));
+  press(i18n.t('embedded.invoice'));
+  press(i18n.t('embedded.pages'));
+  expect(told).toEqual([]);
+});
+
+it('is held while a way runs', () => {
+  ask({ running: 'invoice' });
+  press(i18n.t('embedded.cancel'));
+  press(i18n.t('app.check'));
+  expect(told).toEqual([]);
+  expect(dialog()).not.toBeNull();
+});
+
+it('says why a way was refused, and takes another', () => {
+  ask({ refused: 'Too large.' });
+  expect(target.querySelector('[role="alert"]')?.textContent).toBe('Too large.');
+  press(i18n.t('embedded.pages'));
+  expect(told).toEqual(['pages']);
 });

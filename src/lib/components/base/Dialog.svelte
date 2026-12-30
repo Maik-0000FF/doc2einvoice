@@ -72,6 +72,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * question, given only where it loses nothing.
      */
     onenter?: (() => void) | undefined;
+    /**
+     * Puts the focus where a dialog begins that is one choice, in place of the
+     * dialog itself.
+     */
+    onfocusfirst?: (() => void) | undefined;
     children: Snippet;
   }
 
@@ -112,6 +117,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     actionsStart,
     oncancel,
     onenter,
+    onfocusfirst,
     size,
     least,
     onresize,
@@ -216,6 +222,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         body.scrollTop = 0;
       }
       dialog.focus();
+      onfocusfirst?.();
     } else {
       dialog.close();
     }
