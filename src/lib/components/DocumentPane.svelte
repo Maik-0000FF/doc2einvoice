@@ -194,7 +194,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let backButton = $state<{ focus: () => void } | null>();
   let xmlView = $state<{
-    reveal: (line: number) => Promise<void>;
+    reveal: (line: number, focused?: boolean) => Promise<void>;
     openSearch: () => Promise<void>;
     focus: () => void;
   } | null>();
@@ -254,21 +254,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await tick();
   }
 
-  /** Leads to a line of the XML, with the focus on it. */
-  export async function reveal(line: number): Promise<void> {
+  /** Leads to a line of the XML, with the focus on it or left where it is. */
+  export async function reveal(line: number, focused: boolean): Promise<void> {
     await showXml();
-    await xmlView?.reveal(line);
+    await xmlView?.reveal(line, focused);
   }
 
-  /** Puts the focus on the button that leads back, where there is one. */
-  export function focusBack(): void {
-    backButton?.focus();
-  }
-
-  /** Puts the focus on the XML. */
+  /**
+   * Puts the focus on the XML, or on the button that leads back while the XML is
+   * loaded and where it cannot be shown, so that Escape leads back from there.
+   */
   export async function focusXml(): Promise<void> {
     await showXml();
-    xmlView?.focus();
+    (xmlView ?? backButton)?.focus();
   }
 
   /**

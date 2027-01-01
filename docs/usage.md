@@ -123,7 +123,8 @@ values were not read there.
 
 A field whose value the e-invoice states has a button that shows it in the XML, and
 so does F4 in the field. A field that was changed or emptied leads to what was read
-there; of several values read each has its own button. Escape in the XML, or **Back
+there. Of several values read each has its own button; F4 leads to the first from
+the field, and to its own from the row of a value. Escape in the XML, or **Back
 to the field**, leads back into the field.
 
 A place in the list of **Details** is a button that leads to it in the XML. Escape
@@ -200,7 +201,8 @@ its file holds has nothing unsaved.
 **History.** The bar below the form and the PDF shows every change as a tile, in
 the order they are applied. A marker between them rolls the draft back and on
 again, dragged or by the buttons; new changes go in at the marker, and those
-after it are not applied. A double click edits a change, dragging puts it at
+after it are not applied. A double click edits a change, until its field is left, as
+to look at the XML; what is typed then is a new change. Dragging puts a change at
 another place, and a right click offers more: a change suppressed stays in the
 history without being applied, and one deleted goes with those that rest on it,
 which is asked first. Where an edited change is not applied, a notification says
@@ -342,7 +344,7 @@ Ctrl stands for Command on macOS.
 | Enter, Escape      | in a field: take what was typed, or give it up              |
 | Ctrl+Enter         | in a field of several lines: take it; Enter begins a line   |
 | F1                 | in a field: open its help (on macOS also Command+?)         |
-| F4                 | in a field: show its value in the XML of the e-invoice      |
+| F4                 | in a field: show its value in the XML (on macOS with fn)    |
 | Ctrl+Plus, Ctrl+-  | the whole program, or in the PDF its pages: larger, smaller |
 | Ctrl+0             | the program at 100 %, or in the PDF the width of the page   |
 | Alt+Arrows         | in the history: move the change left or right               |

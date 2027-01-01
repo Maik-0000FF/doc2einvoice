@@ -150,6 +150,7 @@ let xmlAsked = 0;
 let xmlRead: Promise<void> = Promise.resolve();
 // Where the e-invoice states a value, as the core answers; and what it was asked.
 let statedPlace: string | null = null;
+let statedFails = false;
 const statedAsked: { term: number; value: number }[] = [];
 // Whether the XML has the places looked up.
 let placeThere = true;
@@ -193,7 +194,7 @@ vi.mock('#lib/ipc/document-xml.ts', () => {
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftStatedPlace: ({ term }: { term: number }, value: number): Promise<string | null> => {
     statedAsked.push({ term, value });
-    return Promise.resolve(statedPlace);
+    return statedFails ? Promise.reject(new Error('gone')) : Promise.resolve(statedPlace);
   },
   draftUntaken: (): Promise<UntakenList> =>
     untakenAnswer === undefined
@@ -772,6 +773,7 @@ describe('InvoiceDraft made from an e-invoice', () => {
     xmlRead = Promise.resolve();
     statedPlace = '/Invoice[1]/Note[1]';
     statedAsked.length = 0;
+    statedFails = false;
     placeThere = true;
   });
 
@@ -1020,11 +1022,80 @@ describe('InvoiceDraft made from an e-invoice', () => {
     await openOf('none', [{ ...STATED, entries: [stated('RE-1'), stated('RE-2')] }]);
     expect(showButton()).toBeNull();
     const at = (value: string): HTMLElement | null =>
-      named(i18n.t('draft.action.showInXml.value', { term: termNamed('BT-1'), value }));
+      named(i18n.t('check.xml.showPlace', { place: `${termNamed('BT-1')}, ${value}` }));
     expect(at('RE-1')).not.toBeNull();
     at('RE-2')?.click();
     await passed();
     expect(statedAsked).toEqual([{ term: 1, value: 1 }]);
+  });
+
+  it('tells values shown alike apart, and its key leads to the one of the row', async () => {
+    const day = { ...stated('2026-11-21'), number: 2 };
+    await openOf('none', [
+      {
+        ...STATED,
+        number: 2,
+        term: { identifier: 'BT-2', dataType: 'date' },
+        entries: [day, { ...day }, { ...day, stated: false }],
+      },
+    ]);
+    const rows = [...target.querySelectorAll<HTMLElement>('.draft__candidate')];
+    const labels = rows.map((row) => row.querySelector('button')?.getAttribute('aria-label') ?? '');
+    expect(labels[0]).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 3 }));
+    expect(labels[1]).toContain(i18n.t('draft.pdf.foundAt', { at: 2, count: 3 }));
+    expect(labels[0]).not.toContain('2026-11-21');
+    const press = async (from: Element | null | undefined): Promise<void> => {
+      from?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: KEY.F4, bubbles: true, cancelable: true }),
+      );
+      await passed();
+    };
+    await press(rows[1]?.querySelector('button'));
+    await press(field());
+    await press(rows[2]);
+    expect(statedAsked.map(({ value }) => value)).toEqual([1, 0]);
+  });
+
+  it('leaves the focus where the user moved it while the XML is loaded', async () => {
+    let answer: () => void = () => undefined;
+    xmlRead = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await openOf('none', [STATED]);
+    showButton()?.click();
+    await passed();
+    // In the document at once, so that Escape leads back already.
+    expect(document.activeElement).toBe(toField());
+    field()?.focus();
+    answer();
+    await passed();
+    expect(tree()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(target.querySelector('[aria-selected="true"]')?.textContent).toContain('Note');
+  });
+
+  it('takes a place that cannot be asked for as one not found, also before the XML', async () => {
+    let answer: () => void = () => undefined;
+    xmlRead = new Promise((resolve) => {
+      answer = resolve;
+    });
+    statedFails = true;
+    await openOf('none', [STATED]);
+    showButton()?.click();
+    await passed();
+    answer();
+    await passed();
+    expect(target.querySelector('.document')?.textContent).toContain(
+      i18n.t('check.xml.placeMissing'),
+    );
+  });
+
+  it('leads back to the button of a field that takes no value', async () => {
+    await openOf('none', [{ ...STATED, settable: false }]);
+    showButton()?.click();
+    await passed();
+    await escape(tree());
+    expect(document.activeElement).toBe(showButton());
   });
 
   it.each([

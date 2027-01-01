@@ -578,7 +578,6 @@
   "draft.candidate.onPage": "{value} ({origin}, Seite {page})",
   "draft.action.takeOver.label": "Übernehmen: {value} für {term}",
   "draft.action.restore.label": "Wiederherstellen: {term}",
-  "draft.action.showInXml.value": "Im XML zeigen: {term}, {value}",
   "draft.action.remove.label": "Feld löschen: {term}",
   "draft.hint.takeOver": "Setzt genau diesen gelesenen Wert. Er gilt danach als eingegeben.",
   "draft.hint.showInXml": "Im XML zeigen",

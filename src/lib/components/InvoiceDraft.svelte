@@ -294,6 +294,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldMarks,
     fieldPosition,
     focusFieldAt,
+    focusBackInField,
     focusMarkedField,
     showMarkedField,
     nextFieldOf,
@@ -852,18 +853,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   /**
-   * Leads to a place in the e-invoice. Where its XML cannot be shown, no view of
-   * it takes the focus: the button that leads back does, so that Escape leads
-   * back from there and stays with the fields elsewhere.
-   */
-  async function leadTo(location: string | Promise<string | null>, back: WayBack): Promise<void> {
-    await lead.show(location, back);
-    if (lead.back === back && lead.xml?.kind !== 'lines') {
-      lead.pane?.focusBack();
-    }
-  }
-
-  /**
    * Leads back from there, once: used, the way is gone, so that Escape does not
    * bring the list or the field up again and again.
    */
@@ -899,7 +888,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const key = keyOf(slot);
     const position = fieldPosition(formPane, key);
     const place = { draft: draftId, term: slot.number, within: occurrencesOf(slot) };
-    void leadTo(draftStatedPlace(place, value), {
+    void lead.show(draftStatedPlace(place, value), {
       label: 'draft.document.backToField',
       hint: 'draft.document.backToFieldHint',
       go: () => void returnToField(key, position),
@@ -911,7 +900,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | The field meanwhile                     | Done                             |
   // | --------------------------------------- | -------------------------------- |
-  // | is drawn                                | the focus in it, a search stays  |
+  // | is drawn                                | the focus in it, or on its       |
+  // |                                         | button where it takes no value;  |
+  // |                                         | a search stays                   |
   // | is hidden by a filter                   | shown all the same, as one a     |
   // |                                         | problem leads to                 |
   // | stands in a folded row, or a search     | the rows opened, the search      |
@@ -921,8 +912,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   async function returnToField(key: string, position: number): Promise<void> {
     fieldChosen = key;
     await tick();
-    const drawn = focusMarkedField(formPane, key) && fieldFocused === key;
-    const found = drawn || (await reveal(key));
+    const drawn = focusBackInField(formPane, key);
+    const found = drawn || ((await reveal(key)) && focusBackInField(formPane, key));
     fieldChosen = undefined;
     if (!found && !focusFieldAt(formPane, position)) {
       focusWindowPart(formPane);
@@ -3550,13 +3541,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What the key of a field does that shows its value in the e-invoice; nothing
   // where that states none.
-  function placeKeyOf(slot: DraftSlot): (() => void) | undefined {
-    const value = statedValue(slot);
-    return value === undefined
-      ? undefined
-      : () => {
-          showInXml(slot, value);
-        };
+  //
+  // | The focus                              | The key shows                     |
+  // | -------------------------------------- | --------------------------------- |
+  // | in the field                           | the first value stated            |
+  // | in the row of a value that is stated   | that one                          |
+  // | in the row of one that is not          | nothing                           |
+  function placeKeyOf(slot: DraftSlot): ((from: EventTarget | null) => void) | undefined {
+    const first = statedValue(slot);
+    if (first === undefined) {
+      return undefined;
+    }
+    return (from) => {
+      const row = from instanceof Element ? from.closest<HTMLElement>('[data-read]') : null;
+      const value = row === null || isStatedAlone(slot) ? first : Number(row.dataset['read']);
+      if (row === null || isStatedAlone(slot) || candidatesOf(slot)[value]?.stated === true) {
+        showInXml(slot, value);
+      }
+    };
+  }
+
+  // A value read at a place as the names of its buttons say it: as it is shown,
+  // and which of several that are shown alike.
+  function readName(slot: DraftSlot, index: number): string {
+    const shownAs = candidatesOf(slot).map((each) => formOf(slot).show(each.text).trimEnd());
+    const value = shownAs[index] ?? '';
+    const count = shownAs.filter((each) => each === value).length;
+    const at = shownAs.slice(0, index + 1).filter((each) => each === value).length;
+    return count > 1 ? `${value} (${i18n.t('draft.pdf.foundAt', { at, count })})` : value;
   }
 
   // The origin of the values of a place in words; nothing where they differ.
@@ -3661,7 +3673,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- The values read keep their order; the same value may be read twice.
        Each is a line of the height a field keeps free below it. -->
   {#each candidatesOf(slot) as candidate, index (index)}
-    <div class="draft__candidate">
+    <div class="draft__candidate" data-read={index}>
       <Note tone="text" inline>{candidateText(slot, candidate)}</Note>
       {#if candidate.stated && !isStatedAlone(slot)}
         <Button
@@ -3669,9 +3681,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           emphasis="quiet"
           icon={CodeXml}
           hint={i18n.t('draft.hint.showInXml')}
-          label={i18n.t('draft.action.showInXml.value', {
-            value: candidate.text,
-            term: termOf(slot),
+          label={i18n.t('check.xml.showPlace', {
+            place: [termOf(slot), readName(slot, index)].join(', '),
           })}
           onclick={() => {
             showInXml(slot, index);
@@ -3685,7 +3696,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           disabled={!slot.settable || takeOverOf(slot, candidate) === 'taken'}
           hint={i18n.t('draft.hint.takeOver')}
           label={i18n.t('draft.action.takeOver.label', {
-            value: candidate.text,
+            value: readName(slot, index),
             term: termOf(slot),
           })}
           onclick={() => {
@@ -3786,16 +3797,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
        it does not. A field that stays once its values go (`removal`), as
        the rules or the address demand it, is never deleted: it is emptied in
        the field itself. They stand in the order of the work: to look at what was
-       read, to bring it back, and to delete last. -->
+       read, to bring it back, and to delete last. On macOS, where F4 without fn is
+       a key of the system, the Tab key stops at the first as well. -->
   <div class="draft__actions">
     {#if isStatedAlone(slot)}
       <Button
         emphasis="quiet"
         icon={CodeXml}
-        tabStop={false}
+        tabStop={MAC_OS}
         hint={showInXmlHint}
         label={i18n.t('check.xml.showPlace', { place: termOf(slot) })}
-        onclick={placeKeyOf(slot)}
+        onclick={() => placeKeyOf(slot)?.(null)}
       />
     {/if}
     {#if wasRead(slot)}
@@ -3873,7 +3885,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={untakenDialog}
       draft={draftId}
       onplace={(location: string, back: () => void) => {
-        void leadTo(location, toList(back));
+        void lead.show(location, toList(back));
       }}
     />
   {/if}

@@ -92,8 +92,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }[];
         }
       | undefined;
-    /** Shows the place the value was read at, where there is one. */
-    onplace?: (() => void) | undefined;
+    /**
+     * Shows the place the value was read at, where there is one; given what had
+     * the focus, as a button beside one of several values.
+     */
+    onplace?: ((from: EventTarget | null) => void) | undefined;
     /** The control, given the identifier the name labels. */
     control: Snippet<[string]>;
     /** The actions beside the control. */
@@ -115,7 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       helpOf?.show(event.target instanceof HTMLElement ? event.target : undefined);
     } else if (action === 'place' && onplace !== undefined) {
       event.preventDefault();
-      onplace();
+      onplace(event.target);
     }
   }
 </script>

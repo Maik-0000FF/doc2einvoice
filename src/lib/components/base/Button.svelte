@@ -117,8 +117,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     color?: ColorToken | undefined;
     /**
-     * Whether the Tab key stops at it: not where a key does the same from the
-     * field the button belongs to, which its hint names.
+     * Whether the Tab key stops at it: not where a key that every keyboard has
+     * does the same from the field the button belongs to, which its hint names.
      */
     tabStop?: boolean;
     onclick?: (() => void) | undefined;
