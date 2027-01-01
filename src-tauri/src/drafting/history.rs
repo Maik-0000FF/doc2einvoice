@@ -633,6 +633,12 @@ impl State {
         }
     }
 
+    /// Every value of the draft, and every one set aside.
+    fn values_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
+        let standing = self.draft.entries.iter_mut();
+        standing.chain(self.read.values_mut().flatten())
+    }
+
     fn put(&self, held: &mut Held) {
         held.draft.clone_from(&self.draft);
         held.read.clone_from(&self.read);
@@ -1667,6 +1673,71 @@ fn given_again(held: &mut Held, counted: &BTreeSet<Path>, made: &[&Path], did: &
 /// any action on the history.
 pub(super) fn take_up(held: &mut Held, history: History) {
     held.history = history;
+    replay(held, 0);
+}
+
+/// Lets the values of a draft saved and those its history begins with name the
+/// same places of the e-invoice, each value those of the other: `held` is the
+/// draft the history was taken up for ([`take_up`]), which says the same as the
+/// one `saved`. Without it a place damaged in one part of a file would be gone
+/// once a step is undone, and then from the file.
+///
+/// | The draft saved | The history  | Both name            |
+/// |-----------------|--------------|----------------------|
+/// | a place         | the same     | it                   |
+/// | a place         | another, or  | that of the draft    |
+/// |                 | none         |                      |
+/// | none            | a place      | that of the history  |
+///
+/// A value the draft does not hold any more, as one of a line taken out, keeps
+/// the place the history names.
+pub(super) fn share_places(held: &mut Held, saved: &mut Held) {
+    let alike = values_in_order(held)
+        .iter()
+        .zip(values_in_order(saved))
+        .all(|(one, other)| one.stated_at == other.stated_at);
+    let Some(base) = held.history.order.base.clone().filter(|_| !alike) else {
+        return;
+    };
+    // Each value the history begins with is named by its number, and looked up
+    // where the steps leave it: they count the lines otherwise.
+    let mut numbered = State::clone(&base);
+    let mut places = Vec::new();
+    for (number, value) in numbered.values_mut().enumerate() {
+        places.push(value.stated_at.replace(number.to_string().into()));
+    }
+    begin_with(held, numbered);
+    for (value, as_saved) in values_in_order(held).iter().zip(values_in_order(saved)) {
+        let number = value.stated_at.as_deref().and_then(|at| at.parse().ok());
+        let Some(place) = number.and_then(|at: usize| places.get_mut(at)) else {
+            continue;
+        };
+        if as_saved.stated_at.is_some() {
+            place.clone_from(&as_saved.stated_at);
+        } else {
+            as_saved.stated_at.clone_from(place);
+        }
+    }
+    let mut named = State::clone(&base);
+    for (value, place) in named.values_mut().zip(places) {
+        value.stated_at = place;
+    }
+    begin_with(held, named);
+}
+
+/// The values of a draft and those set aside, in an order that is the same for
+/// two drafts that say the same ([`Content::same_as`]).
+fn values_in_order(held: &mut Held) -> Vec<&mut Entry> {
+    let mut values: Vec<&mut Entry> = held.draft.entries.iter_mut().collect();
+    values.sort_by_cached_key(|entry| slot_of(entry));
+    values.extend(held.read.values_mut().flatten());
+    values
+}
+
+/// Makes the draft again of its steps and another base, of the same values.
+fn begin_with(held: &mut Held, base: State) {
+    held.history.order.base = Some(Arc::new(base));
+    held.history.kept.clear();
     replay(held, 0);
 }
 
@@ -2870,6 +2941,9 @@ mod tests {
         }));
         assert!(differs(&|held| {
             held.draft.entries[1].origin = Origin::User;
+        }));
+        assert!(!differs(&|held| {
+            held.draft.entries[1].stated_at = Some("/Invoice[1]".into());
         }));
         assert!(differs(&|held| {
             held.added = BTreeSet::from([slot(bt::BUYER_REFERENCE, &[])]);

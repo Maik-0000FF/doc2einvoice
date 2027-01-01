@@ -851,10 +851,10 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
     let as_saved = held.clone();
     history::take_up(held, history);
     if Content::of(held).same_as(&saved) && held.law_kept == as_saved.law_kept {
+        let mut as_saved = as_saved;
+        history::share_places(held, &mut as_saved);
         // The values stand in the order the file saved them, not in the one
-        // making the steps again left them in, and both they and those set aside
-        // where the draft says an e-invoice states them, not where the history
-        // does.
+        // making the steps again left them in.
         held.draft = as_saved.draft;
         held.read = as_saved.read;
         Ok(())
@@ -3053,11 +3053,49 @@ mod tests {
         Ok(())
     }
 
-    /// Places that cannot be read in the draft alone, or in its history alone,
-    /// cost no more than themselves: the history is taken up, and the draft has
-    /// the places its own part of the file names.
+    /// The entry of a draft file named, as text.
+    fn part_of(file: &[u8], part: &str) -> io::Result<String> {
+        let found = std::cell::RefCell::new(String::new());
+        super::saved::with_entries(file, |name, bytes| {
+            if name == part {
+                *found.borrow_mut() = String::from_utf8_lossy(&bytes).into_owned();
+            }
+            bytes
+        })?;
+        Ok(found.into_inner())
+    }
+
+    /// The draft of an e-invoice may be large: neither it nor its history is
+    /// written with white space, as those of a draft read from pages are.
     #[test]
-    fn places_damaged_in_one_part_of_a_file_leave_the_history() -> io::Result<()> {
+    fn a_history_is_written_as_its_draft_is() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let path = written(&directory, "invoice.xml", &corpus(XRECHNUNG)?)?;
+        let of_invoice = id_of(drafted_from(&session, &path));
+        let of_pages = drafted_id(&session, &invoice(&directory, "invoice.pdf", "RE-1")?);
+        for (id, spaced) in [(of_invoice, false), (of_pages, true)] {
+            let _changed = change_value(&session, id, &number(), set("RE-2"));
+            let file = directory.path().join("draft.d2e");
+            let saved = super::save_draft(&session, id, &file, true);
+            assert!(matches!(saved, SaveOutcome::Saved { .. }));
+            session.let_go(id);
+            for part in ["draft.json", "history.json"] {
+                let text = part_of(&fs::read(&file)?, part)?;
+                assert!(!text.is_empty(), "{part}");
+                assert_eq!(text.contains('\n'), spaced, "{part}");
+            }
+            fs::remove_file(&file)?;
+        }
+        Ok(())
+    }
+
+    // The table of history::share_places. Places that cannot be read in the
+    // draft alone, or in its history alone, cost nothing: the history is taken
+    // up, and the other part of the file names them, also once its steps are
+    // undone.
+    #[test]
+    fn places_damaged_in_one_part_of_a_file_are_those_of_the_other() -> io::Result<()> {
         let directory = TempDir::new()?;
         let session = DraftSession::default();
         let path = written(&directory, "invoice.xml", &corpus(XRECHNUNG)?)?;
@@ -3070,33 +3108,47 @@ mod tests {
         let steps = session.held(id).map(|held| held.history.steps().len());
         session.let_go(id);
 
+        // The draft as it is opened, and after each of its two steps is undone:
+        // what stands there and what is set aside.
+        let seen = || {
+            let id = id_of(draft_file(&session, Some(&file)));
+            let all = || {
+                session.held(id).map(|held| {
+                    assert_eq!(Some(held.history.steps().len()), steps);
+                    assert!(held.history_unread.is_none());
+                    (held.draft.entries.clone(), held.read.clone())
+                })
+            };
+            let opened = all();
+            let _line = super::back_change(&session, id);
+            let first = all();
+            let _number = super::back_change(&session, id);
+            let second = all();
+            session.let_go(id);
+            [opened, first, second]
+        };
         let whole = fs::read(&file)?;
-        for (damaged, places_left) in [("draft.json", false), ("history.json", true)] {
+        let as_written = seen();
+        let unreadable = "\"statedAt\":7,\"other\":\"/Invoice";
+        let elsewhere = "\"statedAt\":\"/Other";
+        for (damaged, by) in [
+            ("draft.json", unreadable),
+            ("history.json", unreadable),
+            ("history.json", elsewhere),
+        ] {
             let changed =
                 super::saved::with_entries(&whole, |name, bytes| match String::from_utf8(bytes) {
-                    Ok(text) if name == damaged => text
-                        .replace("\"statedAt\":", "\"statedAt\":7,\"other\":")
-                        .into_bytes(),
+                    Ok(text) if name == damaged => {
+                        text.replace("\"statedAt\":\"/Invoice", by).into_bytes()
+                    }
                     Ok(text) => text.into_bytes(),
                     Err(error) => error.into_bytes(),
                 })?;
             assert!(changed != whole, "{damaged} names places");
             fs::write(&file, changed)?;
-            let id = id_of(draft_file(&session, Some(&file)));
-            let Some(held) = session.held(id) else {
-                unreachable!("not held")
-            };
-            assert_eq!(Some(held.history.steps().len()), steps, "{damaged}");
-            assert!(held.history_unread.is_none(), "{damaged}");
-            let values = held.draft.entries.iter();
-            let mut read = values
-                .chain(held.read.values().flatten())
-                .filter(|entry| entry.origin == Origin::Invoice);
-            assert!(
-                read.all(|entry| entry.stated_at.is_some() == places_left),
-                "{damaged}"
-            );
-            session.let_go(id);
+            for (at, (now, then)) in seen().iter().zip(&as_written).enumerate() {
+                assert!(now == then, "{damaged}, {by}: {at} steps undone");
+            }
         }
         Ok(())
     }

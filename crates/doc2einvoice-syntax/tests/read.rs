@@ -260,6 +260,46 @@ const REPEATED: [&str; 4] = [
     "TradePrice/BasisQuantity",
 ];
 
+/// A place by its names alone.
+fn names_of(place: &str) -> String {
+    place
+        .split('[')
+        .map(|part| part.split_once(']').map_or(part, |(_, after)| after))
+        .collect()
+}
+
+/// The values a text states at a place, given by its names, as they are counted:
+/// a note of UBL may state its subject too, and CII has codes of its own for the
+/// VAT point.
+fn stated(names: &str, value: &str) -> Vec<String> {
+    let mut parts = vec![value];
+    if names.ends_with("Invoice/Note") || names.ends_with("CreditNote/Note") {
+        let coded = value
+            .strip_prefix('#')
+            .and_then(|rest| rest.split_once('#'))
+            .filter(|(code, _)| code.chars().count() == 3);
+        if let Some((code, text)) = coded {
+            parts = vec![code, text.trim()];
+        }
+    }
+    if names.ends_with("/DueDateTypeCode") {
+        parts = parts
+            .into_iter()
+            .map(|code| match code {
+                "5" => "3",
+                "29" => "35",
+                "72" => "432",
+                other => other,
+            })
+            .collect();
+    }
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(counted)
+        .collect()
+}
+
 /// Asserts that nothing of a document is lost without a word: each value is
 /// named as untaken at its place, or is a word the syntax fixes there, or
 /// stands in the draft, as often as in the document.
@@ -309,10 +349,7 @@ fn assert_accounted_for(name: &str, xml: &str, read: &ReadInvoice) {
         if untaken.contains_key(place.as_str()) || of_file {
             continue;
         }
-        let names: String = place
-            .split('[')
-            .map(|part| part.split_once(']').map_or(part, |(_, after)| after))
-            .collect();
+        let names = names_of(place);
         if names.ends_with("/@currencyID") {
             let of_total = names.ends_with("/TaxTotal/TaxAmount/@currencyID")
                 || names.ends_with("/TaxTotalAmount/@currencyID");
@@ -329,29 +366,7 @@ fn assert_accounted_for(name: &str, xml: &str, read: &ReadInvoice) {
         if fixed {
             continue;
         }
-        let mut parts = vec![value.as_str()];
-        if names.ends_with("Invoice/Note") || names.ends_with("CreditNote/Note") {
-            let coded = value
-                .strip_prefix('#')
-                .and_then(|rest| rest.split_once('#'))
-                .filter(|(code, _)| code.chars().count() == 3);
-            if let Some((code, text)) = coded {
-                parts = vec![code, text.trim()];
-            }
-        }
-        if names.ends_with("/DueDateTypeCode") {
-            parts = parts
-                .into_iter()
-                .map(|code| match code {
-                    "5" => "3",
-                    "29" => "35",
-                    "72" => "432",
-                    other => other,
-                })
-                .collect();
-        }
-        for part in parts.into_iter().filter(|part| !part.is_empty()) {
-            let part = counted(part);
+        for part in self::stated(&names, value) {
             let known = taken.get(&part).copied().unwrap_or_default();
             assert!(known > 0, "{name}: {place} = {value}");
             if !REPEATED.iter().any(|repeated| names.contains(repeated)) {
@@ -430,6 +445,15 @@ impl Outcome {
     }
 }
 
+/// Every document of the corpus, in either syntax.
+fn every_case() -> Result<Vec<corpus::Case>, corpus::Fault> {
+    let mut cases = Vec::new();
+    for syntax in doc2einvoice_validation::Syntax::ALL {
+        cases.extend(corpus::cases(syntax)?);
+    }
+    Ok(cases)
+}
+
 /// What `work` makes of the documents, shared out to the threads there are.
 fn in_shares<Done: Send>(
     cases: &[corpus::Case],
@@ -455,10 +479,7 @@ fn in_shares<Done: Send>(
 
 #[test]
 fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<(), corpus::Fault> {
-    let mut cases = Vec::new();
-    for syntax in doc2einvoice_validation::Syntax::ALL {
-        cases.extend(corpus::cases(syntax)?);
-    }
+    let cases = every_case()?;
     let outcomes = in_shares(&cases, |cases| {
         let mut outcome = Outcome::default();
         for case in cases {
@@ -500,6 +521,9 @@ fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<
 /// table finds values by them, and they are left as they are.
 const TELLING: [&str; 3] = ["Code", "Indicator", "TaxScheme/ID"];
 
+/// What a text of its own begins with.
+const OWN: &str = "value ";
+
 /// A document with a text of its own in every element, and as the unit of every
 /// quantity, so that a value tells where it was read: told and written by another
 /// parser than the one of the reader. What tells of other values is left.
@@ -531,7 +555,7 @@ fn told_apart(xml: &str) -> String {
         for range in ranges {
             count += 1;
             told.push_str(&xml[after..range.start]);
-            told.push_str("value ");
+            told.push_str(OWN);
             told.push_str(&count.to_string());
             after = range.end;
         }
@@ -541,46 +565,79 @@ fn told_apart(xml: &str) -> String {
 }
 
 /// Each value of the draft names the element or attribute it was read from, told
-/// by another parser; gives back how many of a text of their own there were.
+/// by another parser, and states what stands there. Each text of its own is named
+/// so, or as untaken. Gives back how many of them the draft states.
 fn assert_stated_where_read(name: &str, xml: &str) -> usize {
     let xml = told_apart(xml);
     let read = read(&xml);
     let values = values(&xml);
     let lines =
         XmlLines::of(xml.as_str()).unwrap_or_else(|error| unreachable!("{name}: {error:?}"));
+    let untaken = read.untaken.iter().map(|untaken| untaken.place.as_str());
+    let mut named: BTreeSet<&str> = untaken.collect();
     let mut own = 0;
     for entry in &read.draft.entries {
         let Some(place) = entry.stated_at.as_deref() else {
             unreachable!("{name}: nowhere: {entry:?}")
         };
-        let value = values.get(place);
-        assert!(value.is_some(), "{name}: {entry:?}");
+        let Some(value) = values.get(place) else {
+            unreachable!("{name}: nothing there: {entry:?}")
+        };
+        assert!(
+            stated(&names_of(place), value).contains(&counted(entry.text.trim())),
+            "{name}: {value} at the place of {entry:?}"
+        );
         assert!(
             lines.place(place).is_some_and(|place| place.exact),
             "{name}: {entry:?}"
         );
-        if entry.text.starts_with("value ") {
-            own += 1;
-            assert_eq!(value, Some(&entry.text), "{name}: {place}");
-        }
+        named.insert(place);
+        own += usize::from(entry.text.starts_with(OWN));
+    }
+    for (place, value) in values.iter().filter(|(_, value)| value.starts_with(OWN)) {
+        assert!(
+            named.contains(place.as_str()) || read.specification.as_ref() == Some(value),
+            "{name}: {value} is lost at {place}"
+        );
     }
     own
 }
 
 #[test]
 fn every_value_of_the_corpus_is_stated_where_it_was_read() -> Result<(), corpus::Fault> {
-    let mut cases = Vec::new();
-    for syntax in doc2einvoice_validation::Syntax::ALL {
-        cases.extend(corpus::cases(syntax)?);
-    }
+    let cases = every_case()?;
     let own = in_shares(&cases, |cases| {
         cases
             .iter()
             .map(|case| assert_stated_where_read(&case.name, &case.xml))
             .sum::<usize>()
     });
-    assert!(own.iter().sum::<usize>() > cases.len());
+    assert!(own.iter().sum::<usize>() > 0);
     Ok(())
+}
+
+/// The quantity of a price and its unit are named at the net price, also where the
+/// gross price before it states the same; at the gross price where it alone does.
+#[test]
+fn the_quantity_of_a_price_is_stated_at_the_net_price() {
+    let with = "<ram:BasisQuantity unitCode='C62'>5</ram:BasisQuantity>";
+    for (gross, net, price) in [
+        (with, with, "NetPriceProductTradePrice"),
+        ("", with, "NetPriceProductTradePrice"),
+        (with, "", "GrossPriceProductTradePrice"),
+    ] {
+        let read = cii_line(&format!(
+            "<ram:GrossPriceProductTradePrice>{gross}</ram:GrossPriceProductTradePrice>\
+             <ram:NetPriceProductTradePrice>{net}</ram:NetPriceProductTradePrice>"
+        ));
+        let quantity = format!("/{price}[1]/BasisQuantity[1]");
+        let places = [quantity.clone(), format!("{quantity}/@unitCode")];
+        assert_eq!(read.draft.entries.len(), places.len());
+        for (entry, place) in read.draft.entries.iter().zip(&places) {
+            let stated = entry.stated_at.as_deref().unwrap_or_default();
+            assert!(stated.ends_with(place), "{stated}");
+        }
+    }
 }
 
 /// Of a value stated more than once the first place is named, of an attribute
@@ -993,7 +1050,7 @@ fn a_gross_price_for_another_quantity_is_not_taken() {
             "150 25.0: C62".to_owned(),
         ]
     };
-    assert_eq!(prices("5", "5.00"), taken("5"));
+    assert_eq!(prices("5", "5.00"), taken("5.00"));
     assert_eq!(prices("5", ""), taken("5"));
     assert_eq!(prices("", "5"), taken("5"));
     // One of the two names no unit: nothing says that it means another.
@@ -1150,10 +1207,7 @@ fn a_currency_has_one_total() {
 /// A whole invoice that keeps the rules keeps them once read and written again.
 #[test]
 fn what_keeps_the_rules_does_so_when_written_again() -> Result<(), corpus::Fault> {
-    let mut cases = Vec::new();
-    for syntax in doc2einvoice_validation::Syntax::ALL {
-        cases.extend(corpus::cases(syntax)?);
-    }
+    let mut cases = every_case()?;
     cases.retain(|case| !case.name.contains(PARTS));
     let outcomes = in_shares(&cases, |cases| {
         let mut validator = Validator::new();

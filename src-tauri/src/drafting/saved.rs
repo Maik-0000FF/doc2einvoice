@@ -409,8 +409,9 @@ impl Write for Counted {
 /// Whether a draft just made from an e-invoice can be saved and opened again,
 /// with room for what the user changes: found out before any work goes into it.
 /// How many values it holds is limited before it is made
-/// ([`super::MOST_VALUES`]); a few long texts may be too large all the same.
-/// One read from pages always can: a page holds far less than that.
+/// ([`super::MOST_VALUES`]); a few long texts may be too large all the same, and
+/// where the e-invoice states each value counts as well. One read from pages
+/// always can: a page holds far less than that.
 #[must_use]
 pub fn can_be_saved(saved: &Saved) -> bool {
     let Source::Invoice(invoice) = &saved.source else {
@@ -751,7 +752,8 @@ pub(super) fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 }
 
 /// Where an e-invoice states a value, as a file names it. It only leads there,
-/// so that none ever costs the draft or its history.
+/// so that one of another form costs neither the draft nor its history. What no
+/// JSON value can hold makes the whole entry unreadable, here as anywhere in it.
 ///
 /// | Named                                   | Of a value of | Kept          |
 /// |-----------------------------------------|---------------|---------------|
@@ -765,6 +767,8 @@ pub(super) fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 /// | a number, a list, an object (`known`)   | the e-invoice | none          |
 /// | anything                                | the user, or  | none          |
 /// |                                         | a page        |               |
+/// | a number too large for one (`1e999`),   | any           | the entry is  |
+/// | half a character (`"\ud800"`)          |               | damaged       |
 fn stated_place(named: Option<String>, origin: Origin) -> Option<Arc<str>> {
     named
         .filter(|place| origin == Origin::Invoice && !place.is_empty())
@@ -1015,8 +1019,15 @@ mod tests {
     /// The largest PDF these tests read.
     const LARGEST_PDF: u64 = 1024 * 1024;
 
-    /// The frozen draft file of each version of the format, read by the
-    /// version that wrote it and every later one.
+    /// The names of the frozen draft files, each read by the version of the
+    /// program that wrote it and every later one: a draft read from pages, and
+    /// one made from an e-invoice before and after it was kept where that states
+    /// a value.
+    const FROZEN_PAGES: &str = "format-1";
+    const FROZEN_INVOICE: &str = "format-2";
+    const FROZEN_PLACES: &str = "format-2-places";
+
+    /// The path of a frozen draft file, by its name.
     fn frozen(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
@@ -1245,16 +1256,12 @@ mod tests {
         Ok(())
     }
 
-    /// The frozen file of a draft read from pages.
-    const FROZEN_PAGES: &str = "format-1";
-
-    /// What each frozen file holds: one of each version, and one of a draft made
-    /// from an e-invoice before and after it was kept where that states a value.
+    /// What each frozen file holds.
     fn frozen_samples() -> [(&'static str, Saved); 3] {
         [
             (FROZEN_PAGES, sample()),
-            ("format-2", sample_of_invoice(true)),
-            ("format-2-places", sample_with_places(true)),
+            (FROZEN_INVOICE, sample_of_invoice(true)),
+            (FROZEN_PLACES, sample_with_places(true)),
         ]
     }
 
@@ -1354,6 +1361,20 @@ mod tests {
                 }
             }
             assert!(read(&changed, LARGEST_PDF) == Ok(expected), "{named:.40}");
+        }
+
+        // What no JSON value can hold.
+        for broken in ["1e999", "\"\\ud800\""] {
+            let changed =
+                super::with_entries(&write(&saved)?, |_, bytes| match str::from_utf8(&bytes) {
+                    Ok(content) => content.replace(&text(&stated), broken).into_bytes(),
+                    Err(_) => bytes,
+                })?;
+            assert_eq!(
+                read(&changed, LARGEST_PDF),
+                Err(OpenRefusal::Damaged),
+                "{broken}"
+            );
         }
 
         // Of a page, and of the user.

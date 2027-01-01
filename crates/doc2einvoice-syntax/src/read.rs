@@ -449,7 +449,11 @@ pub struct ReadInvoice {
 }
 
 /// Reads an e-invoice; each value of its draft gets the `origin` given, and
-/// the place the document states it at: of one stated more than once the first.
+/// the place the document states it at: of one stated more than once the first,
+/// but of the quantity of a price that at the net price. A place is named by local
+/// names, so that it does not tell two elements of one name apart that stand
+/// beside each other in different namespaces, which no schema of an invoice
+/// allows.
 ///
 /// | In the document                         | Read as                          |
 /// |-----------------------------------------|----------------------------------|
@@ -568,6 +572,12 @@ fn prices_for_another_quantity(xot: &Xot, root: Node) -> HashSet<Node> {
             (!same).then_some(gross)
         })
         .collect()
+}
+
+/// Whether a value is stated of the gross price of CII.
+fn of_gross_price(xot: &Xot, node: Node) -> bool {
+    xot.ancestors(node)
+        .any(|around| name_of(xot, around).0 == local(cii_names::GROSS_PRICE_PRODUCT_TRADE_PRICE))
 }
 
 /// The nodes at the places of the table.
@@ -780,11 +790,18 @@ impl Reader<'_> {
             .placed
             .entry((term.number, within.last().copied()))
             .or_default();
-        let known = here.iter().any(|at| {
+        let known = here.iter().copied().find(|at| {
             let before = &self.found[*at];
             before.scheme == scheme && same_value(term.form, &before.text, &text)
         });
-        if !known {
+        if let Some(at) = known {
+            // The quantity of a price is that of the net price, which stands
+            // behind the gross price.
+            if of_gross_price(self.xot, self.found[at].node) && !of_gross_price(self.xot, node) {
+                self.found[at].node = node;
+                self.found[at].text = text;
+            }
+        } else {
             here.push(self.found.len());
             self.found.push(Found {
                 node,
