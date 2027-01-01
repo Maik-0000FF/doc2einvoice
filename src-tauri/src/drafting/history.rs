@@ -224,6 +224,11 @@ impl PlaceState {
         }
     }
 
+    /// What stands there, in its order.
+    fn values(&self) -> impl ExactSizeIterator<Item = &Entry> {
+        self.entries.iter().map(|(_, entry)| entry)
+    }
+
     /// Whether the place is shown for what it holds: a value, or that the
     /// user added it.
     fn stands(&self) -> bool {
@@ -231,17 +236,25 @@ impl PlaceState {
     }
 
     /// Whether both say the same of the place, wherever among the values of
-    /// the other places its own stand: those move as others come and go.
+    /// the other places its own stand: those move as others come and go. Where
+    /// an e-invoice states a value is not looked at either
+    /// ([`Entry::says_same_as`]).
     fn same_as(&self, other: &Self) -> bool {
-        let values = |state: &Self| -> Vec<Entry> {
-            state
-                .entries
-                .iter()
-                .map(|(_, entry)| entry.clone())
-                .collect()
+        let read_same = match (&self.read, &other.read) {
+            (Some(one), Some(another)) => say_same(one.iter(), another.iter()),
+            (None, None) => true,
+            _ => false,
         };
-        self.read == other.read && self.added == other.added && values(self) == values(other)
+        read_same && self.added == other.added && say_same(self.values(), other.values())
     }
+}
+
+/// Whether both hold the same values in the same order.
+fn say_same<'a>(
+    one: impl ExactSizeIterator<Item = &'a Entry>,
+    another: impl ExactSizeIterator<Item = &'a Entry>,
+) -> bool {
+    one.len() == another.len() && one.zip(another).all(|(one, other)| one.says_same_as(other))
 }
 
 /// The tax law of a draft as it is chosen: the choice, and the name of one
@@ -292,6 +305,7 @@ impl Content {
     /// | the order of values of different places        | yes  |
     /// | the order of two values of one place           | no   |
     /// | a value, its scheme or its origin              | no   |
+    /// | only where an e-invoice states a value         | yes  |
     /// | what is set aside for a place, a place added   | no   |
     /// | the profile, the tax law, one not known        | no   |
     #[must_use]
@@ -5769,7 +5783,9 @@ mod tests {
         let ids = quantity_stood_in(&mut held);
         super::seek(&mut held, 1, false);
         let kept = held.history.kept();
-        let bytes = kept.and_then(|kept| saved_history::write(&kept).ok());
+        let bytes = kept.and_then(|kept| {
+            saved_history::write(&kept, doc2einvoice_model::DraftSource::Pages).ok()
+        });
         let Some(Ok(history)) =
             bytes.map(|bytes| saved_history::read(&bytes, doc2einvoice_model::DraftSource::Pages))
         else {

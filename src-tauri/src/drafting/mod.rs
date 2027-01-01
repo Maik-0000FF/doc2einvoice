@@ -852,8 +852,11 @@ fn taken_up(held: &mut Held, history: History) -> Result<(), HistoryDropped> {
     history::take_up(held, history);
     if Content::of(held).same_as(&saved) && held.law_kept == as_saved.law_kept {
         // The values stand in the order the file saved them, not in the one
-        // making the steps again left them in.
+        // making the steps again left them in, and both they and those set aside
+        // where the draft says an e-invoice states them, not where the history
+        // does.
         held.draft = as_saved.draft;
+        held.read = as_saved.read;
         Ok(())
     } else {
         *held = as_saved;
@@ -2958,6 +2961,142 @@ mod tests {
             session.let_go(id);
             let again = id_of(draft_file(&session, Some(&file)));
             assert_eq!(named(again), left, "with its history: {with_history}");
+        }
+        Ok(())
+    }
+
+    /// The values of a draft held, each with where its e-invoice states it.
+    fn stated(session: &DraftSession, id: DocumentId) -> Vec<doc2einvoice_model::Entry> {
+        session
+            .held(id)
+            .map(|held| held.draft.entries.clone())
+            .unwrap_or_default()
+    }
+
+    /// Where the e-invoice states the one value of a term at a line, or of the
+    /// invoice itself.
+    fn place_of(
+        entries: &[doc2einvoice_model::Entry],
+        term: u16,
+        line: Option<usize>,
+    ) -> Option<String> {
+        entries
+            .iter()
+            .find(|entry| {
+                entry.term == term && entry.within.first().map(|around| around.index) == line
+            })
+            .and_then(|entry| entry.stated_at.as_deref().map(str::to_owned))
+    }
+
+    /// Takes the first line out of a draft.
+    fn without_first_line(session: &DraftSession, id: DocumentId) {
+        let group = super::edit::NamedGroup {
+            group: doc2einvoice_model::bg::LINE,
+            within: vec![super::numbering::Named {
+                group: doc2einvoice_model::bg::LINE,
+                index: 0,
+                id: Some(0),
+            }],
+        };
+        let outcome = super::discard_group(session, id, &group);
+        assert!(matches!(outcome, EditOutcome::Changed { .. }));
+    }
+
+    /// Where the e-invoice states a value stays with what was read, whatever the
+    /// user does to it, and leads to the same line once others are gone, also
+    /// where the draft file keeps no history.
+    #[test]
+    fn a_value_keeps_where_its_e_invoice_states_it() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        for with_history in [true, false] {
+            let session = DraftSession::default();
+            let path = written(&directory, "invoice.xml", &corpus(XRECHNUNG)?)?;
+            let id = id_of(drafted_from(&session, &path));
+            let before = stated(&session, id);
+            assert!(before.iter().all(|entry| entry.stated_at.is_some()));
+            let of_number = Some("/Invoice[1]/ID[1]".to_owned());
+            let at = |id| place_of(&stated(&session, id), bt::INVOICE_NUMBER, None);
+            let set_aside = |id| {
+                let held = session.held(id)?;
+                let read: Vec<_> = held.read.values().flatten().cloned().collect();
+                place_of(&read, bt::INVOICE_NUMBER, None)
+            };
+            assert_eq!(at(id), of_number);
+
+            let change = |to: Change| {
+                let outcome = change_value(&session, id, &number(), to);
+                assert!(matches!(outcome, EditOutcome::Changed { .. }));
+            };
+            change(set("RE-2"));
+            assert_eq!((at(id), set_aside(id)), (None, of_number.clone()));
+            let _back = super::back_change(&session, id);
+            assert_eq!(at(id), of_number, "undone");
+            change(set("RE-3"));
+            change(Change::Restore);
+            assert_eq!(at(id), of_number, "brought back");
+            change(set("RE-4"));
+
+            let second = place_of(&before, bt::ITEM_NAME, Some(1));
+            assert!(second.is_some());
+            without_first_line(&session, id);
+            let first = |id| place_of(&stated(&session, id), bt::ITEM_NAME, Some(0));
+            assert_eq!(first(id), second);
+
+            let file = directory.path().join("draft.d2e");
+            let saved = super::save_draft(&session, id, &file, with_history);
+            assert!(matches!(saved, SaveOutcome::Saved { .. }));
+            session.let_go(id);
+            let again = id_of(draft_file(&session, Some(&file)));
+            assert_eq!(first(again), second, "with its history: {with_history}");
+            assert_eq!((at(again), set_aside(again)), (None, of_number));
+        }
+        Ok(())
+    }
+
+    /// Places that cannot be read in the draft alone, or in its history alone,
+    /// cost no more than themselves: the history is taken up, and the draft has
+    /// the places its own part of the file names.
+    #[test]
+    fn places_damaged_in_one_part_of_a_file_leave_the_history() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let path = written(&directory, "invoice.xml", &corpus(XRECHNUNG)?)?;
+        let id = id_of(drafted_from(&session, &path));
+        let _changed = change_value(&session, id, &number(), set("RE-2"));
+        without_first_line(&session, id);
+        let file = directory.path().join("draft.d2e");
+        let saved = super::save_draft(&session, id, &file, true);
+        assert!(matches!(saved, SaveOutcome::Saved { .. }));
+        let steps = session.held(id).map(|held| held.history.steps().len());
+        session.let_go(id);
+
+        let whole = fs::read(&file)?;
+        for (damaged, places_left) in [("draft.json", false), ("history.json", true)] {
+            let changed =
+                super::saved::with_entries(&whole, |name, bytes| match String::from_utf8(bytes) {
+                    Ok(text) if name == damaged => text
+                        .replace("\"statedAt\":", "\"statedAt\":7,\"other\":")
+                        .into_bytes(),
+                    Ok(text) => text.into_bytes(),
+                    Err(error) => error.into_bytes(),
+                })?;
+            assert!(changed != whole, "{damaged} names places");
+            fs::write(&file, changed)?;
+            let id = id_of(draft_file(&session, Some(&file)));
+            let Some(held) = session.held(id) else {
+                unreachable!("not held")
+            };
+            assert_eq!(Some(held.history.steps().len()), steps, "{damaged}");
+            assert!(held.history_unread.is_none(), "{damaged}");
+            let values = held.draft.entries.iter();
+            let mut read = values
+                .chain(held.read.values().flatten())
+                .filter(|entry| entry.origin == Origin::Invoice);
+            assert!(
+                read.all(|entry| entry.stated_at.is_some() == places_left),
+                "{damaged}"
+            );
+            session.let_go(id);
         }
         Ok(())
     }

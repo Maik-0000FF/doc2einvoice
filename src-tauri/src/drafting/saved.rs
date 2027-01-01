@@ -12,10 +12,12 @@
 //! |                 | tells what it is without the archive being read         |
 //! | `manifest.json` | the version of the format and of the program            |
 //! | `draft.json`    | the whole draft: every value with where it came from,   |
-//! |                 | what stood before a change, the places added, the       |
-//! |                 | profile, the tax law chosen (`taxLaw`: `automatic`,     |
-//! |                 | `unchecked` or the code of a country; a file without it |
-//! |                 | is checked automatically), and the checksum of the PDF  |
+//! |                 | one of an e-invoice also with where that states it      |
+//! |                 | (`statedAt`), what stood before a change, the places    |
+//! |                 | added, the profile, the tax law chosen (`taxLaw`:       |
+//! |                 | `automatic`, `unchecked` or the code of a country; a    |
+//! |                 | file without it is checked automatically), and the      |
+//! |                 | checksum of the PDF                                     |
 //! | `source.pdf`    | the PDF the draft was read from, as it was read; of one |
 //! |                 | made from an e-invoice the PDF that was embedded in, if |
 //! |                 | it was                                                  |
@@ -269,6 +271,14 @@ pub(super) struct SavedEntry {
     scheme: Option<SavedScheme>,
     origin: SavedOrigin,
     location: Option<SavedLocation>,
+    /// Where the e-invoice states it ([`stated_place`]); none for any other
+    /// value, and in a file written before it was kept.
+    #[serde(
+        default,
+        deserialize_with = "known",
+        skip_serializing_if = "Option::is_none"
+    )]
+    stated_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -449,6 +459,20 @@ fn untaken_of(invoice: &InvoiceSource) -> Vec<SavedUntaken> {
         .collect()
 }
 
+/// A part of a draft made from `source`, as the file holds it. That of an
+/// e-invoice may be large, and is written without the white space that makes the
+/// other easy to look at.
+pub(super) fn json_of<Part: Serialize>(
+    part: &Part,
+    source: DraftSource,
+) -> std::io::Result<Vec<u8>> {
+    match source {
+        DraftSource::Pages => serde_json::to_vec_pretty(part),
+        DraftSource::Invoice => serde_json::to_vec(part),
+    }
+    .map_err(std::io::Error::other)
+}
+
 /// The draft file of `saved`, stating the version of the format given: the
 /// one written now, or another in the tests.
 fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
@@ -469,14 +493,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
         MANIFEST_ENTRY,
         &serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?,
     )?;
-    let draft = saved_draft(saved);
-    // The draft of an e-invoice may be large, and is written without the
-    // white space that makes the other easy to look at.
-    let draft = match &saved.source {
-        Source::Pages(_) => serde_json::to_vec_pretty(&draft),
-        Source::Invoice(_) => serde_json::to_vec(&draft),
-    }
-    .map_err(std::io::Error::other)?;
+    let draft = json_of(&saved_draft(saved), saved.source.kind())?;
     // Written larger, the file could not be opened again.
     if draft.len() as u64 > LARGEST_DRAFT_BYTES {
         return Err(std::io::ErrorKind::FileTooLarge.into());
@@ -498,7 +515,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Written> {
     // history but opens it; the draft of an e-invoice it does not open at all.
     let mut history_left_out = false;
     if let Some(kept) = saved.history.kept() {
-        let history = saved_history::write(&kept)?;
+        let history = saved_history::write(&kept, saved.source.kind())?;
         let beside_draft = (draft.len() as u64).saturating_add(history.len() as u64);
         let opened_by_older =
             saved.source.invoice().is_some() || beside_draft <= LARGEST_ALONGSIDE_PDF;
@@ -733,6 +750,27 @@ pub(super) fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     serde_json::Value::deserialize(from).map(|value| serde_json::from_value(value).ok())
 }
 
+/// Where an e-invoice states a value, as a file names it. It only leads there,
+/// so that none ever costs the draft or its history.
+///
+/// | Named                                   | Of a value of | Kept          |
+/// |-----------------------------------------|---------------|---------------|
+/// | a place, however long                   | the e-invoice | as written    |
+/// | one the e-invoice does not have, or any | the e-invoice | as written:   |
+/// | other text                              |               | looked up, it |
+/// |                                         |               | leads to what |
+/// |                                         |               | is around it, |
+/// |                                         |               | or nowhere    |
+/// | nothing, `null`, an empty text          | the e-invoice | none          |
+/// | a number, a list, an object (`known`)   | the e-invoice | none          |
+/// | anything                                | the user, or  | none          |
+/// |                                         | a page        |               |
+fn stated_place(named: Option<String>, origin: Origin) -> Option<Arc<str>> {
+    named
+        .filter(|place| origin == Origin::Invoice && !place.is_empty())
+        .map(Arc::from)
+}
+
 /// The country whose law was found last, as a file names it: only the code
 /// of a country is kept, anything else is dropped.
 pub(super) fn kept_law(named: Option<String>) -> Option<String> {
@@ -867,16 +905,18 @@ impl SavedEntry {
                 right: location.right,
                 bottom: location.bottom,
             }),
+            stated_at: entry.stated_at.as_deref().map(str::to_owned),
         }
     }
 
     pub(super) fn into_entry(self) -> Entry {
+        let origin = self.origin.into_origin();
         Entry {
             term: self.term,
             within: into_occurrences(self.within),
             text: self.text,
             scheme: self.scheme.map(SavedScheme::into_scheme),
-            origin: self.origin.into_origin(),
+            origin,
             location: self.location.map(|location| Location {
                 page: location.page,
                 left: location.left,
@@ -884,6 +924,7 @@ impl SavedEntry {
                 right: location.right,
                 bottom: location.bottom,
             }),
+            stated_at: stated_place(self.stated_at, origin),
         }
     }
 }
@@ -976,11 +1017,11 @@ mod tests {
 
     /// The frozen draft file of each version of the format, read by the
     /// version that wrote it and every later one.
-    fn frozen(format: u32) -> PathBuf {
+    fn frozen(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("drafts")
-            .join(format!("format-{format}.d2e"))
+            .join(format!("{name}.d2e"))
     }
 
     /// The draft every test keeps: a value read with its place on a page, a
@@ -1004,6 +1045,7 @@ mod tests {
                 right: 80.25,
                 bottom: 30.0,
             }),
+            stated_at: None,
         };
         let typed = Entry {
             text: "RE-2".to_owned(),
@@ -1021,6 +1063,7 @@ mod tests {
             }),
             origin: Origin::User,
             location: None,
+            stated_at: None,
         };
         Saved {
             file_name: "invoice.pdf".to_owned(),
@@ -1081,6 +1124,18 @@ mod tests {
             "process",
             Origin::Invoice,
         ));
+        saved
+    }
+
+    /// The same with where the e-invoice states each of its values.
+    fn sample_with_places(embedded: bool) -> Saved {
+        let mut saved = sample_of_invoice(embedded);
+        let values = saved.draft.entries.iter_mut();
+        for entry in values.chain(saved.read.values_mut().flatten()) {
+            if entry.origin == Origin::Invoice {
+                entry.stated_at = Some(format!("/Invoice[1]/Value[{}]", entry.term).into());
+            }
+        }
         saved
     }
 
@@ -1190,21 +1245,26 @@ mod tests {
         Ok(())
     }
 
-    /// What the frozen file of each version holds.
-    fn frozen_samples() -> [(u32, Saved); 2] {
+    /// The frozen file of a draft read from pages.
+    const FROZEN_PAGES: &str = "format-1";
+
+    /// What each frozen file holds: one of each version, and one of a draft made
+    /// from an e-invoice before and after it was kept where that states a value.
+    fn frozen_samples() -> [(&'static str, Saved); 3] {
         [
-            (PAGES_FORMAT, sample()),
-            (INVOICE_FORMAT, sample_of_invoice(true)),
+            (FROZEN_PAGES, sample()),
+            ("format-2", sample_of_invoice(true)),
+            ("format-2-places", sample_with_places(true)),
         ]
     }
 
-    /// Writes the frozen file of a version that has none yet, where asked to:
-    /// once, when a version is made, never in a run of the tests.
+    /// Writes a frozen file that is not there yet, where asked to: once, when a
+    /// version is made or added to, never in a run of the tests.
     #[test]
-    fn the_frozen_file_of_a_new_version_is_written_where_asked() -> std::io::Result<()> {
+    fn a_new_frozen_file_is_written_where_asked() -> std::io::Result<()> {
         if std::env::var_os("D2E_WRITE_FROZEN").is_some() {
-            for (format, saved) in frozen_samples() {
-                let path = frozen(format);
+            for (name, saved) in frozen_samples() {
+                let path = frozen(name);
                 if !path.exists() {
                     std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
                     std::fs::write(path, write(&saved)?)?;
@@ -1216,9 +1276,9 @@ mod tests {
 
     #[test]
     fn every_frozen_file_is_read_as_it_was_written() -> std::io::Result<()> {
-        for (format, saved) in frozen_samples() {
-            let bytes = std::fs::read(frozen(format))?;
-            assert_eq!(read(&bytes, LARGEST_PDF), Ok(saved), "format {format}");
+        for (name, saved) in frozen_samples() {
+            let bytes = std::fs::read(frozen(name))?;
+            assert_eq!(read(&bytes, LARGEST_PDF), Ok(saved), "{name}");
         }
         Ok(())
     }
@@ -1230,7 +1290,7 @@ mod tests {
         let mut now = zip::ZipArchive::new(std::io::Cursor::new(write(&sample())?))
             .map_err(std::io::Error::other)?;
         let mut then =
-            zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(frozen(PAGES_FORMAT))?))
+            zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(frozen(FROZEN_PAGES))?))
                 .map_err(std::io::Error::other)?;
         let entry = |archive: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str| {
             let mut read = Vec::new();
@@ -1257,9 +1317,52 @@ mod tests {
     #[test]
     fn a_draft_made_from_an_e_invoice_is_read_as_it_was_written() -> std::io::Result<()> {
         for embedded in [true, false] {
-            let saved = sample_of_invoice(embedded);
-            assert_eq!(read(&write(&saved)?, LARGEST_PDF), Ok(saved));
+            for saved in [sample_of_invoice(embedded), sample_with_places(embedded)] {
+                assert_eq!(read(&write(&saved)?, LARGEST_PDF), Ok(saved));
+            }
         }
+        Ok(())
+    }
+
+    // The table of stated_place.
+    #[test]
+    fn a_place_that_cannot_be_costs_nothing_but_itself() -> std::io::Result<()> {
+        let saved = sample_with_places(false);
+        let stated = format!("/Invoice[1]/Value[{}]", bt::BUSINESS_PROCESS_TYPE);
+        let long = format!("/{}", "a[1]/".repeat(10_000));
+        let text = |place: &str| format!("\"{place}\"");
+        for (named, kept) in [
+            (text(&long), Some(long.as_str())),
+            (text("/Invoice[1]/None[7]"), Some("/Invoice[1]/None[7]")),
+            (text("/Other[1]/ID[1]"), Some("/Other[1]/ID[1]")),
+            (text("ID"), Some("ID")),
+            (text(""), None),
+            ("null".to_owned(), None),
+            ("7".to_owned(), None),
+            ("[\"/Invoice[1]\"]".to_owned(), None),
+            ("{\"place\":1}".to_owned(), None),
+        ] {
+            let changed =
+                super::with_entries(&write(&saved)?, |_, bytes| match str::from_utf8(&bytes) {
+                    Ok(content) => content.replace(&text(&stated), &named).into_bytes(),
+                    Err(_) => bytes,
+                })?;
+            let mut expected = saved.clone();
+            for entry in &mut expected.draft.entries {
+                if entry.term == bt::BUSINESS_PROCESS_TYPE {
+                    entry.stated_at = kept.map(Arc::from);
+                }
+            }
+            assert!(read(&changed, LARGEST_PDF) == Ok(expected), "{named:.40}");
+        }
+
+        // Of a page, and of the user.
+        let mut other = sample();
+        let values = other.draft.entries.iter_mut();
+        for entry in values.chain(other.read.values_mut().flatten()) {
+            entry.stated_at = Some("/Invoice[1]".into());
+        }
+        assert_eq!(read(&write(&other)?, LARGEST_PDF), Ok(sample()));
         Ok(())
     }
 

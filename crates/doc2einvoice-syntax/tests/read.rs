@@ -496,6 +496,127 @@ fn nothing_of_the_corpus_is_lost_and_what_is_written_reads_the_same() -> Result<
     Ok(())
 }
 
+/// The ends of the names of elements whose values tell what others are: the
+/// table finds values by them, and they are left as they are.
+const TELLING: [&str; 3] = ["Code", "Indicator", "TaxScheme/ID"];
+
+/// A document with a text of its own in every element, and as the unit of every
+/// quantity, so that a value tells where it was read: told and written by another
+/// parser than the one of the reader. What tells of other values is left.
+fn told_apart(xml: &str) -> String {
+    let document = roxmltree::Document::parse(xml).unwrap_or_else(|e| unreachable!("{e}"));
+    let mut told = String::with_capacity(xml.len());
+    let mut after = 0;
+    let mut count = 0;
+    for element in document.descendants().filter(roxmltree::Node::is_element) {
+        let mut ranges: Vec<std::ops::Range<usize>> = element
+            .attributes()
+            .filter(|attribute| attribute.name() == "unitCode" && !attribute.value().is_empty())
+            .map(|attribute| attribute.range_value())
+            .collect();
+        let name = element.tag_name().name();
+        let around = element
+            .parent_element()
+            .map_or("", |around| around.tag_name().name());
+        let names = format!("{around}/{name}");
+        let children: Vec<_> = element.children().collect();
+        if let [text] = children[..]
+            && text.is_text()
+            && text.text().is_some_and(|text| !text.trim().is_empty())
+            && !xml[element.range()].contains("<![CDATA[")
+            && !TELLING.iter().any(|end| names.ends_with(end))
+        {
+            ranges.push(text.range());
+        }
+        for range in ranges {
+            count += 1;
+            told.push_str(&xml[after..range.start]);
+            told.push_str("value ");
+            told.push_str(&count.to_string());
+            after = range.end;
+        }
+    }
+    told.push_str(&xml[after..]);
+    told
+}
+
+/// Each value of the draft names the element or attribute it was read from, told
+/// by another parser; gives back how many of a text of their own there were.
+fn assert_stated_where_read(name: &str, xml: &str) -> usize {
+    let xml = told_apart(xml);
+    let read = read(&xml);
+    let values = values(&xml);
+    let lines =
+        XmlLines::of(xml.as_str()).unwrap_or_else(|error| unreachable!("{name}: {error:?}"));
+    let mut own = 0;
+    for entry in &read.draft.entries {
+        let Some(place) = entry.stated_at.as_deref() else {
+            unreachable!("{name}: nowhere: {entry:?}")
+        };
+        let value = values.get(place);
+        assert!(value.is_some(), "{name}: {entry:?}");
+        assert!(
+            lines.place(place).is_some_and(|place| place.exact),
+            "{name}: {entry:?}"
+        );
+        if entry.text.starts_with("value ") {
+            own += 1;
+            assert_eq!(value, Some(&entry.text), "{name}: {place}");
+        }
+    }
+    own
+}
+
+#[test]
+fn every_value_of_the_corpus_is_stated_where_it_was_read() -> Result<(), corpus::Fault> {
+    let mut cases = Vec::new();
+    for syntax in doc2einvoice_validation::Syntax::ALL {
+        cases.extend(corpus::cases(syntax)?);
+    }
+    let own = in_shares(&cases, |cases| {
+        cases
+            .iter()
+            .map(|case| assert_stated_where_read(&case.name, &case.xml))
+            .sum::<usize>()
+    });
+    assert!(own.iter().sum::<usize>() > cases.len());
+    Ok(())
+}
+
+/// Of a value stated more than once the first place is named, of an attribute
+/// its own, and the two values of a note name the same one.
+#[test]
+fn a_value_names_the_place_it_is_stated_at() {
+    let read = ubl("<cbc:Note>#AAI#Text</cbc:Note>\
+         <cac:PaymentMeans/>\
+         <cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode></cac:PaymentMeans>\
+         <cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode></cac:PaymentMeans>\
+         <cac:InvoiceLine/><cac:InvoiceLine>\
+         <cbc:InvoicedQuantity unitCode='C62'>2</cbc:InvoicedQuantity></cac:InvoiceLine>");
+    let mut stated: Vec<(u16, Option<&str>)> = read
+        .draft
+        .entries
+        .iter()
+        .map(|entry| (entry.term, entry.stated_at.as_deref()))
+        .collect();
+    stated.sort_unstable();
+    let quantity = "/Invoice[1]/InvoiceLine[2]/InvoicedQuantity[1]";
+    let unit = format!("{quantity}/@unitCode");
+    assert_eq!(
+        stated,
+        [
+            (bt::INVOICE_NOTE_SUBJECT_CODE, Some("/Invoice[1]/Note[1]")),
+            (bt::INVOICE_NOTE, Some("/Invoice[1]/Note[1]")),
+            (
+                bt::PAYMENT_MEANS_TYPE_CODE,
+                Some("/Invoice[1]/PaymentMeans[2]/PaymentMeansCode[1]")
+            ),
+            (bt::INVOICED_QUANTITY, Some(quantity)),
+            (bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, Some(&unit)),
+        ]
+    );
+}
+
 /// What was read, one line for each entry and each value left out.
 fn shown(read: &ReadInvoice) -> Vec<String> {
     let entries = read.draft.entries.iter().map(|entry| {
