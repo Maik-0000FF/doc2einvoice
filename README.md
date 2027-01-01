@@ -31,8 +31,8 @@ stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
   value can be corrected, removed or added, and the form says what still keeps
   the draft from becoming an invoice.
 - **Edit an existing e-invoice.** A draft can be created from an e-invoice as
-  well, an XML file or one embedded in a PDF. The form names what of it the draft
-  does not hold, such as attached files.
+  well, an XML file or one embedded in a PDF. Its attachments are exported with the
+  draft, and the form names what of it the draft does not hold.
 - **Export the e-invoice.** A draft that becomes an invoice is written as an XML
   file in UBL or CII, for EN 16931 or XRechnung, after it passed the validation.
 - **Check an existing e-invoice.** An XML file in UBL or CII, or one embedded in

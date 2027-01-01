@@ -16,18 +16,20 @@
 //! | a value, but no reference              | is missing: one can be given        |
 //! | no value, but fields that are shown    | is missing: the document is empty   |
 //! | nothing but what is set aside          | is deleted with it, and not missing |
-//! | nothing at all                         | is missing: it is not found         |
+//! | nothing at all                         | is missing: it is not found, or the |
+//! |                                        | e-invoice says nothing else of it   |
 
 use std::collections::BTreeSet;
 
 use doc2einvoice_model::{ATTACHED_DOCUMENT_KINDS, BinaryObject, Entry, Invoice, bg, bt};
-use doc2einvoice_syntax::{AttachedFile, contents_of_files};
+use doc2einvoice_syntax::{AttachedFile, FileContent, contents_of_files};
 use doc2einvoice_validation::Profile;
 use serde::Serialize;
 use ts_rs::TS;
 
 use super::session::Held;
 use super::source::InvoiceSource;
+use super::view::listed_text;
 
 /// Why a file attached to the e-invoice does not go into the export.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -38,6 +40,9 @@ pub enum MissingFile {
     NoPlace,
     /// Its supporting document is not found in the draft.
     NotFound,
+    /// The e-invoice says nothing of its supporting document but the file, so that
+    /// the draft has none.
+    OnlyFile,
     /// Every field of its supporting document is empty.
     Emptied,
     /// Its supporting document has no reference (BT-122).
@@ -46,9 +51,12 @@ pub enum MissingFile {
     Incomplete,
     /// The standard does not allow its kind.
     Kind {
-        /// That kind, such as `application/octet-stream`.
+        /// That kind, such as `application/octet-stream`, cut short where it is
+        /// long.
         kind: String,
     },
+    /// It holds nothing.
+    Empty,
     /// Its content cannot be read.
     Damaged,
     /// Its supporting document has another file, and takes one alone.
@@ -93,6 +101,7 @@ pub fn files_of<'a>(invoice: &'a InvoiceSource, held: &Held) -> Vec<FileOf<'a>> 
         .map(|file| {
             let (document, found) = match &file.document {
                 None => (None, Err(Becomes::Missing(MissingFile::NoPlace))),
+                Some(_) if !file.described => (None, Err(Becomes::Missing(MissingFile::OnlyFile))),
                 Some(place) => document_of(place, held),
             };
             let becomes = match found {
@@ -180,15 +189,22 @@ fn has_reference(held: &Held, index: usize) -> bool {
 /// | `a.bin`, `application/octet-stream`             | its kind            |
 /// | `a.pdf`, `Application/PDF`                      | its kind: the rules |
 /// |                                                 | compare it exactly  |
-/// | with a content that is no Base64, or holds none | it is damaged       |
+/// | a name or a kind of a no-break space            | it is incomplete    |
+/// | with no content                                 | it is empty         |
+/// | with a content that is no Base64                | it is damaged       |
 fn reason_of(file: &AttachedFile) -> Option<MissingFile> {
     let (Some(_), Some(kind)) = (&file.name, &file.kind) else {
         return Some(MissingFile::Incomplete);
     };
     if !ATTACHED_DOCUMENT_KINDS.contains(&kind.as_str()) {
-        return Some(MissingFile::Kind { kind: kind.clone() });
+        let kind = listed_text(kind);
+        return Some(MissingFile::Kind { kind });
     }
-    (!file.readable).then_some(MissingFile::Damaged)
+    match file.content {
+        FileContent::Readable => None,
+        FileContent::Empty => Some(MissingFile::Empty),
+        FileContent::Damaged => Some(MissingFile::Damaged),
+    }
 }
 
 /// The invoice a draft becomes, with the files of its e-invoice that go along;
@@ -459,6 +475,12 @@ mod tests {
                 document("B", "b.pdf", ""),
                 document("C", "c.bin", "application/octet-stream"),
                 document("D", "d.pdf", PDF).replace(WRITTEN, "no Base64!"),
+                document("E", "e.pdf", PDF).replace(WRITTEN, " "),
+                document("F", "\u{A0}", PDF),
+                document("", "g.pdf", PDF).replace(
+                    "<cbc:DocumentDescription>described</cbc:DocumentDescription>",
+                    "",
+                ),
             ]
             .concat())?,
         );
@@ -471,9 +493,29 @@ mod tests {
                 MissingFile::Incomplete,
                 MissingFile::Kind { kind },
                 MissingFile::Damaged,
+                MissingFile::Empty,
+                MissingFile::Incomplete,
+                MissingFile::OnlyFile,
             ]
             .map(missing)
         );
+        // None of them keeps the invoice from its export.
+        let service = ValidationService::start()?;
+        let Some(held) = session.held(id) else {
+            unreachable!("not held")
+        };
+        for syntax in [SyntaxKind::Ubl, SyntaxKind::Cii] {
+            let bytes = export::checked(&service, &held, held.revision, syntax, "e.xml");
+            assert!(bytes.is_ok(), "{syntax:?}: {bytes:?}");
+        }
+        // Each is listed with its reason, and counts for no other value.
+        let invoice = held.source.invoice();
+        let list = invoice.map(|invoice| UntakenList::of(invoice, &held));
+        let reasons = list.map(|list| {
+            let listed = list.listed.into_iter();
+            listed.filter_map(|each| each.missing).count()
+        });
+        assert_eq!(reasons, Some(8));
         Ok(())
     }
 

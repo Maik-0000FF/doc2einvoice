@@ -258,7 +258,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     query.trim() === ''
       ? undefined
       : hits.length === 0
-        ? say('draft.pdf.foundNone')
+        ? say('app.noMatches')
         : say('app.position', { at: hitAt + 1, count: hits.length }),
   );
 

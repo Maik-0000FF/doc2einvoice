@@ -47,7 +47,7 @@ pub(super) const CUSTOMIZATION_ID: &str = "cbc:CustomizationID";
 pub(super) const DESCRIPTION: &str = "cbc:Description";
 pub(super) const DESCRIPTION_CODE: &str = "cbc:DescriptionCode";
 pub(super) const DOCUMENT_CURRENCY_CODE: &str = "cbc:DocumentCurrencyCode";
-pub(super) const DOCUMENT_DESCRIPTION: &str = "cbc:DocumentDescription";
+pub(crate) const DOCUMENT_DESCRIPTION: &str = "cbc:DocumentDescription";
 pub(crate) const DOCUMENT_TYPE_CODE: &str = "cbc:DocumentTypeCode";
 pub(super) const DUE_DATE: &str = "cbc:DueDate";
 pub(super) const ELECTRONIC_MAIL: &str = "cbc:ElectronicMail";
@@ -89,7 +89,7 @@ pub(super) const TAX_INCLUSIVE_AMOUNT: &str = "cbc:TaxInclusiveAmount";
 pub(super) const TAX_POINT_DATE: &str = "cbc:TaxPointDate";
 pub(super) const TAXABLE_AMOUNT: &str = "cbc:TaxableAmount";
 pub(super) const TELEPHONE: &str = "cbc:Telephone";
-pub(super) const URI: &str = "cbc:URI";
+pub(crate) const URI: &str = "cbc:URI";
 pub(super) const VALUE: &str = "cbc:Value";
 
 // Aggregate components.

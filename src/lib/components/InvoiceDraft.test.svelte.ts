@@ -142,6 +142,8 @@ const closedDrafts: number[] = [];
 // What the core has of the e-invoice of a draft that is not in it; none where it
 // cannot be asked.
 let untakenAnswer: UntakenList | undefined;
+// Answers given before that one, in order, as a test holds them back.
+const untakenAnswers: Promise<UntakenList>[] = [];
 
 // The XML of the e-invoice of a draft: whether it can be shown, and how often it
 // was asked for.
@@ -197,9 +199,10 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     return statedFails ? Promise.reject(new Error('gone')) : Promise.resolve(statedPlace);
   },
   draftUntaken: (): Promise<UntakenList> =>
-    untakenAnswer === undefined
+    untakenAnswers.shift() ??
+    (untakenAnswer === undefined
       ? Promise.reject(new Error('gone'))
-      : Promise.resolve(untakenAnswer),
+      : Promise.resolve(untakenAnswer)),
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   closeDraft: (draft: number): Promise<void> => {
@@ -1192,6 +1195,69 @@ describe('InvoiceDraft made from an e-invoice', () => {
     button(i18n.t('draft.source.details'))?.click();
     await passed();
     expect(dialog()?.textContent).not.toContain(HOURS);
+  });
+
+  it('asks for the reasons anew once led back to, and keeps the focus at the row', async () => {
+    const file = { place: '/Invoice[1]/File[1]', text: HOURS };
+    const note = { place: '/Invoice[1]/Note[1]', text: 'left out', missing: null };
+    untakenAnswer = { listed: [{ ...file, missing: { reason: 'noReference' } }, note], more: 0 };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    button('Note')?.click();
+    await passed();
+    // Meanwhile the reference was given: the file is exported.
+    untakenAnswer = { listed: [note], more: 0 };
+    await escape(tree());
+    expect(dialog()?.textContent).not.toContain(HOURS);
+    expect(document.activeElement).toBe(button('Note'));
+    // The row led back to is gone itself: the focus stays in the list.
+    button('Note')?.click();
+    await passed();
+    untakenAnswer = { listed: [{ ...file, missing: { reason: 'empty' } }], more: 0 };
+    await escape(tree());
+    expect(document.activeElement).toBe(button('File'));
+  });
+
+  it('finds the row also where the list was opened anew before it is led back to', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    dialog()?.close();
+    await passed();
+    await escape(tree());
+    expect(document.activeElement).toBe(button('Note'));
+  });
+
+  it('shows the last answer, whatever an older request comes to', async () => {
+    let fail: () => void = () => undefined;
+    let answer: (list: UntakenList) => void = () => undefined;
+    untakenAnswers.push(
+      new Promise((_, reject) => {
+        fail = () => {
+          reject(new Error('gone'));
+        };
+      }),
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await openOf('none');
+    const open = async (): Promise<void> => {
+      button(i18n.t('draft.source.details'))?.click();
+      await passed();
+    };
+    await open();
+    dialog()?.close();
+    await passed();
+    await open();
+    fail();
+    await passed();
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    answer({ listed: [{ place: '/Invoice[1]/Note[1]', text: 'late', missing: null }], more: 0 });
+    await passed();
+    expect(dialog()?.textContent).toContain('late');
   });
 
   // The supporting document of a file, with its reference and its description.

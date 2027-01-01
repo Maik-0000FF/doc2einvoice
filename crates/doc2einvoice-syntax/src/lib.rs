@@ -29,7 +29,7 @@ mod xml;
 pub use cii::write as write_cii;
 pub use count::values as count_values;
 pub use error::{Gap, Syntax, WriteError};
-pub use files::{AttachedFile, attached_files, contents_of_files};
+pub use files::{AttachedFile, FileContent, attached_files, contents_of_files};
 pub use lines::{LinePart, parts_of_lines};
 pub use read::{InvoiceDocument, ReadError, ReadInvoice, Untaken, read as read_invoice};
 pub use ubl::{UblDocument, write as write_ubl};

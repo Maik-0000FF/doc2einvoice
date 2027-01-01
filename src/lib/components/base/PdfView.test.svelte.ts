@@ -391,7 +391,7 @@ describe('PdfView searched', () => {
     field.value = 'Total';
     field.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(target.querySelector('.pdf-view__find')?.textContent).toContain('draft.pdf.foundNone');
+    expect(target.querySelector('.pdf-view__find')?.textContent).toContain('app.noMatches');
     field.value = '';
     field.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();

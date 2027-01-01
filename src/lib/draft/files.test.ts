@@ -46,10 +46,12 @@ describe('the files of a draft', () => {
     const reasons: MissingFile[] = [
       { reason: 'noPlace' },
       { reason: 'notFound' },
+      { reason: 'onlyFile' },
       { reason: 'emptied' },
       { reason: 'noReference' },
       { reason: 'incomplete' },
       { reason: 'kind', kind: 'application/zip' },
+      { reason: 'empty' },
       { reason: 'damaged' },
       { reason: 'another' },
       { reason: 'sameName' },

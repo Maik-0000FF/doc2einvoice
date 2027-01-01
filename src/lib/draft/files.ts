@@ -17,10 +17,12 @@ const SUPPORTING_DOCUMENT = 'BG-24';
 const REASONS: Readonly<Record<MissingFile['reason'], MessageKey>> = {
   noPlace: 'draft.file.noPlace',
   notFound: 'draft.file.notFound',
+  onlyFile: 'draft.file.onlyFile',
   emptied: 'draft.file.emptied',
   noReference: 'draft.file.noReference',
   incomplete: 'draft.file.incomplete',
   kind: 'draft.file.kind',
+  empty: 'draft.file.empty',
   damaged: 'draft.file.damaged',
   another: 'draft.file.another',
   sameName: 'draft.file.sameName',

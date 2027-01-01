@@ -389,7 +389,7 @@ impl InvoiceSourceView {
             attachments: files
                 .iter()
                 .filter(missing)
-                .map(|each| each.file.called().to_owned())
+                .map(|each| listed_text(each.file.called()))
                 .collect(),
             document_files: files.iter().filter_map(DocumentFileView::of).collect(),
             others: left_out(invoice, &files)
@@ -425,7 +425,7 @@ impl DocumentFileView {
     fn of(each: &FileOf<'_>) -> Option<Self> {
         Some(Self {
             document: each.document?,
-            name: each.file.called().to_owned(),
+            name: listed_text(each.file.called()),
             missing: match &each.becomes {
                 Becomes::Missing(reason) => Some(reason.clone()),
                 Becomes::Exported | Becomes::Deleted => None,
@@ -433,9 +433,6 @@ impl DocumentFileView {
         })
     }
 }
-
-/// What ends the place of the kind of a file.
-const KIND_OF_FILE: &str = "/@mimeCode";
 
 /// The values of an e-invoice that are neither in its draft nor in the export,
 /// each with what becomes of the file it is or says something of.
@@ -453,15 +450,20 @@ fn left_out<'a>(
     files: &'a [FileOf<'a>],
 ) -> impl Iterator<Item = (&'a Untaken, Option<&'a Becomes>)> {
     invoice.untaken.iter().filter_map(|each| {
-        let said = files.iter().find_map(|of| {
-            let said = each.place.strip_prefix(of.file.place.as_str())?;
-            (said.is_empty() || said.starts_with("/@")).then_some((said, &of.becomes))
+        let of = files.iter().find(|of| {
+            let said = each.place.strip_prefix(of.file.place.as_str());
+            said.is_some_and(|said| said.is_empty() || said.starts_with("/@"))
         });
-        match said {
-            None => Some((each, None)),
-            Some((_, Becomes::Deleted) | ("" | KIND_OF_FILE, Becomes::Exported)) => None,
-            Some((_, becomes)) => Some((each, Some(becomes))),
-        }
+        let Some(FileOf { file, becomes, .. }) = of else {
+            return Some((each, None));
+        };
+        let exported = each.place == file.place || file.states_kind_at(&each.place);
+        let gone = match becomes {
+            Becomes::Deleted => true,
+            Becomes::Exported => exported,
+            Becomes::Missing(_) => false,
+        };
+        (!gone).then_some((each, Some(becomes)))
     })
 }
 
@@ -521,7 +523,7 @@ const CUT: char = '…';
 
 /// A text as it is listed, cut short where it is longer than
 /// [`LONGEST_LISTED`].
-fn listed_text(text: &str) -> String {
+pub(super) fn listed_text(text: &str) -> String {
     match text.char_indices().nth(LONGEST_LISTED) {
         Some((end, _)) => format!("{}{CUT}", &text[..end]),
         None => text.to_owned(),

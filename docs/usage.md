@@ -113,9 +113,13 @@ e-invoice the draft does not hold:
 
 Attachments are exported with the supporting document they belong to, as the
 e-invoice holds them. The form names them there, and deleting the document deletes
-them with it. Not exported are attachments the standard has no place for, as those
-of an invoice line, those of a file type it does not allow, and under XRechnung a
-second one of the same name.
+them with it. An attachment is not exported, among other things, where
+
+- its document has no reference (BT-122): enter one, and it is exported,
+- the standard has no place for it, as at an invoice line,
+- the standard does not allow its file type,
+- its document holds another attachment already, or under XRechnung another
+  attachment has the same name.
 
 The whole e-invoice is kept in the draft file. An e-invoice of more than 20 000
 values, or with very long texts, can be checked, but no draft is created from it.

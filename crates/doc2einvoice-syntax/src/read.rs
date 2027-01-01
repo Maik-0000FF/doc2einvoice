@@ -832,7 +832,8 @@ impl Reader<'_> {
     }
 
     /// Notes the files attached where the standard has no term for one, as at a
-    /// line, so that they are named as the others are.
+    /// line, and those that are named but empty, so that they are named as the
+    /// others are.
     fn attach_others(&mut self, root: Node) {
         let named = self.document.embedded_file();
         let local = named.split_once(':').map(|(_, local)| local);
@@ -842,7 +843,10 @@ impl Reader<'_> {
             .filter(|node| self.xot.is_element(*node))
             .filter(|node| local == Some(name_of(self.xot, *node).0))
             .filter(|node| !self.attached.contains_key(node) && !self.claimed.contains(node))
-            .filter(|node| value_of(self.xot, *node).is_some())
+            .filter(|node| {
+                let said = |name| self.attribute(*node, name).is_some();
+                value_of(self.xot, *node).is_some() || said(FILENAME) || said(MIME_CODE)
+            })
             .collect();
         for file in files {
             self.attach(file);
@@ -979,7 +983,9 @@ impl Reader<'_> {
                 if self.claimed.contains(&node) {
                     continue;
                 }
-                let Some(value) = value_of(self.xot, node) else {
+                // A file that is empty is told by its name all the same.
+                let value = value_of(self.xot, node);
+                let Some(value) = value.or_else(|| self.attached.get(&node).cloned()) else {
                     continue;
                 };
                 let (name, namespace) = name_of(self.xot, node);

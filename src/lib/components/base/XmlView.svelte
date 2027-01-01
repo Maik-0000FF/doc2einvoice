@@ -181,7 +181,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : searchFailed
         ? say('xml.searchFailed')
         : found.count === 0
-          ? say('draft.pdf.foundNone')
+          ? say('app.noMatches')
           : say('app.position', { at: hitAt + 1, count: counted }),
   );
 

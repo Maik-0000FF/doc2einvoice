@@ -248,7 +248,7 @@ describe('an XML of many lines', () => {
     await settled();
     await userEvent.keyboard('9000');
     // Nothing is said before it was searched.
-    expect(target.textContent).not.toContain(i18n.t('draft.pdf.foundNone'));
+    expect(target.textContent).not.toContain(i18n.t('app.noMatches'));
     await searchedFor();
     // The document is searched once the typing pauses, not for each letter.
     expect(searched).toEqual(['9000']);
@@ -334,7 +334,7 @@ describe('a search', () => {
     await userEvent.keyboard('1');
     await searchedFor();
     expect(target.textContent).toContain(i18n.t('xml.searchFailed'));
-    expect(target.textContent).not.toContain(i18n.t('draft.pdf.foundNone'));
+    expect(target.textContent).not.toContain(i18n.t('app.noMatches'));
   });
 
   it('stays at the hit stepped to last, though one before it opens later', async () => {

@@ -3,8 +3,9 @@
 /**
  * Why a file attached to the e-invoice does not go into the export.
  */
-export type MissingFile = { "reason": "noPlace" } | { "reason": "notFound" } | { "reason": "emptied" } | { "reason": "noReference" } | { "reason": "incomplete" } | { "reason": "kind", 
+export type MissingFile = { "reason": "noPlace" } | { "reason": "notFound" } | { "reason": "onlyFile" } | { "reason": "emptied" } | { "reason": "noReference" } | { "reason": "incomplete" } | { "reason": "kind", 
 /**
- * That kind, such as `application/octet-stream`.
+ * That kind, such as `application/octet-stream`, cut short where it is
+ * long.
  */
-kind: string, } | { "reason": "damaged" } | { "reason": "another" } | { "reason": "sameName" };
+kind: string, } | { "reason": "empty" } | { "reason": "damaged" } | { "reason": "another" } | { "reason": "sameName" };

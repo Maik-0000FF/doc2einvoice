@@ -104,7 +104,7 @@ pub(super) const INFORMATION: &str = "ram:Information";
 pub(super) const INVOICE_CURRENCY_CODE: &str = "ram:InvoiceCurrencyCode";
 pub(super) const INVOICE_REFERENCED_DOCUMENT: &str = "ram:InvoiceReferencedDocument";
 pub(super) const ISSUE_DATE_TIME: &str = "ram:IssueDateTime";
-pub(super) const ISSUER_ASSIGNED_ID: &str = "ram:IssuerAssignedID";
+pub(crate) const ISSUER_ASSIGNED_ID: &str = "ram:IssuerAssignedID";
 pub(crate) const LINE_ID: &str = "ram:LineID";
 /// The line a line is a part of, which the extensions of the standard know; it
 /// is only read.
@@ -113,7 +113,7 @@ pub(super) const LINE_ONE: &str = "ram:LineOne";
 pub(super) const LINE_THREE: &str = "ram:LineThree";
 pub(super) const LINE_TOTAL_AMOUNT: &str = "ram:LineTotalAmount";
 pub(super) const LINE_TWO: &str = "ram:LineTwo";
-pub(super) const NAME: &str = "ram:Name";
+pub(crate) const NAME: &str = "ram:Name";
 pub(crate) const NET_PRICE_PRODUCT_TRADE_PRICE: &str = "ram:NetPriceProductTradePrice";
 pub(super) const OCCURRENCE_DATE_TIME: &str = "ram:OccurrenceDateTime";
 pub(super) const ORIGIN_TRADE_COUNTRY: &str = "ram:OriginTradeCountry";
@@ -169,7 +169,7 @@ pub(super) const TELEPHONE_UNIVERSAL_COMMUNICATION: &str = "ram:TelephoneUnivers
 pub(super) const TOTAL_PREPAID_AMOUNT: &str = "ram:TotalPrepaidAmount";
 pub(super) const TRADING_BUSINESS_NAME: &str = "ram:TradingBusinessName";
 pub(crate) const TYPE_CODE: &str = "ram:TypeCode";
-pub(super) const URI_ID: &str = "ram:URIID";
+pub(crate) const URI_ID: &str = "ram:URIID";
 pub(super) const URI_UNIVERSAL_COMMUNICATION: &str = "ram:URIUniversalCommunication";
 pub(super) const VALUE: &str = "ram:Value";
 
