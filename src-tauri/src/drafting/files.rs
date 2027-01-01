@@ -511,11 +511,16 @@ mod tests {
         // Each is listed with its reason, and counts for no other value.
         let invoice = held.source.invoice();
         let list = invoice.map(|invoice| UntakenList::of(invoice, &held));
-        let reasons = list.map(|list| {
+        let called = list.map(|list| {
             let listed = list.listed.into_iter();
-            listed.filter_map(|each| each.missing).count()
+            let files = listed.filter(|each| each.missing.is_some());
+            files.map(|each| each.text).collect::<Vec<_>>()
         });
-        assert_eq!(reasons, Some(8));
+        // Each is called as the note calls it: one without a name by its kind.
+        let names = [
+            "k.pdf", PDF, "b.pdf", "c.bin", "d.pdf", "e.pdf", PDF, "g.pdf",
+        ];
+        assert_eq!(called, Some(names.map(str::to_owned).to_vec()));
         Ok(())
     }
 

@@ -866,9 +866,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     back?.go();
   }
 
+  // The way back to the list made last, as long as there is a list: with the note
+  // of the e-invoice gone, as once its last missing file is exported, the button
+  // would lead nowhere.
+  let listWay = $state.raw<WayBack>();
+  $effect(() => {
+    if (madeOf === undefined && listWay !== undefined && lead.back === listWay) {
+      lead.forget();
+    }
+  });
+
   /** The way back to the list of what the draft does not hold, at a row. */
   function toList(toRow: () => void): WayBack {
-    return {
+    listWay = {
       label: 'draft.document.back',
       hint: 'draft.document.backHint',
       go: () => {
@@ -882,6 +892,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         toRow();
       },
     };
+    return listWay;
   }
 
   /** Leads from a field to where the e-invoice states a value read there. */

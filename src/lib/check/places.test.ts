@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { namesOfPlaces, placeNames, withAttribute } from './places.ts';
+import { keysOfPlaces, namesOfPlaces, placeNames, withAttribute } from './places.ts';
 
 // The table of placeNames, row by row.
 it.each([
@@ -67,4 +67,12 @@ it.each([
   [undefined, '/', undefined],
 ])('names the attribute with %s at %s', (name, location, whole) => {
   expect(withAttribute(name, location)).toBe(whole);
+});
+
+// The table of keysOfPlaces (places.ts), row by row.
+describe('keysOfPlaces', () => {
+  it('tells places of one name apart by their count', () => {
+    expect(keysOfPlaces(['/a[1]', '/b[1]'])).toEqual(['/a[1] 1', '/b[1] 1']);
+    expect(keysOfPlaces(['/a[1]', '/a[1]'])).toEqual(['/a[1] 1', '/a[1] 2']);
+  });
 });

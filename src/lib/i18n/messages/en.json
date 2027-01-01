@@ -363,6 +363,7 @@
   "draft.source.title": "Details not taken over",
   "draft.source.kept": "These details are in the e-invoice, but not in the draft. The whole e-invoice is kept in the draft file.",
   "draft.source.value": "Value",
+  "draft.source.nothing": "No details are missing any more.",
   "draft.source.loading": "Loading the details …",
   "draft.source.failed": "The details cannot be shown.",
   "draft.source.more": "Further details not listed here: {count}.",

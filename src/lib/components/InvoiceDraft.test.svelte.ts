@@ -1219,6 +1219,64 @@ describe('InvoiceDraft made from an e-invoice', () => {
     expect(document.activeElement).toBe(button('File'));
   });
 
+  it('lists two values at places of one name, and leads back to the one pressed', async () => {
+    const at = { place: '/Invoice[1]/E[1]/P[1]', missing: null };
+    untakenAnswer = {
+      listed: [
+        { ...at, text: 'first' },
+        { ...at, text: 'second' },
+      ],
+      more: 0,
+    };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    const buttons = (): HTMLButtonElement[] => [
+      ...(dialog()?.querySelectorAll<HTMLButtonElement>('table button') ?? []),
+    ];
+    expect(dialog()?.textContent).toContain('second');
+    expect(buttons()).toHaveLength(2);
+    buttons()[1]?.click();
+    await passed();
+    await escape(tree());
+    expect(document.activeElement).toBe(buttons()[1]);
+  });
+
+  it('says that nothing is missing any more, with the focus in the dialog', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    untakenAnswer = { listed: [], more: 0 };
+    await escape(tree());
+    expect(dialog()?.textContent).toContain(i18n.t('draft.source.nothing'));
+    expect(dialog()?.querySelector('table')).toBeNull();
+    expect(dialog()?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('leads back to the list no more once there is nothing to say of it', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    expect(backButton()).not.toBeNull();
+    const outcome = drafted(1, 0, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    outcome.draft.revision += 1;
+    outcome.draft.pdf = 'none';
+    outcome.draft.madeFromInvoice = {
+      attachments: [],
+      documentFiles: [],
+      others: 0,
+      specification: null,
+      test: false,
+      groupingLines: [],
+    };
+    changed = { kind: 'changed', draft: outcome.draft };
+    await component?.undo();
+    await passed();
+    expect(target.querySelector('.draft__source')).toBeNull();
+    expect(backButton()).toBeNull();
+  });
+
   it('finds the row also where the list was opened anew before it is led back to', async () => {
     await openOf('none');
     await leadIntoXml();

@@ -363,6 +363,7 @@
   "draft.source.title": "Nicht übernommene Angaben",
   "draft.source.kept": "Diese Angaben stehen in der E-Rechnung, aber nicht im Entwurf. Die E-Rechnung bleibt vollständig in der Entwurfsdatei gespeichert.",
   "draft.source.value": "Wert",
+  "draft.source.nothing": "Es fehlen keine Angaben mehr.",
   "draft.source.loading": "Die Angaben werden geladen …",
   "draft.source.failed": "Die Angaben können nicht angezeigt werden.",
   "draft.source.more": "Weitere, hier nicht aufgeführte Angaben: {count}.",

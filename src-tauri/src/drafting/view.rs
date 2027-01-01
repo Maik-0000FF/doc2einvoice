@@ -396,7 +396,7 @@ impl InvoiceSourceView {
                 .filter(|(each, of)| {
                     !each.is_test_mark()
                         && !each.names_whole_line()
-                        && !matches!(of, Some(Becomes::Missing(_)))
+                        && !of.is_some_and(|of| matches!(of.becomes, Becomes::Missing(_)))
                 })
                 .count(),
             specification: invoice
@@ -435,7 +435,7 @@ impl DocumentFileView {
 }
 
 /// The values of an e-invoice that are neither in its draft nor in the export,
-/// each with what becomes of the file it is or says something of.
+/// each with the file it is or says something of.
 ///
 /// | The value                                  | Left out                     |
 /// |--------------------------------------------|------------------------------|
@@ -448,22 +448,23 @@ impl DocumentFileView {
 fn left_out<'a>(
     invoice: &'a InvoiceSource,
     files: &'a [FileOf<'a>],
-) -> impl Iterator<Item = (&'a Untaken, Option<&'a Becomes>)> {
+) -> impl Iterator<Item = (&'a Untaken, Option<&'a FileOf<'a>>)> {
     invoice.untaken.iter().filter_map(|each| {
         let of = files.iter().find(|of| {
             let said = each.place.strip_prefix(of.file.place.as_str());
             said.is_some_and(|said| said.is_empty() || said.starts_with("/@"))
         });
-        let Some(FileOf { file, becomes, .. }) = of else {
+        let Some(of) = of else {
             return Some((each, None));
         };
+        let FileOf { file, becomes, .. } = of;
         let exported = each.place == file.place || file.states_kind_at(&each.place);
         let gone = match becomes {
             Becomes::Deleted => true,
             Becomes::Exported => exported,
             Becomes::Missing(_) => false,
         };
-        (!gone).then_some((each, Some(becomes)))
+        (!gone).then_some((each, Some(of)))
     })
 }
 
@@ -567,13 +568,17 @@ impl UntakenList {
         let listed = left
             .by_ref()
             .take(MOST_UNTAKEN_LISTED)
-            .map(|(each, of)| UntakenView {
-                place: each.place.clone(),
-                text: listed_text(&each.text),
-                missing: match of {
-                    Some(Becomes::Missing(reason)) if each.term.is_some() => Some(reason.clone()),
-                    _ => None,
-                },
+            .map(|(each, of)| {
+                // The file itself, not what is said of it.
+                let itself = of.filter(|of| of.file.place == each.place);
+                UntakenView {
+                    place: each.place.clone(),
+                    text: listed_text(itself.map_or(&each.text, |of| of.file.called())),
+                    missing: match itself.map(|of| &of.becomes) {
+                        Some(Becomes::Missing(reason)) => Some(reason.clone()),
+                        _ => None,
+                    },
+                }
             })
             .collect();
         Self {

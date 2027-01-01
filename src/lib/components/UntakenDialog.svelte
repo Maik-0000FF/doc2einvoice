@@ -12,6 +12,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ------------------- | ---------------------------------------------- |
   // | not answered yet    | that it is loaded                              |
   // | answered            | a table, and how many more there are           |
+  // | answered, nothing   | that nothing is missing any more               |
+  // | is missing          |                                                |
   // | cannot be asked for | that it cannot be shown; asked again when the  |
   // |                     | dialog is opened the next time                 |
   //
@@ -20,7 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { tick } from 'svelte';
 
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
-  import { namesOfPlaces, withAttribute } from '#lib/check/places.ts';
+  import { keysOfPlaces, namesOfPlaces, withAttribute } from '#lib/check/places.ts';
   import { missingMessage } from '#lib/draft/files.ts';
   import type { MissingFile } from '#lib/ipc/bindings/MissingFile.ts';
   import { documentXmlRepeated } from '#lib/ipc/document-xml.ts';
@@ -44,6 +46,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** A value left out, as the names of places take it. */
   interface Row {
+    /** What tells the row from the others: its place, and which of that it is. */
+    readonly key: string;
     readonly location: string;
     readonly text: string;
     /** Of an attached file, why it is not exported. */
@@ -61,7 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let failed = $state(false);
   // The number of the last time the list was asked for.
   let asked = 0;
-  let list = $state<HTMLElement>();
+  let content = $state<HTMLElement>();
 
   /** Opens the dialog. */
   export function show(): void {
@@ -82,7 +86,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (own !== asked) {
         return;
       }
-      rows = answer.listed.map(({ place, text, missing }) => ({ location: place, text, missing }));
+      const keys = keysOfPlaces(answer.listed.map(({ place }) => place));
+      rows = answer.listed.map(({ place, text, missing }, at) => ({
+        key: keys[at] ?? place,
+        location: place,
+        text,
+        missing,
+      }));
       ({ more } = answer);
     } catch {
       // That of an older request says nothing of the later one.
@@ -94,7 +104,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await tick();
     // The row led back to is listed no more, and the focus went with it.
     if (open && document.activeElement === document.body) {
-      list?.querySelector('button')?.focus();
+      const button = content?.querySelector<HTMLElement>('button');
+      (button ?? content?.closest('dialog'))?.focus();
     }
     const several = await documentXmlRepeated(
       draft,
@@ -145,17 +156,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   wide
   onfocusfirst={() => toRow?.()}
 >
-  <Note tone="text" spaced>{i18n.t('draft.source.kept')}</Note>
-  {#if failed}
-    <Note tone="danger" role="alert">{i18n.t('draft.source.failed')}</Note>
-  {:else if rows === undefined}
-    <Note role="status">{i18n.t('draft.source.loading')}</Note>
-  {:else}
-    <div bind:this={list}>
-      <Table {columns} {rows} key={(row: Row) => row.location} />
-    </div>
-    {#if more > 0}
-      <Note>{i18n.t('draft.source.more', { count: more })}</Note>
+  <div bind:this={content}>
+    {#if failed}
+      <Note tone="danger" role="alert">{i18n.t('draft.source.failed')}</Note>
+    {:else if rows === undefined}
+      <Note role="status">{i18n.t('draft.source.loading')}</Note>
+    {:else if rows.length === 0}
+      <Note tone="text" role="status">{i18n.t('draft.source.nothing')}</Note>
+    {:else}
+      <Note tone="text" spaced>{i18n.t('draft.source.kept')}</Note>
+      <Table {columns} {rows} key={(row: Row) => row.key} />
+      {#if more > 0}
+        <Note>{i18n.t('draft.source.more', { count: more })}</Note>
+      {/if}
     {/if}
-  {/if}
+  </div>
 </Dialog>
