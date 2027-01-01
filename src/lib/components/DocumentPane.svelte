@@ -68,6 +68,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { pixelsOf, type SplitAxis } from './base/split.ts';
   import SplitViews from './base/SplitViews.svelte';
   import XmlView from './base/XmlView.svelte';
+  import type { WayBack } from './document-lead.svelte.ts';
 
   let {
     id,
@@ -79,9 +80,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onview,
     onxml,
     askPages,
+    back,
     onback,
-    backLabel,
-    backHint,
     pane,
     dockTools,
     stood = $bindable(),
@@ -105,11 +105,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onxml: () => Promise<void>;
     /** The sizes of the pages of the PDF; null where they cannot be shown. */
     askPages: () => Promise<readonly CheckPage[] | null>;
-    /** Leads back to where the XML was looked at from, if it was led to. */
-    onback: (() => void) | undefined;
-    /** The name of the button that does, and what its hint says. */
-    backLabel: string;
-    backHint: string;
+    /** What leads back to where the XML was looked at from, if it was led to. */
+    back: WayBack | undefined;
+    /** Leads back there. */
+    onback: () => void;
     /** How the pane stands beside the work. */
     pane: DockedPane;
     /** What moves and folds the pane. */
@@ -332,12 +331,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     middleWhole
   >
     {#snippet tools()}
-      {#if onback !== undefined}
+      {#if back !== undefined}
         <Button
           bind:this={backButton}
           icon={CornerUpLeft}
-          label={backLabel}
-          hint={{ text: backHint, keys: keysOf(BACK, say, MAC_OS) }}
+          label={i18n.t(back.label)}
+          hint={{ text: i18n.t(back.hint), keys: keysOf(BACK, say, MAC_OS) }}
           onclick={onback}
         />
       {/if}
@@ -372,7 +371,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       search={(asked: string) => documentXmlSearch(id, asked)}
       copy={(from: XmlPosition, to: XmlPosition) => documentXmlCopy(id, from, to)}
       {say}
-      {onback}
+      onback={back === undefined ? undefined : onback}
     >
       {#snippet head(viewTools: Snippet)}
         {@render xmlHead(viewTools)}

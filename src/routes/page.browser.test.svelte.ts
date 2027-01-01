@@ -69,6 +69,7 @@ import {
   CLOSE_DRAFT_COMMAND,
   DRAFT_ASKED_COMMAND,
   DRAFT_CHECKED_COMMAND,
+  DRAFT_STATED_PLACE_COMMAND,
   DRAFT_UNTAKEN_COMMAND,
   DRAFT_INVOICE_COMMAND,
   RELEASE_DOCUMENTS_COMMAND,
@@ -245,6 +246,8 @@ function checkOf(fileName: string, findings: number): InvoiceCheck {
 const toOpen: (DraftOutcome | CheckOutcome)[] = [];
 // What of the e-invoice of a draft is not in it.
 let untaken: UntakenList = { listed: [], more: 0 };
+// Where its e-invoice states a value of a field.
+const STATED_AT = '/Invoice[1]/ID[1]';
 // The drafts it holds, by their identifiers.
 let drafts: Record<number, InvoiceDraft> = {};
 // Whether it asks whether the history is saved, where it is not told.
@@ -286,6 +289,9 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return { line: 2, exact: true };
     case DRAFT_UNTAKEN_COMMAND:
       return untaken;
+    case DRAFT_STATED_PLACE_COMMAND:
+      done.push(`stated ${String(args?.['term'])} ${String(args?.['value'])}`);
+      return STATED_AT;
     case DRAFT_CHECKED_COMMAND:
       done.push(`${command} ${String(args?.['check'])}`);
       return toOpen.shift() ?? { kind: 'cancelled' };
@@ -428,8 +434,14 @@ async function press(text: string): Promise<void> {
 async function openDraft(unfolded = true): Promise<void> {
   await userEvent.keyboard('{Control>}o{/Control}');
   await settled();
-  // The rows of the form start closed; most tests look at the fields.
-  while (unfolded) {
+  if (unfolded) {
+    await unfold();
+  }
+}
+
+/** Opens every row of the form: they start closed, and most tests look at the fields. */
+async function unfold(): Promise<void> {
+  for (;;) {
     const closed = document.querySelector<HTMLElement>(
       '[role="tabpanel"]:not([inert]) [data-row][aria-expanded="false"]',
     );
@@ -1373,6 +1385,172 @@ describe('a PDF that holds an e-invoice', () => {
     expect(views?.right ?? Infinity).toBeLessThanOrEqual(tools?.left ?? 0);
   });
 
+  // A field whose value the e-invoice states, one typed by the user, and one in
+  // a row of its own.
+  const statedSlot = (number: number, part: Partial<DraftSlot> = {}): DraftSlot => {
+    const term = { identifier: `BT-${String(number)}`, dataType: 'text' } as const;
+    return {
+      ...SLOT,
+      number,
+      term,
+      entries: [
+        {
+          number,
+          term,
+          within: [],
+          text: `value ${String(number)}`,
+          scheme: null,
+          origin: 'invoice',
+          location: null,
+          stated: true,
+        },
+      ],
+      ...part,
+    };
+  };
+  const SELLER_ROW = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const fieldOf = (number: number): HTMLElement => {
+    const field = [...document.querySelectorAll<HTMLElement>('.draft__form .field')].find(
+      (each) => each.querySelector('.field__identifier')?.textContent === `BT-${String(number)}`,
+    );
+    if (field === undefined) {
+      throw new Error(`no field of BT-${String(number)}`);
+    }
+    return field;
+  };
+  const controlIn = (number: number): HTMLElement =>
+    fieldOf(number).querySelector<HTMLElement>('input, textarea') ?? document.body;
+  const showIn = (number: number): HTMLElement | null =>
+    fieldOf(number).querySelector(
+      `button[aria-label="${i18n.t('check.xml.showPlace', { place: `BT-${String(number)} ${i18n.termName(`BT-${String(number)}`)}` })}"]`,
+    );
+
+  it('is led to from a field by F4, a text typed there taken first, and back', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ slots: [statedSlot(1)] });
+    await unfold();
+    await userEvent.click(controlIn(1));
+    await userEvent.keyboard('7{F4}');
+    await settled();
+    expect(done).toContain('stated 1 0');
+    expect(done).toContain(`place ${STATED_AT}`);
+    expect(calls).toContain(SET_DRAFT_VALUE_COMMAND);
+    expect(document.activeElement).toBe(shownTree());
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+  });
+
+  it('leaves a search of the form as it was on the way back to a field it shows', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ slots: [statedSlot(1)] });
+    await unfold();
+    await userEvent.click(controlIn(1));
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    await userEvent.keyboard(i18n.termName('BT-1'));
+    await settled();
+    const searched = document.activeElement;
+    expect(searched instanceof HTMLInputElement ? searched.value : '').toBe(i18n.termName('BT-1'));
+    showIn(1)?.click();
+    await settled();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+    expect(searched instanceof HTMLInputElement ? searched.value : '').toBe(i18n.termName('BT-1'));
+  });
+
+  it('gives way to the form on the way back in a narrow window', async () => {
+    settings.show({ draftView: 'xml' });
+    // Without room for the form and the XML beside each other.
+    const NARROW = 700;
+    await page.viewport(NARROW, WINDOW_HEIGHT);
+    await openOriginal({ slots: [statedSlot(1)] });
+    await unfold();
+    await userEvent.click(controlIn(1));
+    await userEvent.keyboard('{F4}');
+    await settled();
+    expect(document.activeElement).toBe(shownTree());
+    const shown = (): boolean => controlIn(1).closest('.dock__pane--folded') === null;
+    expect(shown(), 'the form beside the XML').toBe(false);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+    expect(shown()).toBe(true);
+  });
+
+  it('is led to by a quiet button that stands level with the others', async () => {
+    settings.show({ draftView: 'xml' });
+    const changed = statedSlot(1);
+    const typed = changed.entries.map((entry) => ({
+      ...entry,
+      origin: 'user' as const,
+      stated: false,
+    }));
+    await openOriginal({
+      slots: [
+        { ...changed, entries: typed, read: changed.entries },
+        statedSlot(2, { entries: typed }),
+      ],
+    });
+    await unfold();
+    const show = showIn(1);
+    const buttons = [...fieldOf(1).querySelectorAll<HTMLElement>('.draft__actions button')];
+    // To look, to bring back, to delete.
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0]).toBe(show);
+    const [first, ...others] = buttons.map((each) => each.getBoundingClientRect());
+    for (const other of others) {
+      expect(other.top).toBeCloseTo(first?.top ?? 0, 0);
+      expect(other.height).toBeCloseTo(first?.height ?? 0, 0);
+    }
+    expect(show === null ? '' : getComputedStyle(show).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(showIn(2)).toBeNull();
+    // Nothing moves as the pointer comes to it.
+    const before = controlIn(1).getBoundingClientRect().width;
+    await userEvent.hover(show ?? document.body);
+    expect(controlIn(1).getBoundingClientRect().width).toBe(before);
+  });
+
+  it('leads back to a field in a row folded meanwhile, and to one a filter hides', async () => {
+    settings.show({ draftView: 'xml' });
+    const inRow = statedSlot(27, { path: [SELLER_ROW] });
+    await openOriginal({ slots: [statedSlot(1, { problems: ['blank'] }), inRow] });
+    const row = (): HTMLElement | null =>
+      [...document.querySelectorAll<HTMLElement>('[data-row]')].find((each) =>
+        each.textContent.includes(i18n.groupName('BG-4')),
+      ) ?? null;
+    const isOpen = (): boolean => row()?.getAttribute('aria-expanded') === 'true';
+    if (!isOpen()) {
+      row()?.click();
+      await settled();
+    }
+    showIn(27)?.click();
+    await settled();
+    row()?.click();
+    await settled();
+    expect(isOpen()).toBe(false);
+    shownTree()?.focus();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(27).contains(document.activeElement)).toBe(true);
+
+    showIn(27)?.click();
+    await settled();
+    await userEvent.keyboard('{Control>}{Shift>}l{/Shift}{/Control}');
+    await settled();
+    [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((each) => each.textContent.includes(i18n.t('draft.filter.problems')))
+      ?.click();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.querySelector('.draft__form')?.textContent).not.toContain('BT-27');
+    shownTree()?.focus();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(27).contains(document.activeElement)).toBe(true);
+  });
+
   it('has the focus on "Details" once the list led back to by its button is closed', async () => {
     settings.show({ draftView: 'xml' });
     untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x' }], more: 0 };
@@ -1518,7 +1696,18 @@ describe('the rows of the form', () => {
     entries:
       text === ''
         ? []
-        : [{ number, term: null, within: [], text, scheme: null, origin: 'rule', location: null }],
+        : [
+            {
+              number,
+              term: null,
+              within: [],
+              text,
+              scheme: null,
+              origin: 'rule',
+              location: null,
+              stated: false,
+            },
+          ],
     ...(text === '' ? { problems: ['missing' as const], requirement: 'required' as const } : {}),
   });
   const SLOTS = [
@@ -2743,6 +2932,7 @@ describe('what was read, said below a field', () => {
       scheme: null,
       origin: 'rule',
       location: null,
+      stated: false,
     });
     const heights: number[] = [];
     // Untouched, and emptied or replaced where a value was read.
@@ -2781,6 +2971,7 @@ describe('the menu of an origin in the status bar', () => {
           scheme: null,
           origin: 'rule',
           location: null,
+          stated: false,
         },
       ],
     };
@@ -2877,6 +3068,7 @@ describe('the values read beside a field', () => {
       scheme: null,
       origin,
       location: null,
+      stated: false,
     });
     const changed: DraftSlot = {
       ...SLOT,
@@ -2977,6 +3169,7 @@ describe('a field whose value is missing or wrong', () => {
       scheme: null,
       origin: 'user' as const,
       location: null,
+      stated: false,
     };
     const { field } = await drawn({ ...SLOT, entries: [given], requirement: 'required' });
 
@@ -2992,6 +3185,7 @@ describe('a field whose value is missing or wrong', () => {
       scheme: null,
       origin: 'user' as const,
       location: null,
+      stated: false,
     };
     const { field } = await drawn({ ...SLOT, entries: [typed], problems: ['notADate'] });
 

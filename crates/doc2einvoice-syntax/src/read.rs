@@ -452,8 +452,8 @@ pub struct ReadInvoice {
 /// the place the document states it at: of one stated more than once the first,
 /// but of the quantity of a price that at the net price. A place is named by local
 /// names, so that it does not tell two elements of one name apart that stand
-/// beside each other in different namespaces, which no schema of an invoice
-/// allows.
+/// beside each other in different namespaces. The schemas allow that within the
+/// extensions of UBL alone, where no value of a draft stands.
 ///
 /// | In the document                         | Read as                          |
 /// |-----------------------------------------|----------------------------------|

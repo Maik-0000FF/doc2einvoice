@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // What leads from the work into the document beside it and back again: from a
-// finding of a check, or from a value a draft does not hold, to its place in the
-// XML (DocumentPane.svelte). The XML is asked for once, at the first need.
+// finding of a check, from a value a draft does not hold, or from a field of a
+// draft, to its place in the XML (DocumentPane.svelte). The XML is asked for
+// once, at the first need.
 //
 // | Done                                    | Afterwards                     |
 // | --------------------------------------- | ------------------------------ |
@@ -22,6 +23,7 @@
 
 import { tick } from 'svelte';
 
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
 import { documentXml, documentXmlPlace } from '#lib/ipc/document-xml.ts';
 
@@ -44,6 +46,16 @@ export const documentLeast = (hasPdf: boolean): { across: string; down: string }
   down: 'var(--xml-pane-min-height)',
 });
 
+/** What leads back to where a place was shown from. */
+export interface WayBack {
+  /** What the button that leads back says, such as "Back to the list". */
+  readonly label: MessageKey;
+  /** What it does, for its hint. */
+  readonly hint: MessageKey;
+  /** Leads back, and gives the focus to what stands for it where it is gone. */
+  readonly go: () => void;
+}
+
 /** The work a document stands beside. */
 export interface LeadOwner {
   /** The identifier the core holds the document by. */
@@ -60,7 +72,7 @@ export class DocumentLead {
   /** How far the XML has the place looked at last, where it does not have it. */
   missed = $state<'around' | 'none'>();
   /** What leads back to where the last place was shown from. */
-  back = $state.raw<() => void>();
+  back = $state.raw<WayBack>();
 
   readonly #owner: LeadOwner;
   #asked: Promise<void> | undefined;
@@ -89,8 +101,11 @@ export class DocumentLead {
     await this.pane?.openSearch(byPointer);
   }
 
-  /** Leads to a place of the XML; `back` leads back from there. */
-  async show(location: string, back: () => void): Promise<void> {
+  /**
+   * Leads to a place of the XML, which may still be asked for; none found is told
+   * as one the XML does not have. `back` leads back from there.
+   */
+  async show(location: string | Promise<string | null>, back: WayBack): Promise<void> {
     this.back = back;
     this.missed = undefined;
     // The pane first: a large XML takes a while, and is waited for there.
@@ -99,7 +114,9 @@ export class DocumentLead {
     await this.pane?.showXml();
     await this.ask();
     await tick();
-    const place = await documentXmlPlace(this.#owner.id(), location).catch(() => null);
+    const place = await Promise.resolve(location)
+      .then((named) => (named === null ? null : documentXmlPlace(this.#owner.id(), named)))
+      .catch(() => null);
     // Another place was asked for meanwhile, or this one is forgotten.
     if (this.back !== back || this.xml?.kind !== 'lines') {
       return;

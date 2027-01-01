@@ -9,6 +9,7 @@ import type { HoldsInvoiceDraft } from './bindings/HoldsInvoiceDraft.ts';
 import type { OpenElsewhereAnswer } from './bindings/OpenElsewhereAnswer.ts';
 import type { SaveOutcome } from './bindings/SaveOutcome.ts';
 import type { UntakenList } from './bindings/UntakenList.ts';
+import type { DraftPlace } from './edit-draft.ts';
 
 /** A draft file another window holds, as the core names it and its holder. */
 export type OpenElsewhere = Extract<DraftOutcome, { kind: 'openElsewhere' }>;
@@ -31,6 +32,7 @@ export const ANSWER_OPEN_ELSEWHERE_COMMAND = 'answer_open_elsewhere';
 export const DRAFT_ASKED_COMMAND = 'draft_asked';
 export const DRAFT_CHECKED_COMMAND = 'draft_checked';
 export const DRAFT_UNTAKEN_COMMAND = 'draft_untaken';
+export const DRAFT_STATED_PLACE_COMMAND = 'draft_stated_place';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -103,6 +105,14 @@ export function draftChecked(check: number): Promise<DraftOutcome> {
 /** What of the e-invoice the draft named was made from is not in the draft. */
 export function draftUntaken(draft: number): Promise<UntakenList> {
   return invoke<UntakenList>(DRAFT_UNTAKEN_COMMAND, { draft });
+}
+
+/**
+ * Where the e-invoice a draft was made from states a value read at a place,
+ * which is told by its order among those read there; null where it states none.
+ */
+export function draftStatedPlace(place: DraftPlace, value: number): Promise<string | null> {
+  return invoke<string | null>(DRAFT_STATED_PLACE_COMMAND, { ...place, value });
 }
 
 /** The backups left by programs that ended without removing them, the newest first. */

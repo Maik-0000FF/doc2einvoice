@@ -12,7 +12,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the area of fields reports when they leave (FieldArea.svelte).
   // Where it is given a help, a mark beside the name opens it, and so do the
   // keys of help (field-help.ts) while the focus is in the field; Escape in
-  // the help brings the focus back to where it was.
+  // the help brings the focus back to where it was. Where its value was read at
+  // a place that can be shown, another key leads there.
   import type { Snippet } from 'svelte';
 
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -37,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onpoint,
     onfocus,
     help,
+    onplace,
     control,
     actions,
     children,
@@ -90,6 +92,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }[];
         }
       | undefined;
+    /** Shows the place the value was read at, where there is one. */
+    onplace?: (() => void) | undefined;
     /** The control, given the identifier the name labels. */
     control: Snippet<[string]>;
     /** The actions beside the control. */
@@ -105,15 +109,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let helpOf = $state<{ show: (back?: HTMLElement) => void }>();
 
   function onkeydown(event: KeyboardEvent): void {
-    if (help === undefined || actionOfKey(ACTIONS, event) !== 'help') {
-      return;
+    const action = actionOfKey(ACTIONS, event);
+    if (action === 'help' && help !== undefined) {
+      event.preventDefault();
+      helpOf?.show(event.target instanceof HTMLElement ? event.target : undefined);
+    } else if (action === 'place' && onplace !== undefined) {
+      event.preventDefault();
+      onplace();
     }
-    event.preventDefault();
-    helpOf?.show(event.target instanceof HTMLElement ? event.target : undefined);
   }
 </script>
 
-<!-- The keys of help reach the field from its control. -->
+<!-- The keys of a field reach it from its control. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={root}

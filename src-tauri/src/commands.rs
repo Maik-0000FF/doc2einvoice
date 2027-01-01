@@ -1744,6 +1744,33 @@ pub async fn draft_untaken(app: AppHandle, draft: u64) -> UntakenList {
     .await
 }
 
+/// Where the e-invoice the draft named was made from states a value read at a
+/// place of it ([`drafting::stated_place`]); none where it states none.
+#[tauri::command]
+pub async fn draft_stated_place(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+    value: usize,
+) -> Option<String> {
+    let place = NamedPlace {
+        term,
+        within: within.into_iter().map(Into::into).collect(),
+    };
+    off_the_event_loop(
+        move || {
+            app.state::<DraftSession>()
+                .change(DocumentId::from_number(draft), |held| {
+                    drafting::stated_place(held, &place, value)
+                })
+                .flatten()
+        },
+        None,
+    )
+    .await
+}
+
 /// Checks the e-invoice embedded in the PDF asked about as `asked`. A request
 /// answered already, or never made, has nothing to check; one refused is still
 /// asked about, as for [`draft_asked`].

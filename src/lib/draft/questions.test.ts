@@ -17,6 +17,7 @@ function entry(origin: DraftEntry['origin']): DraftEntry {
     scheme: null,
     origin,
     location: null,
+    stated: false,
   };
 }
 

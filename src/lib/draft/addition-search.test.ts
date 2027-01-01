@@ -68,7 +68,16 @@ function slot(number: number, path: readonly GroupStep[]): DraftSlot {
     path: [...path],
     settable: true,
     entries: [
-      { number, term, within: [], text: 'x', scheme: null, origin: 'user', location: null },
+      {
+        number,
+        term,
+        within: [],
+        text: 'x',
+        scheme: null,
+        origin: 'user',
+        location: null,
+        stated: false,
+      },
     ],
     read: null,
     added: false,

@@ -148,6 +148,11 @@ let untakenAnswer: UntakenList | undefined;
 let xmlShown = true;
 let xmlAsked = 0;
 let xmlRead: Promise<void> = Promise.resolve();
+// Where the e-invoice states a value, as the core answers; and what it was asked.
+let statedPlace: string | null = null;
+const statedAsked: { term: number; value: number }[] = [];
+// Whether the XML has the places looked up.
+let placeThere = true;
 
 vi.mock('#lib/ipc/document-xml.ts', () => {
   const line = (kind: string, end: number, head: string, tail = ''): unknown => ({
@@ -176,7 +181,7 @@ vi.mock('#lib/ipc/document-xml.ts', () => {
           : { kind: 'tooMany', most: 200_000 },
       );
     },
-    documentXmlPlace: () => Promise.resolve({ line: 1, exact: true }),
+    documentXmlPlace: () => Promise.resolve(placeThere ? { line: 1, exact: true } : null),
     documentXmlRepeated: () => Promise.resolve([]),
     documentXmlSearch: () => Promise.resolve({ count: 0, hits: [] }),
     documentXmlValue: () => Promise.resolve(null),
@@ -186,6 +191,10 @@ vi.mock('#lib/ipc/document-xml.ts', () => {
 });
 
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
+  draftStatedPlace: ({ term }: { term: number }, value: number): Promise<string | null> => {
+    statedAsked.push({ term, value });
+    return Promise.resolve(statedPlace);
+  },
   draftUntaken: (): Promise<UntakenList> =>
     untakenAnswer === undefined
       ? Promise.reject(new Error('gone'))
@@ -358,6 +367,7 @@ const READ_NUMBER: DraftSlot = {
       scheme: null,
       origin: 'rule',
       location: { page: 0, left: 10, top: 20, right: 50, bottom: 30 },
+      stated: false,
     },
   ],
   read: null,
@@ -760,6 +770,9 @@ describe('InvoiceDraft made from an e-invoice', () => {
     xmlShown = true;
     xmlAsked = 0;
     xmlRead = Promise.resolve();
+    statedPlace = '/Invoice[1]/Note[1]';
+    statedAsked.length = 0;
+    placeThere = true;
   });
 
   async function openOf(pdf: Draft['pdf'], slots: DraftSlot[] = [READ_NUMBER]): Promise<void> {
@@ -953,6 +966,137 @@ describe('InvoiceDraft made from an e-invoice', () => {
     expect(dialog()).not.toBeNull();
   });
 
+  // The ways from a field to its place in the XML, and back.
+  const stated = (text: string): DraftSlot['entries'][number] => ({
+    number: 1,
+    term: { identifier: 'BT-1', dataType: 'identifier' },
+    within: [],
+    text,
+    scheme: null,
+    origin: 'invoice',
+    location: null,
+    stated: true,
+  });
+  const typed = { ...stated('RE-9'), origin: 'user', stated: false } as const;
+  const STATED: DraftSlot = { ...READ_NUMBER, entries: [stated('RE-1')] };
+  const field = (): HTMLElement | null =>
+    target.querySelector('.draft__form .field input, .draft__form .field textarea');
+  const named = (label: string): HTMLElement | null =>
+    target.querySelector(`button[aria-label="${label}"]`);
+  const showButton = (): HTMLElement | null =>
+    named(i18n.t('check.xml.showPlace', { place: termNamed('BT-1') }));
+  const termNamed = (identifier: string): string => `${identifier} ${i18n.termName(identifier)}`;
+  const toField = (): HTMLElement | null => named(i18n.t('draft.document.backToField'));
+
+  it.each([
+    ['as it was read', STATED],
+    ['changed', { ...STATED, entries: [typed], read: [stated('RE-1')] }],
+    ['emptied', { ...STATED, entries: [], read: [stated('RE-1')], added: true }],
+  ])('leads from a field %s to its place in the XML, and back into it', async (_, slot) => {
+    await openOf('none', [slot]);
+    expect(showButton()?.tabIndex).toBe(-1);
+    showButton()?.click();
+    await passed();
+    expect(statedAsked).toEqual([{ term: 1, value: 0 }]);
+    expect(document.activeElement).toBe(tree());
+    expect(target.querySelector('[aria-selected="true"]')?.textContent).toContain('Note');
+    expect(toField()).not.toBeNull();
+    await escape(tree());
+    expect(document.activeElement).toBe(field());
+    expect(toField()).toBeNull();
+  });
+
+  it('has no button where the e-invoice states no value, and its key does nothing', async () => {
+    await openOf('none', [{ ...STATED, entries: [typed] }]);
+    expect(showButton()).toBeNull();
+    field()?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: KEY.F4, bubbles: true, cancelable: true }),
+    );
+    await passed();
+    expect(statedAsked).toEqual([]);
+  });
+
+  it('has a button at each of several values, in their order', async () => {
+    await openOf('none', [{ ...STATED, entries: [stated('RE-1'), stated('RE-2')] }]);
+    expect(showButton()).toBeNull();
+    const at = (value: string): HTMLElement | null =>
+      named(i18n.t('draft.action.showInXml.value', { term: termNamed('BT-1'), value }));
+    expect(at('RE-1')).not.toBeNull();
+    at('RE-2')?.click();
+    await passed();
+    expect(statedAsked).toEqual([{ term: 1, value: 1 }]);
+  });
+
+  it.each([
+    ['the core names none', () => (statedPlace = null)],
+    ['the XML does not have it', () => (placeThere = false)],
+  ])('says that the place was not found where %s', async (_, without) => {
+    without();
+    await openOf('none', [STATED]);
+    showButton()?.click();
+    await passed();
+    expect(target.querySelector('.document')?.textContent).toContain(
+      i18n.t('check.xml.placeMissing'),
+    );
+    await escape(tree());
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('leads back into the field where the XML cannot be shown', async () => {
+    xmlShown = false;
+    await openOf('none', [STATED]);
+    showButton()?.click();
+    await passed();
+    expect(document.activeElement).toBe(toField());
+    await escape(toField());
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('leads back to where it was led from last', async () => {
+    await openOf('none', [STATED]);
+    await leadIntoXml();
+    expect(backButton()).not.toBeNull();
+    showButton()?.click();
+    await passed();
+    expect(backButton()).toBeNull();
+    await escape(tree());
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('leads back to the field now at the place of one gone meanwhile', async () => {
+    const other: DraftSlot = {
+      ...STATED,
+      number: 2,
+      term: { identifier: 'BT-2', dataType: 'date' },
+      entries: [{ ...stated('2026-11-21'), number: 2 }],
+    };
+    await openOf('none', [STATED, other]);
+    showButton()?.click();
+    await passed();
+    const outcome = drafted(1, 0, [other]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    outcome.draft.revision += 1;
+    outcome.draft.madeFromInvoice = {
+      attachments: [],
+      others: 0,
+      specification: null,
+      test: false,
+      groupingLines: [],
+    };
+    outcome.draft.pdf = 'none';
+    changed = { kind: 'changed', draft: outcome.draft };
+    await component?.undo();
+    await passed();
+    expect(showButton()).toBeNull();
+    toField()?.click();
+    await passed();
+    expect(field()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
   it('names the e-invoice where nothing was found in it', async () => {
     await openOf('none', []);
     expect(target.textContent).toContain(i18n.t('draft.nothingInInvoice'));
@@ -1095,6 +1239,7 @@ describe('InvoiceDraft and its filters', () => {
       scheme: null,
       origin: 'user',
       location: null,
+      stated: false,
     };
     const fixed = drafted(63, 1, [READ_NUMBER, { ...TOTAL, entries: [typed], read: [] }]);
     if (fixed.kind !== 'drafted') {
@@ -2827,6 +2972,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
                 scheme: null,
                 origin: 'user',
                 location: null,
+                stated: false,
               },
             ],
       read: text === undefined ? null : [],

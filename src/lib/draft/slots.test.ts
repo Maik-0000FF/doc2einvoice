@@ -14,6 +14,8 @@ import { isFieldRefusal } from './fields.ts';
 import {
   answered,
   candidatesOf,
+  isStatedAlone,
+  statedValue,
   commonText,
   failed,
   fieldText,
@@ -58,6 +60,27 @@ function line(index: number): EntryPlace {
   return { occurrence: { group: LINE, index, id: index }, groupIdentifier: 'BG-25' };
 }
 
+// The table of statedValue and isStatedAlone (slots.ts), row by row.
+describe('the values an e-invoice states', () => {
+  const stated = { origin: 'invoice', stated: true } as const;
+  const typed = { origin: 'user', stated: false } as const;
+
+  it.each([
+    ['one as it was', [entry(stated)], null, 0, true],
+    ['one changed', [entry(typed)], [entry(stated)], 0, true],
+    ['one removed', [], [entry(stated)], 0, true],
+    ['several', [entry(stated), entry(stated)], null, 0, false],
+    ['several, only the second with a place', [], [entry(typed), entry(stated)], 1, false],
+    ['none, one typed', [entry(typed)], null, undefined, false],
+    ['none, one typed where nothing stood', [entry(typed)], [], undefined, false],
+    ['nothing', [], null, undefined, false],
+  ] as const)('are told of %s', (_, entries, read, value, alone) => {
+    const at = { ...slot({}), entries: [...entries], read: read === null ? null : [...read] };
+    expect(statedValue(at)).toBe(value);
+    expect(isStatedAlone(at)).toBe(alone);
+  });
+});
+
 function entry(part: Partial<DraftEntry>): DraftEntry {
   return {
     number: INVOICE_NUMBER,
@@ -67,6 +90,7 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
+    stated: false,
     ...part,
   };
 }
@@ -374,7 +398,7 @@ describe('withoutRefusals', () => {
 });
 
 describe('marksOf', () => {
-  const typed = entry({ origin: 'user', location: null });
+  const typed = entry({ origin: 'user', location: null, stated: false });
   it.each([
     ['one read on page 0', slot({ entries: [entry({ location: onPage(0) })] }), [0]],
     [

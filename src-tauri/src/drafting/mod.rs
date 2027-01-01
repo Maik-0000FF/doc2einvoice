@@ -220,6 +220,39 @@ pub fn draft_embedded(session: &DraftSession, path: &Path) -> DraftOutcome {
     }
 }
 
+/// Where the e-invoice a draft was made from states a value read at a place, as
+/// the findings of a check name one. The value is told by its order among those
+/// set aside there, or among those that stand where none are: a text typed
+/// meanwhile sets them aside in that order.
+///
+/// | The place, the value                       | Told                         |
+/// |--------------------------------------------|------------------------------|
+/// | a value as it was read                     | where it is stated           |
+/// | one the user changed or removed            | where what was read is       |
+/// | of a line that moved up                    | by its identifier, the same  |
+/// | of a line gone since, or never there       | nothing                      |
+/// | a value behind the last one                | nothing                      |
+/// | typed by the user, or read from a page     | nothing                      |
+#[must_use]
+pub fn stated_place(held: &Held, place: &NamedPlace, value: usize) -> Option<String> {
+    let path = place.path();
+    let numbering = numbering::counted(held);
+    if !numbering.counts_path(&path) || numbering.is_gone(&path) {
+        return None;
+    }
+    let slot = edit::Slot {
+        term: place.term,
+        within: numbering.within_of(&path),
+    };
+    let read = if let Some(read) = held.read.get(&slot) {
+        read.get(value)
+    } else {
+        let standing = held.draft.entries.iter();
+        standing.filter(|entry| slot.holds(entry)).nth(value)
+    };
+    read?.stated_at.as_deref().map(str::to_owned)
+}
+
 /// The draft of an e-invoice, as [`draft_invoice`] holds it.
 fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
     if !can_be_drafted(document) {
@@ -3050,6 +3083,50 @@ mod tests {
             assert_eq!(first(again), second, "with its history: {with_history}");
             assert_eq!((at(again), set_aside(again)), (None, of_number));
         }
+        Ok(())
+    }
+
+    // The table of stated_place.
+    #[test]
+    fn a_place_is_told_by_the_field_and_the_order_of_its_values() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let path = written(&directory, "invoice.xml", &corpus(XRECHNUNG)?)?;
+        let id = id_of(drafted_from(&session, &path));
+        let at = |id: DocumentId, place: &NamedPlace, value: usize| {
+            session
+                .held(id)
+                .and_then(|held| super::stated_place(&held, place, value))
+        };
+        let item = |line: usize| NamedPlace {
+            term: bt::ITEM_NAME,
+            within: vec![super::numbering::Named {
+                group: doc2einvoice_model::bg::LINE,
+                index: line,
+                id: Some(line),
+            }],
+        };
+        let of_number = Some("/Invoice[1]/ID[1]".to_owned());
+        assert_eq!(at(id, &number(), 0), of_number);
+        assert_eq!(at(id, &number(), 1), None, "behind the last");
+        for change in [set("RE-2"), Change::Remove] {
+            let _changed = change_value(&session, id, &number(), change);
+            assert_eq!(at(id, &number(), 0), of_number);
+        }
+        let (first, second) = (at(id, &item(0), 0), at(id, &item(1), 0));
+        assert!(first.is_some() && second.is_some() && first != second);
+        without_first_line(&session, id);
+        assert_eq!(at(id, &item(1), 0), second, "moved up");
+        assert_eq!(at(id, &item(0), 0), None, "gone");
+        assert_eq!(at(id, &item(7), 0), None, "never there");
+        let typed = NamedPlace {
+            term: bt::PROJECT_REFERENCE,
+            within: Vec::new(),
+        };
+        let _typed = change_value(&session, id, &typed, set("P-1"));
+        assert_eq!(at(id, &typed, 0), None);
+        let pages = drafted_id(&session, &invoice(&directory, "invoice.pdf", "RE-1")?);
+        assert_eq!(at(pages, &number(), 0), None);
         Ok(())
     }
 
