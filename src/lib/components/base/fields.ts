@@ -167,6 +167,30 @@ export function focusMarkedField(within: Element | undefined, mark: string): boo
   return focusOf(fieldsIn(within).find((field) => field.dataset['field'] === mark));
 }
 
+/** The buttons of a field, but for that of its help. */
+const FIELD_BUTTON = ':scope > :not(.field__head) button:not(:disabled)';
+
+/**
+ * Gives the focus back to the field with a mark, and tells whether it has it.
+ *
+ * | The field                              | Done                           |
+ * | -------------------------------------- | ------------------------------ |
+ * | can be typed in                        | its control focused: true      |
+ * | takes no value, as a misplaced one     | its first button focused: true |
+ * | is not drawn, or in a closed row       | nothing: false                 |
+ */
+export function focusBackInField(within: Element | undefined, mark: string): boolean {
+  const field = fieldsIn(within).find((each) => each.dataset['field'] === mark);
+  if (field === undefined) {
+    return false;
+  }
+  focusOf(field);
+  if (!field.contains(document.activeElement)) {
+    field.querySelector<HTMLElement>(FIELD_BUTTON)?.focus();
+  }
+  return field.contains(document.activeElement);
+}
+
 /**
  * Brings the field with a mark into view and leaves the focus where it is.
  * Returns whether a field has the mark.

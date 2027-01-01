@@ -72,6 +72,7 @@ const HELD: DraftEntry = {
   scheme: null,
   origin: 'user',
   location: null,
+  stated: false,
 };
 
 const numbers = (offer: Offer): number[] => offer.terms.map((term) => term.term);

@@ -149,7 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   async function backToFinding(): Promise<void> {
     dock?.open('main');
     await tick();
-    lead.back?.();
+    lead.back?.go();
   }
 
   /** Shows the document beside the result, or hides it. */
@@ -355,7 +355,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
             void again(profile);
           }}
           onplace={(location: string, toFinding: () => void) => {
-            void lead.show(location, toFinding);
+            void lead.show(location, {
+              label: 'check.xml.back',
+              hint: 'check.xml.backHint',
+              go: toFinding,
+            });
           }}
         />
       {/if}
@@ -377,13 +381,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       keepArrangement({ checkView });
     }}
     askPages={() => checkPages(id)}
-    backLabel={i18n.t('check.xml.back')}
-    backHint={i18n.t('check.xml.backHint')}
-    onback={lead.back === undefined
-      ? undefined
-      : () => {
-          void backToFinding();
-        }}
+    back={lead.back}
+    onback={() => {
+      void backToFinding();
+    }}
     {pane}
     {dockTools}
     bind:stood={pagesStood}

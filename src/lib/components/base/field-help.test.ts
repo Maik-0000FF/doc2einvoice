@@ -28,6 +28,12 @@ describe('fieldActions', () => {
     expect(actionOfKey(actions, press('?', { ctrl: true, shift: true }))).toBe('help');
   });
 
+  it.each([true, false])('takes F4 alone for the place of the value (macOS: %s)', (macOS) => {
+    const actions = fieldActions(macOS);
+    expect(actionOfKey(actions, press('F4', {}))).toBe('place');
+    expect(actionOfKey(actions, press('F4', { ctrl: true }))).toBeUndefined();
+  });
+
   it('leaves ? typed alone, and F1 with Ctrl, to the field', () => {
     const actions = fieldActions(false);
     expect(actionOfKey(actions, press('?', { shift: true }))).toBeUndefined();

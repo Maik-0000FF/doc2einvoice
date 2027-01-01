@@ -1989,6 +1989,10 @@ pub struct DraftEntry {
     pub origin: OriginKind,
     /// Where it was found on a page, if it was.
     pub location: Option<PageLocation>,
+    /// Whether the e-invoice the draft was made from states it at a place that
+    /// can be shown. The place itself is asked for when it is
+    /// ([`super::stated_place`]): a large draft is described after every change.
+    pub stated: bool,
 }
 
 impl DraftEntry {
@@ -2001,6 +2005,7 @@ impl DraftEntry {
             scheme: entry.scheme.as_ref().map(EntryScheme::of),
             origin: entry.origin.into(),
             location: entry.location.as_ref().map(PageLocation::of),
+            stated: entry.stated_at.is_some(),
         }
     }
 }

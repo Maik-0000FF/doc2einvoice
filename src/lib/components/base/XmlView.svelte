@@ -338,11 +338,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return true;
   }
 
-  /** Leads to a line: in sight, at hand, and with the focus on the view. */
-  export async function reveal(line: number): Promise<void> {
+  /**
+   * Leads to a line: in sight, at hand, and with the focus on the view unless
+   * `focused` says to leave it where it is.
+   */
+  export async function reveal(line: number, focused = true): Promise<void> {
     if (await show(line)) {
       scroller?.scrollTo({ left: 0, behavior: 'instant' });
-      focus();
+      if (focused) {
+        focus();
+      }
     }
   }
 

@@ -125,6 +125,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type Shown,
     shownOf,
     takes,
+    isStatedAlone,
+    statedValue,
     wasRead,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
@@ -220,7 +222,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { COUNTRY_LIST, isGroupIdentifier, isNamedCodeList } from '#lib/i18n/translate.ts';
-  import { closeDraft, type SaveAsked, saveDraft } from '#lib/ipc/draft-invoice.ts';
+  import {
+    closeDraft,
+    draftStatedPlace,
+    type SaveAsked,
+    saveDraft,
+  } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { pageText } from '#lib/ipc/page-text.ts';
@@ -253,6 +260,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Check from '@lucide/svelte/icons/check';
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import CodeXml from '@lucide/svelte/icons/code-xml';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Funnel from '@lucide/svelte/icons/funnel';
   import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
@@ -272,7 +280,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fieldActions } from './base/field-help.ts';
   import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
-  import { DocumentLead, documentLeast } from './document-lead.svelte.ts';
+  import { DocumentLead, documentLeast, type WayBack } from './document-lead.svelte.ts';
   import type { SplitAxis } from './base/split.ts';
   import type { CheckView } from '#lib/ipc/bindings/CheckView.ts';
   import DocumentPane from './DocumentPane.svelte';
@@ -286,6 +294,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldMarks,
     fieldPosition,
     focusFieldAt,
+    focusBackInField,
     focusMarkedField,
     showMarkedField,
     nextFieldOf,
@@ -844,20 +853,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   /**
-   * Leads to a place in the e-invoice. Where its XML cannot be shown, no view of
-   * it takes the focus: the button that leads back does, so that Escape leads
-   * back from there and stays with the fields elsewhere.
-   */
-  async function leadTo(location: string, back: () => void): Promise<void> {
-    await lead.show(location, back);
-    if (lead.back === back && lead.xml?.kind !== 'lines') {
-      lead.pane?.focusBack();
-    }
-  }
-
-  /**
    * Leads back from there, once: used, the way is gone, so that Escape does not
-   * bring the list up again and again.
+   * bring the list or the field up again and again.
    */
   async function leadBack(): Promise<void> {
     const { back } = lead;
@@ -865,14 +862,62 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // In a narrow window the form gave way to the document.
     dock?.open('main');
     await tick();
-    // The button that led back is gone, and with it the focus where it had it:
-    // the list gives the focus back to what had it as it opened, so it goes to
-    // the button that opens the list.
-    const focus = document.activeElement;
-    if (focus === null || focus === document.body || focus.closest('[inert]') !== null) {
-      detailsButton?.focus();
+    back?.go();
+  }
+
+  /** The way back to the list of what the draft does not hold, at a row. */
+  function toList(toRow: () => void): WayBack {
+    return {
+      label: 'draft.document.back',
+      hint: 'draft.document.backHint',
+      go: () => {
+        // The button that led back is gone, and with it the focus where it had
+        // it: the list gives the focus back to what had it as it opened, so it
+        // goes to the button that opens the list.
+        const focus = document.activeElement;
+        if (focus === null || focus === document.body || focus.closest('[inert]') !== null) {
+          detailsButton?.focus();
+        }
+        toRow();
+      },
+    };
+  }
+
+  /** Leads from a field to where the e-invoice states a value read there. */
+  function showInXml(slot: DraftSlot, value: number): void {
+    const key = keyOf(slot);
+    const position = fieldPosition(formPane, key);
+    const place = { draft: draftId, term: slot.number, within: occurrencesOf(slot) };
+    void lead.show(draftStatedPlace(place, value), {
+      label: 'draft.document.backToField',
+      hint: 'draft.document.backToFieldHint',
+      go: () => void returnToField(key, position),
+    });
+  }
+
+  // Gives the focus back to a field that was left for the e-invoice, which stood
+  // at a position of the form.
+  //
+  // | The field meanwhile                     | Done                             |
+  // | --------------------------------------- | -------------------------------- |
+  // | is drawn                                | the focus in it, or on its       |
+  // |                                         | button where it takes no value;  |
+  // |                                         | a search stays                   |
+  // | is hidden by a filter                   | shown all the same, as one a     |
+  // |                                         | problem leads to                 |
+  // | stands in a folded row, or a search     | the rows opened, the search      |
+  // | hides it                                | given up                         |
+  // | is gone, as one of a line deleted       | the focus in the field now at    |
+  // |                                         | its place, as after deleting     |
+  async function returnToField(key: string, position: number): Promise<void> {
+    fieldChosen = key;
+    await tick();
+    const drawn = focusBackInField(formPane, key);
+    const found = drawn || ((await reveal(key)) && focusBackInField(formPane, key));
+    fieldChosen = undefined;
+    if (!found && !focusFieldAt(formPane, position)) {
+      focusWindowPart(formPane);
     }
-    back?.();
   }
 
   let documentPagesStood = $state.raw<ViewStand>();
@@ -1279,6 +1324,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // it, its button takes it away with the query.
   let searching = $state(false);
   let searchField = $state<{ focus: () => void } | null>();
+  const showInXmlHint = $derived({
+    text: i18n.t('draft.hint.showInXml'),
+    keys: keysOf(fieldActions(MAC_OS).place, say, MAC_OS),
+  });
   const searchHint = $derived({
     text: i18n.t('draft.search.label'),
     keys: keysOf(FORM_ACTIONS.search, say, MAC_OS),
@@ -3490,6 +3539,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : does;
   }
 
+  // What the key of a field does that shows its value in the e-invoice; nothing
+  // where that states none.
+  //
+  // | The focus                              | The key shows                     |
+  // | -------------------------------------- | --------------------------------- |
+  // | in the field                           | the first value stated            |
+  // | in the row of a value that is stated   | that one                          |
+  // | in the row of one that is not          | nothing                           |
+  function placeKeyOf(slot: DraftSlot): ((from: EventTarget | null) => void) | undefined {
+    const first = statedValue(slot);
+    if (first === undefined) {
+      return undefined;
+    }
+    return (from) => {
+      const row = from instanceof Element ? from.closest<HTMLElement>('[data-read]') : null;
+      const value = row === null || isStatedAlone(slot) ? first : Number(row.dataset['read']);
+      if (row === null || isStatedAlone(slot) || candidatesOf(slot)[value]?.stated === true) {
+        showInXml(slot, value);
+      }
+    };
+  }
+
+  // A value read at a place as the names of its buttons say it: as it is shown,
+  // and which of several that are shown alike.
+  function readName(slot: DraftSlot, index: number): string {
+    const shownAs = candidatesOf(slot).map((each) => formOf(slot).show(each.text).trimEnd());
+    const value = shownAs[index] ?? '';
+    const count = shownAs.filter((each) => each === value).length;
+    const at = shownAs.slice(0, index + 1).filter((each) => each === value).length;
+    return count > 1 ? `${value} (${i18n.t('draft.pdf.foundAt', { at, count })})` : value;
+  }
+
   // The origin of the values of a place in words; nothing where they differ.
   function originText(slot: DraftSlot): string {
     const origin = valueOriginOf(slot);
@@ -3592,8 +3673,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- The values read keep their order; the same value may be read twice.
        Each is a line of the height a field keeps free below it. -->
   {#each candidatesOf(slot) as candidate, index (index)}
-    <div class="draft__candidate">
+    <div class="draft__candidate" data-read={index}>
       <Note tone="text" inline>{candidateText(slot, candidate)}</Note>
+      {#if candidate.stated && !isStatedAlone(slot)}
+        <Button
+          size="small"
+          emphasis="quiet"
+          icon={CodeXml}
+          hint={i18n.t('draft.hint.showInXml')}
+          label={i18n.t('check.xml.showPlace', {
+            place: [termOf(slot), readName(slot, index)].join(', '),
+          })}
+          onclick={() => {
+            showInXml(slot, index);
+          }}
+        />
+      {/if}
       {#if takeOverOf(slot, candidate) !== 'none'}
         <Button
           size="small"
@@ -3601,7 +3696,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           disabled={!slot.settable || takeOverOf(slot, candidate) === 'taken'}
           hint={i18n.t('draft.hint.takeOver')}
           label={i18n.t('draft.action.takeOver.label', {
-            value: candidate.text,
+            value: readName(slot, index),
             term: termOf(slot),
           })}
           onclick={() => {
@@ -3623,6 +3718,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     required={slot.requirement === 'required'}
     lacking={missingShown(slot)}
     help={helpOf(slot)}
+    onplace={placeKeyOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);
     }}
@@ -3700,8 +3796,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- A button shows only where it does something, and takes no place where
        it does not. A field that stays once its values go (`removal`), as
        the rules or the address demand it, is never deleted: it is emptied in
-       the field itself. -->
+       the field itself. They stand in the order of the work: to look at what was
+       read, to bring it back, and to delete last. On macOS, where F4 without fn is
+       a key of the system, the Tab key stops at the first as well. -->
   <div class="draft__actions">
+    {#if isStatedAlone(slot)}
+      <Button
+        emphasis="quiet"
+        icon={CodeXml}
+        tabStop={MAC_OS}
+        hint={showInXmlHint}
+        label={i18n.t('check.xml.showPlace', { place: termOf(slot) })}
+        onclick={() => placeKeyOf(slot)?.(null)}
+      />
+    {/if}
     {#if wasRead(slot)}
       <Button
         icon={RotateCcw}
@@ -3777,7 +3885,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={untakenDialog}
       draft={draftId}
       onplace={(location: string, back: () => void) => {
-        void leadTo(location, back);
+        void lead.show(location, toList(back));
       }}
     />
   {/if}
@@ -3881,9 +3989,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }}
           onxml={lead.ask}
           askPages={() => Promise.resolve(draft.pdf === 'drawable' ? draft.pages : null)}
-          backLabel={i18n.t('draft.document.back')}
-          backHint={i18n.t('draft.document.backHint')}
-          onback={lead.back === undefined ? undefined : () => void leadBack()}
+          back={lead.back}
+          onback={() => void leadBack()}
           pane={dock}
           {dockTools}
           bind:stood={documentPagesStood}

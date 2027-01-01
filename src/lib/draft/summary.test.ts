@@ -105,6 +105,7 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
+    stated: false,
     ...part,
   };
 }

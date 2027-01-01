@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // What leads from the work into the document beside it and back again: from a
-// finding of a check, or from a value a draft does not hold, to its place in the
-// XML (DocumentPane.svelte). The XML is asked for once, at the first need.
+// finding of a check, from a value a draft does not hold, or from a field of a
+// draft, to its place in the XML (DocumentPane.svelte). The XML is asked for
+// once, at the first need.
 //
 // | Done                                    | Afterwards                     |
 // | --------------------------------------- | ------------------------------ |
 // | a place shown                           | the XML stands open, also      |
 // |                                         | where it was hidden or folded, |
 // |                                         | at the line of that place, the |
-// |                                         | focus on it                    |
+// |                                         | focus on it at once            |
+// | the same, the focus moved elsewhere     | the line in sight, the focus   |
+// | before the XML is there                 | where the user put it          |
 // | one the XML does not have, or not       | the same, or the line as it    |
 // | exactly                                 | was, and `missed` says so      |
 // | another place before the first is shown | the last one asked for         |
@@ -22,16 +25,16 @@
 
 import { tick } from 'svelte';
 
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
 import { documentXml, documentXmlPlace } from '#lib/ipc/document-xml.ts';
 
 /** What the pane of the document does as it is asked. */
 export interface ShownDocument {
-  readonly reveal: (line: number) => Promise<void>;
+  readonly reveal: (line: number, focused: boolean) => Promise<void>;
   readonly openSearch: (byPointer?: boolean) => Promise<void>;
   readonly showXml: () => Promise<void>;
   readonly focusXml: () => Promise<void>;
-  readonly focusBack: () => void;
   readonly holds: (target: EventTarget | null) => boolean;
 }
 
@@ -43,6 +46,16 @@ export const documentLeast = (hasPdf: boolean): { across: string; down: string }
   across: hasPdf ? 'var(--document-pane-min-width)' : 'var(--xml-pane-min-width)',
   down: 'var(--xml-pane-min-height)',
 });
+
+/** What leads back to where a place was shown from. */
+export interface WayBack {
+  /** What the button that leads back says, such as "Back to the list". */
+  readonly label: MessageKey;
+  /** What it does, for its hint. */
+  readonly hint: MessageKey;
+  /** Leads back, and gives the focus to what stands for it where it is gone. */
+  readonly go: () => void;
+}
 
 /** The work a document stands beside. */
 export interface LeadOwner {
@@ -60,7 +73,7 @@ export class DocumentLead {
   /** How far the XML has the place looked at last, where it does not have it. */
   missed = $state<'around' | 'none'>();
   /** What leads back to where the last place was shown from. */
-  back = $state.raw<() => void>();
+  back = $state.raw<WayBack>();
 
   readonly #owner: LeadOwner;
   #asked: Promise<void> | undefined;
@@ -89,28 +102,48 @@ export class DocumentLead {
     await this.pane?.openSearch(byPointer);
   }
 
-  /** Leads to a place of the XML; `back` leads back from there. */
-  async show(location: string, back: () => void): Promise<void> {
+  /**
+   * Leads to a place of the XML, which may still be asked for; none found is told
+   * as one the XML does not have. `back` leads back from there.
+   */
+  async show(location: string | Promise<string | null>, back: WayBack): Promise<void> {
     this.back = back;
     this.missed = undefined;
-    // The pane first: a large XML takes a while, and is waited for there.
+    // It may fail while the XML is still waited for.
+    const named = Promise.resolve(location).catch(() => null);
+    // The pane first, and the focus in it: a large XML takes a while, and is
+    // waited for there.
     await this.#owner.open();
     await tick();
-    await this.pane?.showXml();
+    await this.pane?.focusXml();
     await this.ask();
     await tick();
-    const place = await documentXmlPlace(this.#owner.id(), location).catch(() => null);
+    const at = await named;
+    const place =
+      at === null ? null : await documentXmlPlace(this.#owner.id(), at).catch(() => null);
     // Another place was asked for meanwhile, or this one is forgotten.
-    if (this.back !== back || this.xml?.kind !== 'lines') {
+    if (this.back !== back) {
       return;
     }
-    if (place === null) {
-      this.missed = 'none';
-      await this.pane?.focusXml();
+    const focused = this.#hasFocus();
+    if (place === null || this.xml?.kind !== 'lines') {
+      this.missed = this.xml?.kind === 'lines' ? 'none' : undefined;
+      if (focused) {
+        await this.pane?.focusXml();
+      }
       return;
     }
     this.missed = place.exact ? undefined : 'around';
-    await this.pane?.reveal(place.line);
+    await this.pane?.reveal(place.line, focused);
+  }
+
+  /**
+   * Whether the focus is still in the document, or nowhere, as where the button
+   * that had it was drawn anew with the XML: the user did not move it on.
+   */
+  #hasFocus(): boolean {
+    const active = document.activeElement;
+    return active === null || active === document.body || this.pane?.holds(active) === true;
   }
 
   /** The document was hidden. */

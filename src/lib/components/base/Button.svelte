@@ -51,14 +51,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     menu,
     badge,
     color,
+    tabStop = true,
     onclick,
   }: {
     /** The visible text; a button with only an icon has none and needs a `label`. */
     children?: Snippet;
     /** The icon before the text, or the button itself where it has no text. */
     icon?: IconDrawing | undefined;
-    /** A primary button is the main action of its view; there is one at most. */
-    emphasis?: 'primary' | 'secondary';
+    /**
+     * A primary button is the main action of its view; there is one at most. A
+     * quiet one has no ground and no frame at rest and a muted ink: it stands at
+     * every field of a form, and must not outweigh them.
+     */
+    emphasis?: 'primary' | 'secondary' | 'quiet';
     /** A submit button closes the dialog whose form it is in. */
     type?: 'button' | 'submit';
     disabled?: boolean;
@@ -111,7 +116,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * states (states.css).
      */
     color?: ColorToken | undefined;
-    onclick?: () => void;
+    /**
+     * Whether the Tab key stops at it: not where a key that every keyboard has
+     * does the same from the field the button belongs to, which its hint names.
+     */
+    tabStop?: boolean;
+    onclick?: (() => void) | undefined;
   } = $props();
 
   let element = $state<HTMLButtonElement>();
@@ -142,6 +152,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class:control-button--small={size === 'small'}
     class:control-button--small-icon={size === 'small' && children === undefined}
     {type}
+    tabindex={tabStop ? undefined : -1}
     disabled={unavailable && !focused}
     aria-disabled={unavailable && focused ? true : undefined}
     aria-busy={busy}
@@ -239,8 +250,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-weight: var(--button-primary-font-weight);
   }
 
-  .control-button--secondary {
+  .control-button--secondary,
+  .control-button--quiet {
     padding: var(--button-secondary-padding);
+  }
+
+  .control-button--quiet {
+    --control-ground: transparent;
+    --control-border: transparent;
+    --control-ink: var(--color-text-muted);
   }
 
   /* A button that is only an icon is as high as one with text, and square.

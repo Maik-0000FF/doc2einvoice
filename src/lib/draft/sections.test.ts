@@ -64,6 +64,7 @@ const VALUE: DraftEntry = {
   scheme: null,
   origin: 'rule',
   location: null,
+  stated: false,
 };
 
 describe('formSections', () => {
