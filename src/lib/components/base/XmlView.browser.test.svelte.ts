@@ -248,13 +248,13 @@ describe('an XML of many lines', () => {
     await settled();
     await userEvent.keyboard('9000');
     // Nothing is said before it was searched.
-    expect(target.textContent).not.toContain(i18n.t('draft.pdf.foundNone'));
+    expect(target.textContent).not.toContain(i18n.t('app.noMatches'));
     await searchedFor();
     // The document is searched once the typing pauses, not for each letter.
     expect(searched).toEqual(['9000']);
     expect(inSight(rowOf('<ID>9000</ID>'))).toBe(true);
     expect(target.querySelector('[data-found="now"]')?.textContent).toBe('9000');
-    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
+    expect(target.textContent).toContain(i18n.t('app.position', { at: 1, count: 1 }));
     // The field keeps the focus: the text can be typed on.
     expect(document.activeElement?.tagName).toBe('INPUT');
   });
@@ -305,7 +305,7 @@ describe('a search', () => {
     await component?.openSearch();
     await userEvent.keyboard('1');
     await searchedFor();
-    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: '2+' }));
+    expect(target.textContent).toContain(i18n.t('app.position', { at: 1, count: '2+' }));
   });
 
   it('keeps what a newer search found when an older one fails', async () => {
@@ -324,7 +324,7 @@ describe('a search', () => {
     await searchedFor();
     fail(new Error('late'));
     await settled();
-    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
+    expect(target.textContent).toContain(i18n.t('app.position', { at: 1, count: 1 }));
   });
 
   it('says that it failed, not that nothing was found', async () => {
@@ -334,7 +334,7 @@ describe('a search', () => {
     await userEvent.keyboard('1');
     await searchedFor();
     expect(target.textContent).toContain(i18n.t('xml.searchFailed'));
-    expect(target.textContent).not.toContain(i18n.t('draft.pdf.foundNone'));
+    expect(target.textContent).not.toContain(i18n.t('app.noMatches'));
   });
 
   it('stays at the hit stepped to last, though one before it opens later', async () => {

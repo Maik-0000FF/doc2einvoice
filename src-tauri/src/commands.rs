@@ -1735,8 +1735,11 @@ pub async fn draft_untaken(app: AppHandle, draft: u64) -> UntakenList {
     off_the_event_loop(
         move || {
             app.state::<DraftSession>()
-                .held(DocumentId::from_number(draft))
-                .and_then(|held| held.source.invoice().map(UntakenList::of))
+                .change(DocumentId::from_number(draft), |held| {
+                    let invoice = held.source.invoice()?;
+                    Some(UntakenList::of(invoice, held))
+                })
+                .flatten()
                 .unwrap_or_default()
         },
         UntakenList::default(),

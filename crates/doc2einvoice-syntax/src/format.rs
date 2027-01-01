@@ -7,7 +7,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::Datelike;
-use doc2einvoice_model::{Date, FIRST_YEAR, LAST_YEAR};
+use doc2einvoice_model::{Date, FIRST_YEAR, LAST_YEAR, WHITE_SPACE};
 use rust_decimal::Decimal;
 
 /// A date as UBL writes it (xs:date).
@@ -80,6 +80,25 @@ fn writable_year(date: Date) -> std::io::Result<()> {
     }
 }
 
+/// The content of an attached file written as Base64; none where it is written
+/// otherwise.
+///
+/// | Written             | Read                                              |
+/// |---------------------|---------------------------------------------------|
+/// | `YWI=`              | `ab`                                              |
+/// | the same in lines   | the same                                          |
+/// | nothing             | nothing: an empty content                         |
+/// | `YWI`, no padding   | none: XML Schema demands the padding, and without |
+/// |                     | it the end may as well be lost                    |
+/// | `YW?=`              | none                                              |
+pub(crate) fn attached(written: &str) -> Option<Vec<u8>> {
+    let written: String = written
+        .chars()
+        .filter(|each| !WHITE_SPACE.contains(each))
+        .collect();
+    BASE64.decode(written).ok()
+}
+
 /// The content of an attached file, as Base64 with padding.
 pub(crate) fn attachment(content: &[u8]) -> String {
     BASE64.encode(content)
@@ -92,7 +111,7 @@ mod tests {
     use doc2einvoice_model::Date;
     use rust_decimal::Decimal;
 
-    use super::{attachment, cii_date, number, ubl_date};
+    use super::{attached, attachment, cii_date, number, ubl_date};
 
     fn date(year: i32, month: u32, day: u32) -> Date {
         Date::from_ymd_opt(year, month, day).unwrap_or_else(|| unreachable!("{year}-{month}-{day}"))
@@ -130,6 +149,15 @@ mod tests {
 
     #[test]
     fn attachments_are_base64_with_padding() {
+        for (written, content) in [
+            ("YWI=", Some(&b"ab"[..])),
+            (" Y\nWI\r\n= ", Some(b"ab")),
+            ("", Some(b"")),
+            ("YWI", None),
+            ("YW?=", None),
+        ] {
+            assert_eq!(attached(written).as_deref(), content, "{written}");
+        }
         assert_eq!(attachment(b"ab"), "YWI=");
         assert_eq!(attachment(b""), "");
     }

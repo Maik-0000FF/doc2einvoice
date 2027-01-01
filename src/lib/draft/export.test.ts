@@ -116,6 +116,7 @@ describe('worthALook', () => {
   it('names first what the export lacks of the e-invoice of the draft', () => {
     const source = {
       attachments: ['a.pdf', 'b.pdf'],
+      documentFiles: [],
       others: 3,
       specification: null,
       test: true,

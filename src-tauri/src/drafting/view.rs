@@ -18,6 +18,7 @@ use doc2einvoice_model::{
     form_rank, group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
+use doc2einvoice_syntax::Untaken;
 use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -28,6 +29,7 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, GroupAt, NamedGroup, NamedPlace, Slot, Standing};
+use super::files::{Becomes, FileOf, MissingFile, files_of};
 use super::history::{Did, History, Step};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
@@ -362,8 +364,11 @@ impl PdfKind {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct InvoiceSourceView {
-    /// The files attached to it, each by its name.
+    /// The files attached to it that the export lacks, each by its name.
     pub attachments: Vec<String>,
+    /// The files that belong to a supporting document of the draft, whether they
+    /// go into the export or not.
+    pub document_files: Vec<DocumentFileView>,
     /// How many other values are not in the draft.
     pub others: usize,
     /// The specification it says it follows (BT-24), where the invoice written
@@ -378,9 +383,22 @@ pub struct InvoiceSourceView {
 
 impl InvoiceSourceView {
     fn of(invoice: &InvoiceSource, held: &Held) -> Self {
+        let files = files_of(invoice, held);
+        let missing = |each: &&FileOf<'_>| matches!(each.becomes, Becomes::Missing(_));
         Self {
-            attachments: invoice.attachments(),
-            others: invoice.others_untaken(),
+            attachments: files
+                .iter()
+                .filter(missing)
+                .map(|each| listed_text(each.file.called()))
+                .collect(),
+            document_files: files.iter().filter_map(DocumentFileView::of).collect(),
+            others: left_out(invoice, &files)
+                .filter(|(each, of)| {
+                    !each.is_test_mark()
+                        && !each.names_whole_line()
+                        && !of.is_some_and(|of| matches!(of.becomes, Becomes::Missing(_)))
+                })
+                .count(),
             specification: invoice
                 .specification_replaced(held.profile)
                 .map(str::to_owned),
@@ -388,6 +406,66 @@ impl InvoiceSourceView {
             grouping_lines: grouping_lines(invoice, held),
         }
     }
+}
+
+/// A file that belongs to a supporting document of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DocumentFileView {
+    /// Which supporting document, counted from zero as the draft has them now.
+    pub document: usize,
+    /// What the file is called.
+    pub name: String,
+    /// Why it does not go into the export; none where it does.
+    pub missing: Option<MissingFile>,
+}
+
+impl DocumentFileView {
+    fn of(each: &FileOf<'_>) -> Option<Self> {
+        Some(Self {
+            document: each.document?,
+            name: listed_text(each.file.called()),
+            missing: match &each.becomes {
+                Becomes::Missing(reason) => Some(reason.clone()),
+                Becomes::Exported | Becomes::Deleted => None,
+            },
+        })
+    }
+}
+
+/// The values of an e-invoice that are neither in its draft nor in the export,
+/// each with the file it is or says something of.
+///
+/// | The value                                  | Left out                     |
+/// |--------------------------------------------|------------------------------|
+/// | of no file                                 | yes                          |
+/// | a file that is missing, or said of it      | yes                          |
+/// | a file that goes into the export, its kind | no                           |
+/// | anything else said of that one             | yes: the export says no more |
+/// | a file deleted with its document, or said  | no: the user took it out     |
+/// | of it                                      |                              |
+fn left_out<'a>(
+    invoice: &'a InvoiceSource,
+    files: &'a [FileOf<'a>],
+) -> impl Iterator<Item = (&'a Untaken, Option<&'a FileOf<'a>>)> {
+    invoice.untaken.iter().filter_map(|each| {
+        let of = files.iter().find(|of| {
+            let said = each.place.strip_prefix(of.file.place.as_str());
+            said.is_some_and(|said| said.is_empty() || said.starts_with("/@"))
+        });
+        let Some(of) = of else {
+            return Some((each, None));
+        };
+        let FileOf { file, becomes, .. } = of;
+        let exported = each.place == file.place || file.states_kind_at(&each.place);
+        let gone = match becomes {
+            Becomes::Deleted => true,
+            Becomes::Exported => exported,
+            Becomes::Missing(_) => false,
+        };
+        (!gone).then_some((each, Some(of)))
+    })
 }
 
 /// The lines that hold the amounts of others, each once, by the identifiers the
@@ -446,7 +524,7 @@ const CUT: char = '…';
 
 /// A text as it is listed, cut short where it is longer than
 /// [`LONGEST_LISTED`].
-fn listed_text(text: &str) -> String {
+pub(super) fn listed_text(text: &str) -> String {
     match text.char_indices().nth(LONGEST_LISTED) {
         Some((end, _)) => format!("{}{CUT}", &text[..end]),
         None => text.to_owned(),
@@ -477,24 +555,35 @@ pub struct UntakenView {
     pub place: String,
     /// The value, cut short where it is long; of an attached file its name.
     pub text: String,
+    /// Of an attached file, why the export lacks it.
+    pub missing: Option<MissingFile>,
 }
 
 impl UntakenList {
-    /// The list of the e-invoice a draft was made from.
+    /// The list of the e-invoice a draft was made from, as the draft stands.
     #[must_use]
-    pub fn of(invoice: &InvoiceSource) -> Self {
-        let listed: Vec<UntakenView> = invoice
-            .untaken
-            .iter()
+    pub fn of(invoice: &InvoiceSource, held: &Held) -> Self {
+        let files = files_of(invoice, held);
+        let mut left = left_out(invoice, &files);
+        let listed = left
+            .by_ref()
             .take(MOST_UNTAKEN_LISTED)
-            .map(|each| UntakenView {
-                place: each.place.clone(),
-                text: listed_text(&each.text),
+            .map(|(each, of)| {
+                // The file itself, not what is said of it.
+                let itself = of.filter(|of| of.file.place == each.place);
+                UntakenView {
+                    place: each.place.clone(),
+                    text: listed_text(itself.map_or(&each.text, |of| of.file.called())),
+                    missing: match itself.map(|of| &of.becomes) {
+                        Some(Becomes::Missing(reason)) => Some(reason.clone()),
+                        _ => None,
+                    },
+                }
             })
             .collect();
         Self {
-            more: invoice.untaken.len() - listed.len(),
             listed,
+            more: left.count(),
         }
     }
 }

@@ -37,7 +37,7 @@ function named(names: readonly string[], words: NoteWords): string {
  *
  * | Of the e-invoice                             | Said                        | Tone    |
  * | -------------------------------------------- | --------------------------- | ------- |
- * | files are attached                           | which are missing           | warning |
+ * | files are attached that are not exported     | which                       | warning |
  * | it says it is a test                         | that the export does not    | warning |
  * | lines sum up others                          | which, and that they hold   | warning |
  * |                                              | the amounts already         |         |

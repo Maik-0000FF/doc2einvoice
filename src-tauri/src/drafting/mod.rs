@@ -28,6 +28,7 @@ pub mod demands;
 pub mod document;
 pub mod edit;
 pub mod export;
+pub mod files;
 pub mod folders;
 pub mod history;
 pub mod legal;
@@ -2789,7 +2790,12 @@ mod tests {
         let path = written(&directory, "invoice.xml", content.as_bytes())?;
         let id = id_of(drafted_from(&session, &path));
         let source = super::view::InvoiceSourceView {
-            attachments: vec!["hours.pdf".to_owned()],
+            attachments: Vec::new(),
+            document_files: vec![super::view::DocumentFileView {
+                document: 0,
+                name: "hours.pdf".to_owned(),
+                missing: None,
+            }],
             others: 1,
             specification: Some("urn:other".to_owned()),
             test: false,
@@ -2798,21 +2804,13 @@ mod tests {
         assert_eq!(told(id), Some((Some(source.clone()), PdfKind::None)));
         let listed = session.held(id).and_then(|held| {
             let invoice = held.source.invoice()?;
-            Some(super::view::UntakenList::of(invoice))
+            Some(super::view::UntakenList::of(invoice, &held))
         });
         let texts = listed.map(|list| {
             let texts = list.listed.into_iter().map(|each| each.text);
             (texts.collect::<Vec<_>>(), list.more)
         });
-        assert_eq!(
-            texts,
-            Some((
-                ["application/pdf", "hours.pdf", "x"]
-                    .map(str::to_owned)
-                    .to_vec(),
-                0
-            ))
-        );
+        assert_eq!(texts, Some((vec!["x".to_owned()], 0)));
         let again = saved_and_opened(&session, id, &directory.path().join("draft.d2e"));
         assert_eq!(told(again), Some((Some(source), PdfKind::None)));
 
@@ -2843,13 +2841,16 @@ mod tests {
         let path = written(&directory, "invoice.xml", content.as_bytes())?;
         let id = id_of(drafted_from(&session, &path));
         let held = session.held(id);
-        let invoice = held.as_ref().and_then(|held| held.source.invoice());
+        let told = held
+            .as_ref()
+            .and_then(|held| super::described(id, held).made_from_invoice);
         assert_eq!(
-            invoice.map(super::source::InvoiceSource::attachments),
+            told.map(|told| told.attachments),
             Some(vec!["sheet.pdf".to_owned()])
         );
-        let longest = invoice
-            .map(super::view::UntakenList::of)
+        let longest = held
+            .as_ref()
+            .and_then(|held| Some(super::view::UntakenList::of(held.source.invoice()?, held)))
             .and_then(|list| list.listed.iter().map(|each| each.text.len()).max());
         assert!(longest.is_some_and(|longest| longest < long.len() / 4));
         Ok(())

@@ -11,6 +11,18 @@
 /// with codes of UNTDID 2475; a draft holds those of the model.
 pub static VAT_POINT_DATE_CODES: [&str; 3] = ["3", "35", "432"];
 
+/// The kinds a file attached to an invoice may be of (BT-125, rule BR-CL-24), as
+/// MIME types: PDF, PNG, JPEG, CSV, and the tables of Office Open XML and of
+/// `OpenDocument`.
+pub static ATTACHED_DOCUMENT_KINDS: [&str; 6] = [
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "text/csv",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.oasis.opendocument.spreadsheet",
+];
+
 /// The codes of the subject of an invoice note (BT-21, rule BR-CL-08):
 /// UNTDID 4451.
 pub static NOTE_SUBJECT_CODES: [&str; 401] = [

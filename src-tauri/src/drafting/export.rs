@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Writing the e-invoice a draft becomes: made of the draft as it is held,
-//! written in the syntax asked for, checked as every e-invoice is, and put
-//! into a new file only where the check is passed. The draft is not changed
-//! by it, and is not saved.
+//! with the files of the e-invoice it was made from ([`super::files`]), written
+//! in the syntax asked for, checked as every e-invoice is, and put into a new
+//! file only where the check is passed. The draft is not changed by it, and is
+//! not saved.
 //!
 //! | The draft                                   | Comes to                       |
 //! |---------------------------------------------|--------------------------------|
@@ -29,6 +30,7 @@ use ts_rs::TS;
 
 use super::as_left;
 use super::conversion;
+use super::files::with_files;
 use super::session::Held;
 use super::view::ConversionKind;
 use crate::checking::document::Document;
@@ -227,6 +229,7 @@ pub fn checked(
             ConversionKind::Complete | ConversionKind::Incomplete => ExportOutcome::NoInvoice,
         });
     };
+    let invoice = &with_files(invoice, held).ok_or(ExportOutcome::Internal)?;
     let made = |syntax| passed(service, held, invoice, syntax, name);
     match made(syntax) {
         // The other one is offered only where it leads to a file.

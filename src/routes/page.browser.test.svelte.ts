@@ -1195,6 +1195,7 @@ describe('a PDF that holds an e-invoice', () => {
     ...draftOf(id, 'march.pdf', false),
     madeFromInvoice: {
       attachments: [],
+      documentFiles: [],
       others: 0,
       specification: null,
       test: false,
@@ -1362,7 +1363,7 @@ describe('a PDF that holds an e-invoice', () => {
 
   it('cuts its title short before its tools lie over each other', async () => {
     settings.show({ draftView: 'xml', pdfPlace: 'right', pdfWidthShare: 1 });
-    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x' }], more: 0 };
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x', missing: null }], more: 0 };
     const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
     await openOriginal({ madeFromInvoice: source });
     buttonOf(i18n.t('draft.source.details'))?.click();
@@ -1553,7 +1554,7 @@ describe('a PDF that holds an e-invoice', () => {
 
   it('has the focus on "Details" once the list led back to by its button is closed', async () => {
     settings.show({ draftView: 'xml' });
-    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x' }], more: 0 };
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x', missing: null }], more: 0 };
     const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
     await openOriginal({ madeFromInvoice: source });
     const details = buttonOf(i18n.t('draft.source.details'));

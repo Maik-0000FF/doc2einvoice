@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use doc2einvoice_model::{DraftSource, bt};
-use doc2einvoice_syntax::{LinePart, Untaken, parts_of_lines};
+use doc2einvoice_syntax::{AttachedFile, LinePart, Untaken, attached_files, parts_of_lines};
 use doc2einvoice_validation::Profile;
 
 use crate::checking::document::{bytes_of, length_of};
@@ -39,6 +39,8 @@ pub struct InvoiceSource {
     pub untaken: Vec<Untaken>,
     /// The lines that are parts of others, found once in the XML.
     parts: Vec<LinePart>,
+    /// The files attached, found once as well: without their content.
+    files: Vec<AttachedFile>,
 }
 
 impl InvoiceSource {
@@ -57,6 +59,12 @@ impl InvoiceSource {
         } else {
             Vec::new()
         };
+        let attached = |each: &Untaken| each.term == Some(bt::ATTACHED_DOCUMENT);
+        let files = if untaken.iter().any(attached) {
+            attached_files(&text)
+        } else {
+            Vec::new()
+        };
         Self {
             text,
             marked,
@@ -64,6 +72,7 @@ impl InvoiceSource {
             specification,
             untaken,
             parts,
+            files,
         }
     }
 
@@ -79,33 +88,11 @@ impl InvoiceSource {
         length_of(&self.text, self.marked)
     }
 
-    /// The files attached to the e-invoice, each by its name.
+    /// The files attached to the e-invoice, in its order; what becomes of them is
+    /// told by the draft ([`super::files::files_of`]).
     #[must_use]
-    pub fn attachments(&self) -> Vec<String> {
-        self.untaken
-            .iter()
-            .filter(|each| each.term == Some(bt::ATTACHED_DOCUMENT))
-            .map(|each| each.text.clone())
-            .collect()
-    }
-
-    /// How many values are not in the draft beside those told by themselves: the
-    /// attached files and what is said of these, such as their kind, that it is
-    /// a test, and which line a line is a part of.
-    #[must_use]
-    pub fn others_untaken(&self) -> usize {
-        let of_files: Vec<String> = self
-            .untaken
-            .iter()
-            .filter(|each| each.term == Some(bt::ATTACHED_DOCUMENT))
-            .map(|each| format!("{}/@", each.place))
-            .collect();
-        self.untaken
-            .iter()
-            .filter(|each| each.term != Some(bt::ATTACHED_DOCUMENT))
-            .filter(|each| !each.is_test_mark() && !each.names_whole_line())
-            .filter(|each| !of_files.iter().any(|file| each.place.starts_with(file)))
-            .count()
+    pub fn files(&self) -> &[AttachedFile] {
+        &self.files
     }
 
     /// Whether the e-invoice says it is a test.
@@ -170,8 +157,8 @@ impl Source {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{Origin, bt};
-    use doc2einvoice_syntax::{Untaken, read_invoice};
+    use doc2einvoice_model::Origin;
+    use doc2einvoice_syntax::read_invoice;
     use doc2einvoice_validation::Profile;
 
     use super::InvoiceSource;
@@ -224,17 +211,8 @@ mod tests {
         let parts = told.parts().iter();
         let parts: Vec<_> = parts.map(|part| (&*part.line, &*part.whole)).collect();
         assert_eq!(parts, [("1.1", "1"), ("1.2", "1"), ("2.1", "2")]);
-        assert_eq!(told.others_untaken(), 0);
-        assert!(told.attachments().is_empty());
+        assert!(told.files().is_empty());
         assert!(!of("false")?.is_test());
-
-        let mut attached = told;
-        attached.untaken.push(Untaken {
-            term: Some(bt::ATTACHED_DOCUMENT),
-            place: "/x".to_owned(),
-            text: "hours.pdf".to_owned(),
-        });
-        assert_eq!(attached.attachments(), ["hours.pdf"]);
         Ok(())
     }
 

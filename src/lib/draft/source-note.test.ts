@@ -9,6 +9,7 @@ import { hasUntaken, type NoteWords, sourceNote } from './source-note.ts';
 
 const NOTHING: InvoiceSourceView = {
   attachments: [],
+  documentFiles: [],
   others: 0,
   specification: null,
   test: false,

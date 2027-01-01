@@ -142,6 +142,8 @@ const closedDrafts: number[] = [];
 // What the core has of the e-invoice of a draft that is not in it; none where it
 // cannot be asked.
 let untakenAnswer: UntakenList | undefined;
+// Answers given before that one, in order, as a test holds them back.
+const untakenAnswers: Promise<UntakenList>[] = [];
 
 // The XML of the e-invoice of a draft: whether it can be shown, and how often it
 // was asked for.
@@ -197,9 +199,10 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     return statedFails ? Promise.reject(new Error('gone')) : Promise.resolve(statedPlace);
   },
   draftUntaken: (): Promise<UntakenList> =>
-    untakenAnswer === undefined
+    untakenAnswers.shift() ??
+    (untakenAnswer === undefined
       ? Promise.reject(new Error('gone'))
-      : Promise.resolve(untakenAnswer),
+      : Promise.resolve(untakenAnswer)),
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   closeDraft: (draft: number): Promise<void> => {
@@ -783,6 +786,7 @@ describe('InvoiceDraft made from an e-invoice', () => {
       outcome.draft.pdf = pdf;
       outcome.draft.madeFromInvoice = {
         attachments: [HOURS],
+        documentFiles: [],
         others: 2,
         specification: null,
         test: false,
@@ -817,7 +821,10 @@ describe('InvoiceDraft made from an e-invoice', () => {
   };
   /** Opens the list of what is left out and presses the place of its row. */
   async function leadIntoXml(): Promise<void> {
-    untakenAnswer = { listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out' }], more: 4 };
+    untakenAnswer = {
+      listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out', missing: null }],
+      more: 4,
+    };
     button(i18n.t('draft.source.details'))?.click();
     await passed();
     button('Note')?.click();
@@ -825,7 +832,10 @@ describe('InvoiceDraft made from an e-invoice', () => {
   }
 
   it('says what is missing, and lists it', async () => {
-    untakenAnswer = { listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out' }], more: 4 };
+    untakenAnswer = {
+      listed: [{ place: '/Invoice[1]/Note[1]', text: 'left out', missing: null }],
+      more: 4,
+    };
     await openOf('none');
     expect(target.querySelector('.draft__source')?.textContent).toContain(HOURS);
     button(i18n.t('draft.source.details'))?.click();
@@ -943,8 +953,8 @@ describe('InvoiceDraft made from an e-invoice', () => {
     const at = '/Invoice[1]/File[1]';
     untakenAnswer = {
       listed: [
-        { place: at, text: 'hours.pdf' },
-        { place: `${at}/@mimeCode`, text: 'application/pdf' },
+        { place: at, text: 'hours.pdf', missing: null },
+        { place: `${at}/@mimeCode`, text: 'application/pdf', missing: null },
       ],
       more: 0,
     };
@@ -1041,8 +1051,8 @@ describe('InvoiceDraft made from an e-invoice', () => {
     ]);
     const rows = [...target.querySelectorAll<HTMLElement>('.draft__candidate')];
     const labels = rows.map((row) => row.querySelector('button')?.getAttribute('aria-label') ?? '');
-    expect(labels[0]).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 3 }));
-    expect(labels[1]).toContain(i18n.t('draft.pdf.foundAt', { at: 2, count: 3 }));
+    expect(labels[0]).toContain(i18n.t('app.position', { at: 1, count: 3 }));
+    expect(labels[1]).toContain(i18n.t('app.position', { at: 2, count: 3 }));
     expect(labels[0]).not.toContain('2026-11-21');
     const press = async (from: Element | null | undefined): Promise<void> => {
       from?.dispatchEvent(
@@ -1152,6 +1162,7 @@ describe('InvoiceDraft made from an e-invoice', () => {
     outcome.draft.revision += 1;
     outcome.draft.madeFromInvoice = {
       attachments: [],
+      documentFiles: [],
       others: 0,
       specification: null,
       test: false,
@@ -1166,6 +1177,207 @@ describe('InvoiceDraft made from an e-invoice', () => {
     await passed();
     expect(field()).not.toBeNull();
     expect(document.activeElement).toBe(field());
+  });
+
+  it('says at each file why it is not exported, as the draft stands then', async () => {
+    const at = '/Invoice[1]/File[1]';
+    untakenAnswer = {
+      listed: [{ place: at, text: HOURS, missing: { reason: 'noReference' } }],
+      more: 0,
+    };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    expect(dialog()?.textContent).toContain(i18n.t('draft.file.noReference'));
+    dialog()?.close();
+    await passed();
+    untakenAnswer = { listed: [], more: 0 };
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    expect(dialog()?.textContent).not.toContain(HOURS);
+  });
+
+  it('asks for the reasons anew once led back to, and keeps the focus at the row', async () => {
+    const file = { place: '/Invoice[1]/File[1]', text: HOURS };
+    const note = { place: '/Invoice[1]/Note[1]', text: 'left out', missing: null };
+    untakenAnswer = { listed: [{ ...file, missing: { reason: 'noReference' } }, note], more: 0 };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    button('Note')?.click();
+    await passed();
+    // Meanwhile the reference was given: the file is exported.
+    untakenAnswer = { listed: [note], more: 0 };
+    await escape(tree());
+    expect(dialog()?.textContent).not.toContain(HOURS);
+    expect(document.activeElement).toBe(button('Note'));
+    // The row led back to is gone itself: the focus stays in the list.
+    button('Note')?.click();
+    await passed();
+    untakenAnswer = { listed: [{ ...file, missing: { reason: 'empty' } }], more: 0 };
+    await escape(tree());
+    expect(document.activeElement).toBe(button('File'));
+  });
+
+  it('lists two values at places of one name, and leads back to the one pressed', async () => {
+    const at = { place: '/Invoice[1]/E[1]/P[1]', missing: null };
+    untakenAnswer = {
+      listed: [
+        { ...at, text: 'first' },
+        { ...at, text: 'second' },
+      ],
+      more: 0,
+    };
+    await openOf('none');
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    const buttons = (): HTMLButtonElement[] => [
+      ...(dialog()?.querySelectorAll<HTMLButtonElement>('table button') ?? []),
+    ];
+    expect(dialog()?.textContent).toContain('second');
+    expect(buttons()).toHaveLength(2);
+    buttons()[1]?.click();
+    await passed();
+    await escape(tree());
+    expect(document.activeElement).toBe(buttons()[1]);
+  });
+
+  it('says that nothing is missing any more, with the focus in the dialog', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    untakenAnswer = { listed: [], more: 0 };
+    await escape(tree());
+    expect(dialog()?.textContent).toContain(i18n.t('draft.source.nothing'));
+    expect(dialog()?.querySelector('table')).toBeNull();
+    expect(dialog()?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('leads back to the list no more once there is nothing to say of it', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    expect(backButton()).not.toBeNull();
+    const outcome = drafted(1, 0, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    outcome.draft.revision += 1;
+    outcome.draft.pdf = 'none';
+    outcome.draft.madeFromInvoice = {
+      attachments: [],
+      documentFiles: [],
+      others: 0,
+      specification: null,
+      test: false,
+      groupingLines: [],
+    };
+    changed = { kind: 'changed', draft: outcome.draft };
+    await component?.undo();
+    await passed();
+    expect(target.querySelector('.draft__source')).toBeNull();
+    expect(backButton()).toBeNull();
+  });
+
+  it('finds the row also where the list was opened anew before it is led back to', async () => {
+    await openOf('none');
+    await leadIntoXml();
+    button(i18n.t('draft.source.details'))?.click();
+    await passed();
+    dialog()?.close();
+    await passed();
+    await escape(tree());
+    expect(document.activeElement).toBe(button('Note'));
+  });
+
+  it('shows the last answer, whatever an older request comes to', async () => {
+    let fail: () => void = () => undefined;
+    let answer: (list: UntakenList) => void = () => undefined;
+    untakenAnswers.push(
+      new Promise((_, reject) => {
+        fail = () => {
+          reject(new Error('gone'));
+        };
+      }),
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await openOf('none');
+    const open = async (): Promise<void> => {
+      button(i18n.t('draft.source.details'))?.click();
+      await passed();
+    };
+    await open();
+    dialog()?.close();
+    await passed();
+    await open();
+    fail();
+    await passed();
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    answer({ listed: [{ place: '/Invoice[1]/Note[1]', text: 'late', missing: null }], more: 0 });
+    await passed();
+    expect(dialog()?.textContent).toContain('late');
+  });
+
+  // The supporting document of a file, with its reference and its description.
+  const ofDocument = (number: number, index: number): DraftSlot => ({
+    ...STATED,
+    number,
+    term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+    within: [{ occurrence: { group: 24, index, id: index }, groupIdentifier: 'BG-24' }],
+    path: [{ group: 24, groupIdentifier: 'BG-24', index, id: index }],
+  });
+  async function openWithFiles(slots: DraftSlot[]): Promise<void> {
+    const outcome = drafted(1, 0, slots);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    outcome.draft.pdf = 'none';
+    outcome.draft.madeFromInvoice = {
+      attachments: ['b.pdf'],
+      documentFiles: [
+        { document: 0, name: 'a.pdf', missing: null },
+        { document: 0, name: 'b.pdf', missing: { reason: 'another' } },
+      ],
+      others: 0,
+      specification: null,
+      test: false,
+      groupingLines: [],
+    };
+    answers.push(outcome);
+    prepare({ target });
+    flushSync();
+    await readNext();
+  }
+
+  it('names the files of a supporting document in its row, and no other', async () => {
+    await openWithFiles([ofDocument(122, 0), ofDocument(122, 1)]);
+    const said = target.querySelector('.draft__form')?.textContent ?? '';
+    const exported = i18n.t('draft.file.exported', { name: 'a.pdf' });
+    expect(said.split(exported)).toHaveLength(2);
+    expect(said).toContain(i18n.t('draft.file.notExported', { name: 'b.pdf' }));
+    expect(said).toContain(i18n.t('draft.file.another'));
+  });
+
+  it('says that the files go with the last field of their document, not before', async () => {
+    const both = i18n.t('draft.discard.files', { names: i18n.together(['a.pdf', 'b.pdf']) });
+    const ask = async (): Promise<string> => {
+      target
+        .querySelector<HTMLButtonElement>(
+          `button[aria-label^="${i18n.t('draft.action.remove.label', { term: 'BT-122' })}"]`,
+        )
+        ?.click();
+      await passed();
+      const text = dialog()?.textContent ?? '';
+      dialog()?.close();
+      await passed();
+      return text;
+    };
+    await openWithFiles([ofDocument(122, 0), ofDocument(123, 0)]);
+    const first = await ask();
+    expect(first).toContain(i18n.termName('BT-122'));
+    expect(first).not.toContain(both);
+    await openWithFiles([ofDocument(122, 0)]);
+    expect(await ask()).toContain(both);
   });
 
   it('names the e-invoice where nothing was found in it', async () => {

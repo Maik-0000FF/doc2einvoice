@@ -167,3 +167,22 @@ export function namesOfPlaces<Finding extends Located>(
   );
   return new Map(findings.map((finding, at) => [finding, names[at]]));
 }
+
+/**
+ * What tells places in a list apart, in their order: each with which of its own
+ * kind it is. A place is named without namespaces, so that two elements beside
+ * each other may have the same one.
+ *
+ * | The places        | Told apart by           |
+ * | ----------------- | ----------------------- |
+ * | `/a[1]`, `/b[1]`  | `/a[1] 1`, `/b[1] 1`    |
+ * | `/a[1]`, `/a[1]`  | `/a[1] 1`, `/a[1] 2`    |
+ */
+export function keysOfPlaces(places: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  return places.map((place) => {
+    const count = (counts.get(place) ?? 0) + 1;
+    counts.set(place, count);
+    return `${place} ${String(count)}`;
+  });
+}

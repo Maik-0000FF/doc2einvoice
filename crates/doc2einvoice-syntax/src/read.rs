@@ -62,7 +62,7 @@ const CII_TAX: &str = "TradeTax";
 const PREFIX_END: char = ':';
 
 /// The local name of one written with its prefix, as the writers have them.
-fn local(name: &str) -> &str {
+pub(crate) fn local(name: &str) -> &str {
     name.rsplit(PREFIX_END).next().unwrap_or(name)
 }
 
@@ -97,7 +97,7 @@ impl InvoiceDocument {
     }
 
     /// The document of a document element, by its namespace and local name.
-    fn of(namespace: &str, name: &str) -> Option<Self> {
+    pub(crate) fn of(namespace: &str, name: &str) -> Option<Self> {
         [
             (
                 UBL_INVOICE,
@@ -151,7 +151,7 @@ impl InvoiceDocument {
     }
 
     /// The element that holds a file packed into a text, wherever it stands.
-    const fn embedded_file(self) -> &'static str {
+    pub(crate) const fn embedded_file(self) -> &'static str {
         match self {
             Self::Ubl(_) => ubl_names::EMBEDDED_DOCUMENT_BINARY_OBJECT,
             Self::Cii => cii_names::ATTACHMENT_BINARY_OBJECT,
@@ -832,7 +832,8 @@ impl Reader<'_> {
     }
 
     /// Notes the files attached where the standard has no term for one, as at a
-    /// line, so that they are named as the others are.
+    /// line, and those that are named but empty, so that they are named as the
+    /// others are.
     fn attach_others(&mut self, root: Node) {
         let named = self.document.embedded_file();
         let local = named.split_once(':').map(|(_, local)| local);
@@ -842,7 +843,10 @@ impl Reader<'_> {
             .filter(|node| self.xot.is_element(*node))
             .filter(|node| local == Some(name_of(self.xot, *node).0))
             .filter(|node| !self.attached.contains_key(node) && !self.claimed.contains(node))
-            .filter(|node| value_of(self.xot, *node).is_some())
+            .filter(|node| {
+                let said = |name| self.attribute(*node, name).is_some();
+                value_of(self.xot, *node).is_some() || said(FILENAME) || said(MIME_CODE)
+            })
             .collect();
         for file in files {
             self.attach(file);
@@ -979,7 +983,9 @@ impl Reader<'_> {
                 if self.claimed.contains(&node) {
                     continue;
                 }
-                let Some(value) = value_of(self.xot, node) else {
+                // A file that is empty is told by its name all the same.
+                let value = value_of(self.xot, node);
+                let Some(value) = value.or_else(|| self.attached.get(&node).cloned()) else {
                     continue;
                 };
                 let (name, namespace) = name_of(self.xot, node);
@@ -1031,7 +1037,7 @@ impl Reader<'_> {
 /// The way to the element reached while a document is gone through in its
 /// order.
 #[derive(Default)]
-struct Places {
+pub(crate) struct Places {
     /// The elements on the way: each with the length of the path and of the
     /// names up to it, and how many children of each name it has had.
     way: Vec<Step>,
@@ -1048,7 +1054,7 @@ struct Step {
 
 impl Places {
     /// Goes on to the next element of the document.
-    fn enter(&mut self, xot: &Xot, element: Node) {
+    pub(crate) fn enter(&mut self, xot: &Xot, element: Node) {
         let parent = xot.parent(element);
         while self
             .way
@@ -1084,7 +1090,7 @@ impl Places {
     }
 
     /// The place of the element reached, or of an attribute of it.
-    fn place(&self, attribute: Option<&str>) -> String {
+    pub(crate) fn place(&self, attribute: Option<&str>) -> String {
         with_attribute(&self.path, attribute)
     }
 
@@ -1100,14 +1106,14 @@ fn with_attribute(way: &str, attribute: Option<&str>) -> String {
 }
 
 /// The local name of an element or attribute, and its namespace.
-fn name_of(xot: &Xot, node: Node) -> (&str, &str) {
+pub(crate) fn name_of(xot: &Xot, node: Node) -> (&str, &str) {
     xot.node_name(node)
         .map_or(("", ""), |name| xot.name_ns_str(name))
 }
 
 /// The value of an attribute, or the text directly in an element; none where
 /// it is empty.
-fn value_of(xot: &Xot, node: Node) -> Option<String> {
+pub(crate) fn value_of(xot: &Xot, node: Node) -> Option<String> {
     let value: String = match xot.attribute_node(node) {
         Some(attribute) => attribute.value().to_owned(),
         None => xot
