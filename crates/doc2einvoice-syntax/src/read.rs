@@ -23,6 +23,7 @@
 //! So nothing is lost without a word.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 use doc2einvoice_model::{
@@ -447,7 +448,12 @@ pub struct ReadInvoice {
     pub untaken: Vec<Untaken>,
 }
 
-/// Reads an e-invoice; each value of its draft gets the `origin` given.
+/// Reads an e-invoice; each value of its draft gets the `origin` given, and
+/// the place the document states it at: of one stated more than once the first,
+/// but of the quantity of a price that at the net price. A place is named by local
+/// names, so that it does not tell two elements of one name apart that stand
+/// beside each other in different namespaces, which no schema of an invoice
+/// allows.
 ///
 /// | In the document                         | Read as                          |
 /// |-----------------------------------------|----------------------------------|
@@ -518,11 +524,11 @@ pub fn read(xml: &str, origin: Origin) -> Result<ReadInvoice, ReadError> {
         }
     }
     reader.attach_others(root);
-    let untaken = reader.untaken(root);
+    let (stated, untaken) = reader.accounted_for(root);
     Ok(ReadInvoice {
         document,
         draft: Draft {
-            entries: reader.occurrences.entries(reader.found, origin),
+            entries: reader.occurrences.entries(reader.found, &stated, origin),
         },
         specification: reader.specification,
         untaken,
@@ -568,6 +574,12 @@ fn prices_for_another_quantity(xot: &Xot, root: Node) -> HashSet<Node> {
         .collect()
 }
 
+/// Whether a value is stated of the gross price of CII.
+fn of_gross_price(xot: &Xot, node: Node) -> bool {
+    xot.ancestors(node)
+        .any(|around| name_of(xot, around).0 == local(cii_names::GROSS_PRICE_PRODUCT_TRADE_PRICE))
+}
+
 /// The nodes at the places of the table.
 struct Selected {
     terms: Vec<(&'static Term, Vec<Node>)>,
@@ -610,9 +622,14 @@ impl Selected {
     }
 }
 
+/// The places of the values found, by the element or attribute that holds each.
+type Stated = HashMap<Node, Arc<str>>;
+
 /// A value found, with the elements of the repeatable groups it stands in,
 /// outermost first.
 struct Found {
+    /// The element or attribute that holds it.
+    node: Node,
     term: &'static Term,
     within: Vec<Node>,
     text: String,
@@ -662,8 +679,9 @@ impl Occurrences {
     }
 
     /// The values as entries of a draft: the occurrences that hold any are
-    /// counted without a gap, each within the one around it.
-    fn entries(&self, found: Vec<Found>, origin: Origin) -> Vec<Entry> {
+    /// counted without a gap, each within the one around it. `stated` holds the
+    /// place of each in the document.
+    fn entries(&self, found: Vec<Found>, stated: &Stated, origin: Origin) -> Vec<Entry> {
         // The occurrence around each one that is used.
         let mut around: HashMap<Node, Option<Node>> = HashMap::new();
         for value in &found {
@@ -696,8 +714,9 @@ impl Occurrences {
                     .iter()
                     .filter_map(|node| places.get(node).copied())
                     .collect();
-                let entry =
-                    Entry::new(value.term.number, value.text, origin).in_occurrences(within);
+                let entry = Entry::new(value.term.number, value.text, origin)
+                    .in_occurrences(within)
+                    .stated_at(stated.get(&value.node).cloned());
                 match value.scheme {
                     Some(scheme) => entry.formed_after(scheme),
                     None => entry,
@@ -771,13 +790,21 @@ impl Reader<'_> {
             .placed
             .entry((term.number, within.last().copied()))
             .or_default();
-        let known = here.iter().any(|at| {
+        let known = here.iter().copied().find(|at| {
             let before = &self.found[*at];
             before.scheme == scheme && same_value(term.form, &before.text, &text)
         });
-        if !known {
+        if let Some(at) = known {
+            // The quantity of a price is that of the net price, which stands
+            // behind the gross price.
+            if of_gross_price(self.xot, self.found[at].node) && !of_gross_price(self.xot, node) {
+                self.found[at].node = node;
+                self.found[at].text = text;
+            }
+        } else {
             here.push(self.found.len());
             self.found.push(Found {
+                node,
                 term,
                 within,
                 text,
@@ -925,8 +952,11 @@ impl Reader<'_> {
         Some((attribute, value_of(self.xot, attribute)?))
     }
 
-    /// Every value that is neither in the draft nor fixed by the syntax.
-    fn untaken(&self, root: Node) -> Vec<Untaken> {
+    /// Where each value of the draft stands, and every value that is neither in
+    /// it nor fixed by the syntax.
+    fn accounted_for(&self, root: Node) -> (Stated, Vec<Untaken>) {
+        let found: HashSet<Node> = self.found.iter().map(|found| found.node).collect();
+        let mut stated = Stated::with_capacity(found.len());
         // The currency of an amount that is not taken goes without saying where
         // it is that of the invoice.
         let currency = self
@@ -942,6 +972,10 @@ impl Reader<'_> {
             }
             places.enter(self.xot, element);
             for node in self.xot.attribute_nodes(element).chain([element]) {
+                let attribute = (node != element).then(|| name_of(self.xot, node).0);
+                if found.contains(&node) {
+                    stated.insert(node, places.place(attribute).into());
+                }
                 if self.claimed.contains(&node) {
                     continue;
                 }
@@ -949,25 +983,19 @@ impl Reader<'_> {
                     continue;
                 };
                 let (name, namespace) = name_of(self.xot, node);
-                let is_attribute = node != element;
-                if is_attribute
+                if attribute.is_some()
                     && (namespace == SCHEMA_INSTANCE
                         || (name == CURRENCY_ID && currency == Some(value.as_str())))
                 {
                     continue;
                 }
-                let place = if is_attribute {
-                    format!("{}/@{name}", places.path())
-                } else {
-                    places.path().to_owned()
-                };
-                if self.is_fixed(node, &places.names(is_attribute.then_some(name)), &value) {
+                if self.is_fixed(node, &places.names(attribute), &value) {
                     continue;
                 }
                 let attached = self.attached.get(&node);
                 untaken.push(Untaken {
                     term: attached.map(|_| bt::ATTACHED_DOCUMENT),
-                    place,
+                    place: places.place(attribute),
                     text: attached
                         .or_else(|| self.rewritten.get(&node))
                         .cloned()
@@ -975,7 +1003,7 @@ impl Reader<'_> {
                 });
             }
         }
-        untaken
+        (stated, untaken)
     }
 
     /// Whether a value is a word the syntax fixes for its place, given by the
@@ -1055,16 +1083,20 @@ impl Places {
         });
     }
 
-    fn path(&self) -> &str {
-        &self.path
+    /// The place of the element reached, or of an attribute of it.
+    fn place(&self, attribute: Option<&str>) -> String {
+        with_attribute(&self.path, attribute)
     }
 
+    /// The same by its names alone.
     fn names(&self, attribute: Option<&str>) -> String {
-        attribute.map_or_else(
-            || self.names.clone(),
-            |attribute| format!("{}/@{attribute}", self.names),
-        )
+        with_attribute(&self.names, attribute)
     }
+}
+
+/// The way to an element, or on to an attribute of it.
+fn with_attribute(way: &str, attribute: Option<&str>) -> String {
+    attribute.map_or_else(|| way.to_owned(), |attribute| format!("{way}/@{attribute}"))
 }
 
 /// The local name of an element or attribute, and its namespace.

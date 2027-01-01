@@ -38,7 +38,7 @@ use super::history::{Did, History, Input, Kept, State, Step, Touched};
 use super::numbering::{CountedGroup, LARGEST_ID, Named, Numbering, can_be_counted};
 use super::saved::{
     SavedEntry, SavedOccurrence, SavedRead, SavedScheme, SavedSlot, chosen_tax_law,
-    into_occurrences, into_reads, is_sound, kept_law, known, occurrences_of, reads_of,
+    into_occurrences, into_reads, is_sound, json_of, kept_law, known, occurrences_of, reads_of,
     saved_tax_law,
 };
 use crate::checking::outcome::ProfileKind;
@@ -65,12 +65,12 @@ pub enum HistoryDropped {
     Differs,
 }
 
-/// The entry written for a history.
+/// The entry written for a history of a draft made from `source`.
 ///
 /// # Errors
 ///
 /// Returns an error where it cannot be written as JSON.
-pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
+pub(super) fn write(kept: &Kept<'_>, source: DraftSource) -> std::io::Result<Vec<u8>> {
     let saved = SavedHistory {
         version: VERSION,
         base: SavedBase::of(kept.base),
@@ -88,7 +88,7 @@ pub(super) fn write(kept: &Kept<'_>) -> std::io::Result<Vec<u8>> {
         }),
         next: kept.next,
     };
-    serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)
+    json_of(&saved, source)
 }
 
 /// The history an entry keeps, not made of the draft yet; why it is left
@@ -948,7 +948,7 @@ mod tests {
         let Some(kept) = held.history.kept() else {
             unreachable!("the draft of the test has a history");
         };
-        let Ok(bytes) = write(&kept) else {
+        let Ok(bytes) = write(&kept, DraftSource::Pages) else {
             unreachable!("a history is written");
         };
         bytes
