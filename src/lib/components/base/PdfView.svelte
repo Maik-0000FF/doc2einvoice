@@ -259,7 +259,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? undefined
       : hits.length === 0
         ? say('draft.pdf.foundNone')
-        : say('draft.pdf.foundAt', { at: hitAt + 1, count: hits.length }),
+        : say('app.position', { at: hitAt + 1, count: hits.length }),
   );
 
   /** Puts the focus on the pages, which take the keys of the view. */

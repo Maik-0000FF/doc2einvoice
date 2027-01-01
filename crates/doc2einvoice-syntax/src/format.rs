@@ -7,7 +7,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::Datelike;
-use doc2einvoice_model::{Date, FIRST_YEAR, LAST_YEAR};
+use doc2einvoice_model::{Date, FIRST_YEAR, LAST_YEAR, WHITE_SPACE};
 use rust_decimal::Decimal;
 
 /// A date as UBL writes it (xs:date).
@@ -78,6 +78,16 @@ fn writable_year(date: Date) -> std::io::Result<()> {
             format!("a day of the year {} cannot be written", date.year()),
         ))
     }
+}
+
+/// The content of an attached file written as Base64 with padding, in lines or
+/// not; none where it is written otherwise.
+pub(crate) fn attached(written: &str) -> Option<Vec<u8>> {
+    let written: String = written
+        .chars()
+        .filter(|each| !WHITE_SPACE.contains(each))
+        .collect();
+    BASE64.decode(written).ok()
 }
 
 /// The content of an attached file, as Base64 with padding.

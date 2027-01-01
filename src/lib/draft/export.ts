@@ -45,7 +45,7 @@ const LOOK_AT = {
  *
  * | The values                                  | Named               |
  * | ------------------------------------------- | ------------------- |
- * | files attached to the e-invoice             | missing             |
+ * | files of the e-invoice that are not exported | missing            |
  * | a test, as the e-invoice says               | that it was one     |
  * | lines of the e-invoice that sum up others   | their number        |
  * | calculated from others of the page          | calculated          |

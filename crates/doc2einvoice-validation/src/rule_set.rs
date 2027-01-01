@@ -249,9 +249,10 @@ mod code_list_tests {
     use std::collections::BTreeSet;
 
     use doc2einvoice_model::{
-        ALLOWANCE_REASON_CODES, CHARGE_REASON_CODES, COUNTRY_CODES, CREDIT_NOTE_TYPE_CODES,
-        CURRENCY_CODES, EAS_CODES, ICD_CODES, INVOICE_TYPE_CODES, NOTE_SUBJECT_CODES,
-        PAYMENT_MEANS_CODES, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
+        ALLOWANCE_REASON_CODES, ATTACHED_DOCUMENT_KINDS, CHARGE_REASON_CODES, COUNTRY_CODES,
+        CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, EAS_CODES, ICD_CODES, INVOICE_TYPE_CODES,
+        NOTE_SUBJECT_CODES, PAYMENT_MEANS_CODES, UNIT_CODES, VAT_EXEMPTION_REASON_CODES,
+        VAT_POINT_DATE_CODES,
     };
 
     use super::RuleSet;
@@ -272,15 +273,7 @@ mod code_list_tests {
     /// The words of one of the lists a rule of a rule set searches with
     /// `contains(' … ', …)`, counted from the first.
     fn codes_of_list(rule_set: RuleSet, rule: &str, list: usize) -> BTreeSet<String> {
-        let rules = rule_set.info().rules.text;
-        let document = roxmltree::Document::parse(rules)
-            .unwrap_or_else(|error| unreachable!("the rule set: {error}"));
-        let assertion = document
-            .descendants()
-            .find(|node| node.attribute("id") == Some(rule))
-            .and_then(|node| node.attribute("test"))
-            .unwrap_or_else(|| unreachable!("no test of {rule}"));
-        assertion
+        test_of(rule_set, rule)
             .split(LIST)
             .nth(list + 1)
             .and_then(|rest| rest.split_once('\''))
@@ -288,6 +281,34 @@ mod code_list_tests {
             .split_whitespace()
             .map(str::to_owned)
             .collect()
+    }
+
+    /// The test of a rule of a rule set.
+    fn test_of(rule_set: RuleSet, rule: &str) -> String {
+        let rules = rule_set.info().rules.text;
+        let document = roxmltree::Document::parse(rules)
+            .unwrap_or_else(|error| unreachable!("the rule set: {error}"));
+        document
+            .descendants()
+            .find(|node| node.attribute("id") == Some(rule))
+            .and_then(|node| node.attribute("test"))
+            .unwrap_or_else(|| unreachable!("no test of {rule}"))
+            .to_owned()
+    }
+
+    /// The rule compares the kind of a file with each one it allows.
+    #[test]
+    fn the_kinds_of_files_are_those_of_the_rules() {
+        for rule_set in [RuleSet::En16931Ubl, RuleSet::En16931Cii] {
+            let test = test_of(rule_set, "BR-CL-24");
+            let compared: BTreeSet<String> = test
+                .split('\'')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(set(&ATTACHED_DOCUMENT_KINDS), compared);
+        }
     }
 
     fn set(codes: &[&str]) -> BTreeSet<String> {

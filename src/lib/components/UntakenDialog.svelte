@@ -4,8 +4,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   // The values of an e-invoice that are not in its draft, one by one: where
-  // each stands and what it says. They are asked for when the dialog is opened;
-  // the e-invoice never changes, so once is enough.
+  // each stands and what it says, and of an attached file why it is not exported.
+  // They are asked for each time the dialog is opened: the files follow what is
+  // done to the draft. Led back to, it still has those it was left with.
   //
   // | The list            | Shown                                          |
   // | ------------------- | ---------------------------------------------- |
@@ -18,6 +19,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // dialog gives way, and opens again at the same row once led back.
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { namesOfPlaces, withAttribute } from '#lib/check/places.ts';
+  import { missingMessage } from '#lib/draft/files.ts';
+  import type { MissingFile } from '#lib/ipc/bindings/MissingFile.ts';
   import { documentXmlRepeated } from '#lib/ipc/document-xml.ts';
   import { draftUntaken } from '#lib/ipc/draft-invoice.ts';
 
@@ -41,6 +44,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   interface Row {
     readonly location: string;
     readonly text: string;
+    /** Of an attached file, why it is not exported. */
+    readonly missing: MissingFile | null;
   }
 
   let open = $state(false);
@@ -52,18 +57,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The row led back to, which takes the focus as the dialog opens again.
   let toRow: (() => void) | undefined;
   let failed = $state(false);
+  // The number of the last time the list was asked for.
+  let asked = 0;
 
   /** Opens the dialog. */
   export function show(): void {
     toRow = undefined;
     open = true;
-    if (rows !== undefined) {
-      return;
-    }
+    rows = undefined;
     failed = false;
+    asked += 1;
+    const own = asked;
     draftUntaken(draft)
       .then((answer) => {
-        rows = answer.listed.map(({ place, text }) => ({ location: place, text }));
+        // Asked anew meanwhile: the later answer counts.
+        if (own !== asked) {
+          return;
+        }
+        rows = answer.listed.map(({ place, text, missing }) => ({
+          location: place,
+          text,
+          missing,
+        }));
         ({ more } = answer);
         documentXmlRepeated(
           draft,
@@ -75,7 +90,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           .catch(() => undefined);
       })
       .catch(() => {
-        failed = true;
+        failed = own === asked;
       });
   }
 
@@ -103,7 +118,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onplace={leadTo}
   />
 {/snippet}
-{#snippet textCell(row: Row)}{row.text}{/snippet}
+{#snippet textCell(row: Row)}
+  {row.text}
+  {#if row.missing !== null}
+    {@const { name, values } = missingMessage(row.missing)}
+    <Note>{i18n.t(name, values)}</Note>
+  {/if}
+{/snippet}
 
 <Dialog
   bind:open

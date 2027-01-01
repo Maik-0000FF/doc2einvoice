@@ -182,7 +182,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? say('xml.searchFailed')
         : found.count === 0
           ? say('draft.pdf.foundNone')
-          : say('draft.pdf.foundAt', { at: hitAt + 1, count: counted }),
+          : say('app.position', { at: hitAt + 1, count: counted }),
   );
 
   const unfoldedAt = (line: number): boolean | undefined =>

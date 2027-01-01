@@ -254,7 +254,7 @@ describe('an XML of many lines', () => {
     expect(searched).toEqual(['9000']);
     expect(inSight(rowOf('<ID>9000</ID>'))).toBe(true);
     expect(target.querySelector('[data-found="now"]')?.textContent).toBe('9000');
-    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
+    expect(target.textContent).toContain(i18n.t('app.position', { at: 1, count: 1 }));
     // The field keeps the focus: the text can be typed on.
     expect(document.activeElement?.tagName).toBe('INPUT');
   });
@@ -305,7 +305,7 @@ describe('a search', () => {
     await component?.openSearch();
     await userEvent.keyboard('1');
     await searchedFor();
-    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: '2+' }));
+    expect(target.textContent).toContain(i18n.t('app.position', { at: 1, count: '2+' }));
   });
 
   it('keeps what a newer search found when an older one fails', async () => {
@@ -324,7 +324,7 @@ describe('a search', () => {
     await searchedFor();
     fail(new Error('late'));
     await settled();
-    expect(target.textContent).toContain(i18n.t('draft.pdf.foundAt', { at: 1, count: 1 }));
+    expect(target.textContent).toContain(i18n.t('app.position', { at: 1, count: 1 }));
   });
 
   it('says that it failed, not that nothing was found', async () => {

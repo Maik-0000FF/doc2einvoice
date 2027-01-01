@@ -80,6 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     stepsChanged,
     stepSubject,
   } from '#lib/draft/steps.ts';
+  import { filesAt, missingMessage } from '#lib/draft/files.ts';
   import {
     type FormSection,
     GATHERED_GROUPS,
@@ -1617,6 +1618,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                          | also that they come back as the  |
   // |                                          | last one                         |
   // | all that an occurrence around it holds   | that this one goes with it       |
+  // | files that belong to it                  | that these go with it            |
   function askToDiscard(section: FormSection, title: string): void {
     const group = groupPlaceOf(section);
     if (draft === undefined || group === undefined) {
@@ -1636,6 +1638,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       title: i18n.t('draft.discard.title', { section: title }),
       notes: [
         ...emptiedNotes(section.path.slice(0, -1), inside),
+        ...fileNotes(section.path, inside),
         ...[
           ...(inside.some((slot) => slot.settable && keepsRead(slot))
             ? [
@@ -1680,6 +1683,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : [{ text: i18n.t('draft.discard.around', { section: titleOf(section) }), warns: true }];
   }
 
+  // Says which files of the e-invoice are no more exported once the places given
+  // are deleted: those of a supporting document that is left with nothing.
+  function fileNotes(path: readonly GroupStep[], gone: readonly DraftSlot[]): Question['notes'] {
+    const key = pathKey(path);
+    const left = (draft?.slots ?? []).some(
+      (slot) =>
+        (slot.entries.length > 0 || slot.added) &&
+        !gone.includes(slot) &&
+        pathKey(slot.path) === key,
+    );
+    const names = left ? [] : filesAt(invoiceSource, path).map(({ name }) => name);
+    return names.length === 0
+      ? []
+      : [
+          {
+            text: i18n.t(names.length === 1 ? 'draft.discard.file' : 'draft.discard.files', {
+              names: i18n.together(names),
+            }),
+            warns: true,
+          },
+        ];
+  }
+
   // Asks whether a field is to be deleted, and says what that means
   // (`removalNotes`), with its values. The button deletes the field, every
   // time and nothing less: the text of a value is emptied in the field
@@ -1696,6 +1722,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       title: i18n.t('draft.remove.title', { term: name }),
       notes: [
         ...emptiedNotes(slot.path, [slot]),
+        ...fileNotes(slot.path, [slot]),
         ...removalNotes(slot, demanded(slot)).map((note) => ({
           text: i18n.t(note.key, { profile }),
           warns: note.warns,
@@ -3568,7 +3595,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const value = shownAs[index] ?? '';
     const count = shownAs.filter((each) => each === value).length;
     const at = shownAs.slice(0, index + 1).filter((each) => each === value).length;
-    return count > 1 ? `${value} (${i18n.t('draft.pdf.foundAt', { at, count })})` : value;
+    return count > 1 ? `${value} (${i18n.t('app.position', { at, count })})` : value;
   }
 
   // The origin of the values of a place in words; nothing where they differ.
@@ -3781,6 +3808,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }}
   >
+    <!-- The files of a supporting document, which no field holds. -->
+    {#each section.gathers === true ? [] : filesAt(invoiceSource, section.path) as file, index (index)}
+      <Note tone={file.missing === null ? 'text' : 'warning'} long>
+        {#if file.missing === null}
+          {i18n.t('draft.file.exported', { name: file.name })}
+        {:else}
+          {i18n.t('draft.file.notExported', { name: file.name })}
+          {messageText(missingMessage(file.missing))}
+        {/if}
+      </Note>
+    {/each}
     <!-- The places and the rows within keep the order the core gave the
          places: a row stands where its first place came. -->
     {#each section.parts as part (part.kind === 'slot' ? keyOf(part.slot) : sectionKey(part.section))}

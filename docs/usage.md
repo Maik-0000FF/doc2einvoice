@@ -102,7 +102,7 @@ invoice standard the e-invoice names, which can be changed in the draft; as what
 it was checked last does not matter. A note above the form says what of the
 e-invoice the draft does not hold:
 
-- files attached to it, which are missing from the export as well,
+- attachments that are not exported. **Details** says why of each,
 - that it is marked as a test,
 - lines that sum up other lines: they include the amounts of these already, while
   the draft has all of them as lines of their own. Where the amounts count twice
@@ -110,6 +110,12 @@ e-invoice the draft does not hold:
 - the specification it names, where the export names another,
 - how many other details were not taken over. **Details** lists what the draft
   does not hold, up to 500 entries, with their places.
+
+Attachments are exported with the supporting document they belong to, as the
+e-invoice holds them. The form names them there, and deleting the document deletes
+them with it. Not exported are attachments the standard has no place for, as those
+of an invoice line, those of a file type it does not allow, and under XRechnung a
+second one of the same name.
 
 The whole e-invoice is kept in the draft file. An e-invoice of more than 20 000
 values, or with very long texts, can be checked, but no draft is created from it.
@@ -201,14 +207,14 @@ its file holds has nothing unsaved.
 **History.** The bar below the form and the PDF shows every change as a tile, in
 the order they are applied. A marker between them rolls the draft back and on
 again, dragged or by the buttons; new changes go in at the marker, and those
-after it are not applied. A double click edits a change, until its field is left, as
-to look at the XML; what is typed then is a new change. Dragging puts a change at
-another place, and a right click offers more: a change suppressed stays in the
-history without being applied, and one deleted goes with those that rest on it,
-which is asked first. Where an edited change is not applied, a notification says
-why and applies it by its button; a marker before it moves just past it. No
-other change is unsuppressed for it: where it rests on a suppressed one, a
-notification says that it could not be applied.
+after it are not applied. A double click edits a change. Leaving its field, for
+example to look at the XML, ends that, and what is typed then is a new change.
+Dragging puts a change at another place, and a right click offers more: a change
+suppressed stays in the history without being applied, and one deleted goes with
+those that rest on it, which is asked first. Where an edited change is not applied,
+a notification says why and applies it by its button; a marker before it moves just
+past it. No other change is unsuppressed for it: where it rests on a suppressed
+one, a notification says that it could not be applied.
 
 Changes can be named and put into folders, which changes no value. **Rename** in
 the menu, or F2, gives a change a name of its own; emptied, the name goes, and
