@@ -6,18 +6,21 @@
 //!
 //! The reading of a page may be wrong, so that another value read there
 //! alone says little. A difference is told only where the value the
-//! e-invoice states is printed nowhere on the pages either. Whether it is,
-//! is not asked of the readers of the extraction: they refuse whatever is
+//! e-invoice states is not found in the text of the pages either. Whether it
+//! is, is not asked of the readers of the extraction: they refuse whatever is
 //! ambiguous, as a date whose day and month could be swapped. It is looked
 //! for in every form it is usually written in, and counts as printed in
 //! doubt: a difference missed is better than one told of a right invoice.
 //!
-//! No difference told does not mean that the pages show the same.
+//! Only the text the layout of a page holds is looked through. Text set
+//! upright or at an angle is not in it, nor is text within a picture: a value
+//! told as another may stand there all the same. Nor does no difference told
+//! mean that the pages show the same.
 
 use chrono::{Datelike, NaiveDate};
 use doc2einvoice_model::{DATE_FORMAT, Draft, Entry, bt};
 use doc2einvoice_pdf::PageLayout;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use unicode_normalization::UnicodeNormalization;
 
 /// A value of an e-invoice that its pages show otherwise.
@@ -32,8 +35,8 @@ pub struct PageDifference {
 /// How the values of a business term are compared and looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// The number of a document, compared as written but for white space
-    /// and the case of letters.
+    /// The number of a document, whose separators and leading zeros mean
+    /// nothing, but which another sign beside it makes another one.
     Number,
     Date,
     Amount,
@@ -79,10 +82,18 @@ const NUMBER_JOINTS: [char; 3] = [HYPHEN, '/', '_'];
 /// The same between digits alone: after a letter it ends an abbreviation.
 const POINT: char = '.';
 
+/// The most characters a value is compared with. None of a page is as long,
+/// while an e-invoice may hold any: the work grows with both.
+const LONGEST: usize = 200;
+
 /// What marks the decimals of an amount.
 const DECIMAL_MARKS: [char; 2] = ['.', ','];
 /// What groups its thousands beside these marks and white space.
-const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
+const APOSTROPHE: char = '\'';
+/// The signs printed for it: the quotation marks, the accents and the prime.
+const APOSTROPHES: [char; 5] = ['\u{2018}', '\u{2019}', '\u{b4}', '`', '\u{2032}'];
+/// How many decimals an amount of an invoice is printed with.
+const AMOUNT_DECIMALS: u32 = 2;
 /// How many digits a group of thousands has.
 const GROUP_DIGITS: usize = 3;
 
@@ -112,6 +123,12 @@ const MONTHS: [&[&str]; 12] = [
     &["nov"],
     &["dec", "dez", "déc", "dic"],
 ];
+
+/// What the word for days has in it, in the same languages and in lower case,
+/// as in `30 Kalendertage` or `30-tägig`.
+const DAY_WORDS: [&str; 8] = ["tag", "täg", "day", "jour", "giorn", "día", "dia", "dag"];
+/// What stands before a number of days that is given without that word.
+const NET: &str = "net";
 
 /// How else than by its code a currency is printed, in lower case. A sign
 /// several currencies share counts for each of them.
@@ -152,12 +169,18 @@ pub fn compared_terms() -> impl Iterator<Item = u16> {
 /// | two due dates         | another one      |                          | no: several values |
 /// | `RE-20`               | `RE-19`          | nothing more             | yes  |
 /// | `210111 mit LV`       | `210111`         | nothing more             | no: a part of it, by words |
+/// | `RE2026-0017`         | `RE-2026-0017`   |                          | no: the same without separators |
+/// | `4711`                | `0004711`        |                          | no: the same without leading zeros |
+/// | `20260017`            | `RE-20260017`    | nothing more             | yes: a number of its own |
+/// | a text longer than [`LONGEST`] | any     |                          | no   |
 /// | `RE-2026-1`           | `RE-2026-17`     | nothing more             | yes  |
 /// | 2026-09-16            | 2026-09-18       | `16. September 2026`     | no   |
 /// | 2026-08-05            | 2026-09-18       | `05/08/2026`             | no   |
 /// | 2026-09-16            | 2026-09-18       | nothing more             | yes  |
+/// | due 2026-10-16, issued 2026-09-16 | 2026-09-26 | `30 Tage`          | no: it may be meant |
 /// | 1234.50               | 234.5            | `1 234,50`               | no   |
 /// | 571.04                | 1571.04          | nothing more             | yes  |
+/// | 1234.567              | 1234.57          |                          | no: the same, rounded |
 /// | 218.48                | -218.48          |                          | no: the sign is not compared |
 /// | `20111340209`         | `201/113/40209`  |                          | no: the same without separators |
 /// | `2181508150`          | `9181081508150`  |                          | no: a long form beside a short one |
@@ -181,7 +204,9 @@ pub fn compare(pages: &[PageLayout], read: &Draft, invoice: &Draft) -> Vec<PageD
             }
             let printed = other?;
             let text = text.get_or_insert_with(|| Text::of(pages));
-            (!text.prints(&value)).then(|| PageDifference {
+            let in_days = *term == bt::PAYMENT_DUE_DATE
+                && days_to_pay(invoice).is_some_and(|days| text.prints_days(days));
+            (!in_days && !text.prints(&value)).then(|| PageDifference {
                 stated: stated.clone(),
                 printed: printed.clone(),
             })
@@ -198,18 +223,24 @@ fn only_value(draft: &Draft, term: u16) -> Option<&Entry> {
         .then_some(first)
 }
 
+/// How many days after its issue an invoice is due, where it states both.
+fn days_to_pay(invoice: &Draft) -> Option<i64> {
+    let day = |term| match Value::of(Kind::Date, &only_value(invoice, term)?.text)? {
+        Value::Date(date) => Some(date),
+        _ => None,
+    };
+    let days = day(bt::PAYMENT_DUE_DATE)? - day(bt::INVOICE_ISSUE_DATE)?;
+    Some(days.num_days())
+}
+
 /// A value in the form it is compared in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Value {
-    /// The words of the number of a document.
+    /// The letters and digits of each word of the number of a document.
     Number(Vec<String>),
     Date(NaiveDate),
-    /// An amount without its sign, as the digits before its decimals, without
-    /// leading zeros, and those after, without trailing ones.
-    Amount {
-        whole: String,
-        decimals: String,
-    },
+    /// An amount without its sign.
+    Amount(Decimal),
     /// The letters and digits of an identifier.
     Identifier(String),
     TaxNumber(String),
@@ -225,39 +256,36 @@ impl Value {
     ///
     /// | Kind    | Text              | Value                 |
     /// |---------|-------------------|-----------------------|
-    /// | amount  | `1234.50`, `-1234.5` | `1234` and `5`     |
-    /// | amount  | `0.00`            | nothing and nothing   |
+    /// | amount  | `1234.50`, `-1234.5` | 1234.5             |
     /// | amount  | `1.234,50`        | none                  |
     /// | date    | `2026-09-16`      | that day              |
     /// | date    | `2026-02-30`, `16.09.2026` | none         |
     /// | any other | white space, or separators alone | none |
+    /// | any     | longer than [`LONGEST`] | none            |
     fn of(kind: Kind, text: &str) -> Option<Self> {
-        let words = |keep: fn(char) -> bool| -> Option<Vec<String>> {
+        if text.chars().nth(LONGEST).is_some() {
+            return None;
+        }
+        let words = || -> Option<Vec<String>> {
             let words: Vec<String> = text
                 .split_whitespace()
-                .map(|word| folded(word).filter(|character| keep(*character)).collect())
+                .map(|word| folded(word).filter(|sign| sign.is_alphanumeric()).collect())
                 .filter(|word: &String| !word.is_empty())
                 .collect();
             (!words.is_empty()).then_some(words)
         };
         match kind {
-            Kind::Number => words(|character| !character.is_whitespace()).map(Self::Number),
+            Kind::Number => words().map(Self::Number),
             Kind::Date => NaiveDate::parse_from_str(text, DATE_FORMAT)
                 .ok()
                 .map(Self::Date),
-            Kind::Amount => {
-                let amount = Decimal::from_str_exact(text).ok()?.abs().normalize();
-                let amount = amount.to_string();
-                let (whole, decimals) = amount.split_once(POINT).unwrap_or((&amount, ""));
-                Some(Self::Amount {
-                    whole: whole.trim_start_matches('0').to_owned(),
-                    decimals: decimals.to_owned(),
-                })
-            }
-            Kind::Identifier => words(char::is_alphanumeric).map(|w| Self::Identifier(w.concat())),
-            Kind::TaxNumber => words(char::is_alphanumeric).map(|w| Self::TaxNumber(w.concat())),
-            Kind::Account => words(char::is_alphanumeric).map(Self::Account),
-            Kind::Currency => words(char::is_alphanumeric).map(|w| Self::Currency(w.concat())),
+            Kind::Amount => Decimal::from_str_exact(text)
+                .ok()
+                .map(|amount| Self::Amount(amount.abs())),
+            Kind::Identifier => words().map(|w| Self::Identifier(w.concat())),
+            Kind::TaxNumber => words().map(|w| Self::TaxNumber(w.concat())),
+            Kind::Account => words().map(Self::Account),
+            Kind::Currency => words().map(|w| Self::Currency(w.concat())),
         }
     }
 
@@ -286,28 +314,52 @@ impl Value {
 /// |----------------------|------------|------|
 /// | `210111` `mit` `lv`  | `210111`   | yes  |
 /// | `de88` `2008` `4442` | `de882008` | yes  |
-/// | `re-2026-17`         | `re-2026-1` | no  |
+/// | `0004711`            | `4711`     | yes, zeros in front mean nothing |
+/// | `re202617`           | `re20261`  | no   |
 fn holds_words(outer: &[String], inner: &[String]) -> bool {
     let wanted = inner.concat();
+    let wanted = without_zeros(&wanted);
     (0..outer.len()).any(|first| {
         let mut made = String::new();
-        outer.iter().skip(first).any(|word| {
+        for word in outer.iter().skip(first) {
             made.push_str(word);
-            made == wanted
-        })
+            let made = without_zeros(&made);
+            if made.len() >= wanted.len() {
+                return made == wanted;
+            }
+        }
+        false
     })
 }
 
+/// A number without the zeros in front of it; of zeros alone the last.
+fn without_zeros(number: &str) -> &str {
+    let trimmed = number.trim_start_matches('0');
+    if trimmed.is_empty() {
+        number
+            .get(number.len().saturating_sub(1)..)
+            .unwrap_or(number)
+    } else {
+        trimmed
+    }
+}
+
 /// The characters of a word as they are compared: ligatures and wide forms
-/// taken apart, in lower case, every dash as a hyphen.
+/// taken apart, in lower case, every dash as a hyphen and every sign printed
+/// for an apostrophe as one. Those are replaced first: taking the accent
+/// apart would leave white space.
 fn folded(word: &str) -> impl Iterator<Item = char> {
-    word.nfkc().flat_map(char::to_lowercase).map(|character| {
-        if DASHES.contains(&character) {
-            HYPHEN
-        } else {
-            character
-        }
-    })
+    word.chars()
+        .map(|sign| {
+            if APOSTROPHES.contains(&sign) {
+                APOSTROPHE
+            } else {
+                sign
+            }
+        })
+        .nfkc()
+        .flat_map(char::to_lowercase)
+        .map(|sign| if DASHES.contains(&sign) { HYPHEN } else { sign })
 }
 
 /// A character of the pages, and whether it follows the one before it
@@ -374,7 +426,7 @@ impl Text {
         match value {
             Value::Number(words) => self.prints_number(&words.concat()),
             Value::Date(date) => self.prints_date(*date),
-            Value::Amount { whole, decimals } => self.prints_amount(whole, decimals),
+            Value::Amount(amount) => self.prints_amount(*amount),
             Value::Identifier(text) | Value::TaxNumber(text) => self.prints_identifier(text),
             Value::Account(words) => self.prints_identifier(&words.concat()),
             Value::Currency(code) => self.prints_currency(code),
@@ -408,42 +460,53 @@ impl Text {
         Some(before.character)
     }
 
-    /// Whether the number of a document is printed, as a whole.
+    /// The letters and digits of the text, each with its index.
+    fn signs(&self) -> Vec<(usize, char)> {
+        self.characters
+            .iter()
+            .enumerate()
+            .filter(|(_, character)| character.character.is_alphanumeric())
+            .map(|(index, character)| (index, character.character))
+            .collect()
+    }
+
+    /// Whether the letters and digits of the number of a document are printed,
+    /// as a whole, with any separators between them and zeros in front.
     ///
-    /// | Number      | Page                  | Printed |
-    /// |-------------|-----------------------|---------|
-    /// | `re-2026-1` | `RE-2026-1`, `Nr.:RE-2026-1`, `RE-2026-1.` | yes |
-    /// | `re-2026-1` | `RE - 2026 - 1`       | yes     |
-    /// | `re-2026-1` | `RE-2026-17`, `RE-2026-1/2`, `RE-2026-1b` | no |
-    /// | `4711`      | `Nr.4711`             | yes     |
-    /// | `4711`      | `RE-4711`, `2026.4711` | no     |
+    /// | Number    | Page                  | Printed |
+    /// |-----------|-----------------------|---------|
+    /// | `re20261` | `RE-2026-1`, `Nr.:RE-2026-1`, `RE-2026-1.` | yes |
+    /// | `re20261` | `RE2026-1`, `RE - 2026 - 1` | yes |
+    /// | `re20261` | `RE-2026-17`, `RE-2026-1/2`, `RE-2026-1b` | no |
+    /// | `4711`    | `Nr.4711`, `0004711`  | yes     |
+    /// | `4711`    | `RE-4711`, `2026.4711`, `10004711` | no |
     fn prints_number(&self, number: &str) -> bool {
-        let number: Vec<char> = number.chars().collect();
+        let wanted: Vec<char> = without_zeros(number).chars().collect();
         let goes_on = |joint: char, next: Option<char>| {
             next.is_some_and(|next| {
                 (NUMBER_JOINTS.contains(&joint) && next.is_alphanumeric())
                     || (joint == POINT && next.is_ascii_digit())
             })
         };
-        self.characters
-            .windows(number.len())
-            .enumerate()
-            .filter(|(_, window)| {
-                window
-                    .iter()
-                    .map(|character| character.character)
-                    .eq(number.iter().copied())
-            })
-            .any(|(from, _)| {
-                let to = from + number.len();
-                let more_before = self.before(from).is_some_and(|before| {
-                    before.is_alphanumeric() || goes_on(before, self.before(from - 1))
-                });
-                let more_after = self.joined(to).is_some_and(|after| {
-                    after.is_alphanumeric() || goes_on(after, self.joined(to + 1))
-                });
-                !more_before && !more_after
-            })
+        self.signs().windows(wanted.len()).any(|window| {
+            let (Some((from, _)), Some((last, _))) = (window.first(), window.last()) else {
+                return false;
+            };
+            if !window.iter().map(|(_, sign)| sign).eq(wanted.iter()) {
+                return false;
+            }
+            let mut from = *from;
+            while self.before(from) == Some('0') {
+                from -= 1;
+            }
+            let more_before = self.before(from).is_some_and(|before| {
+                before.is_alphanumeric() || goes_on(before, self.before(from - 1))
+            });
+            let more_after = self.joined(last + 1).is_some_and(|after| {
+                after.is_alphanumeric() || goes_on(after, self.joined(last + 2))
+            });
+            !more_before && !more_after
+        })
     }
 
     /// Whether the letters and digits of an identifier are printed, with any
@@ -456,17 +519,10 @@ impl Text {
     /// | `de123456789` | `DE1234567891`                  | no      |
     fn prints_identifier(&self, identifier: &str) -> bool {
         let wanted: Vec<char> = identifier.chars().collect();
-        let signs: Vec<(usize, char)> = self
-            .characters
-            .iter()
-            .enumerate()
-            .filter(|(_, character)| character.character.is_alphanumeric())
-            .map(|(index, character)| (index, character.character))
-            .collect();
         let both_digits = |one: Option<char>, two: Option<&char>| {
             one.is_some_and(|one| one.is_ascii_digit()) && two.is_some_and(char::is_ascii_digit)
         };
-        signs.windows(wanted.len()).any(|window| {
+        self.signs().windows(wanted.len()).any(|window| {
             let (Some((from, _)), Some((last, _))) = (window.first(), window.last()) else {
                 return false;
             };
@@ -519,11 +575,12 @@ impl Text {
     }
 
     /// Whether an amount is printed, whatever its sign. White space may group
-    /// its thousands: of `1 234,50` both 1234.50 and 234.50 are printed.
+    /// its thousands: of `1 234,50` both 1234.50 and 234.50 are printed. One
+    /// stated with more decimals than a page shows may be printed rounded.
     ///
     /// | Amount    | Page                                    | Printed |
     /// |-----------|-----------------------------------------|---------|
-    /// | 1234.5    | `1234,50`, `1.234,50`, `1,234.50`, `1'234.50`, `1 234,50`, `1234,5` | yes |
+    /// | 1234.5    | `1234,50`, `1.234,50`, `1,234.50`, `1'234.50`, `1´234.50`, `1 234,50`, `1234,5` | yes |
     /// | 1234.5    | `-1.234,50 €`, `EUR1.234,50`            | yes     |
     /// | 234.5     | `1 234,50`                              | yes, in doubt |
     /// | 234.5     | `1.234,50`, `1234,50`, `234,50.2026`    | no      |
@@ -531,9 +588,25 @@ impl Text {
     /// | 500       | `500`, `500,00`, `500,-`                | yes     |
     /// | 500       | `500,10`, `1.500`, `2.500,00`, `500.000` | no     |
     /// | 1234      | `12 34`                                 | no      |
-    /// | 0         | `0,00`                                  | yes     |
+    /// | 0         | `0`, `0,00`                             | yes     |
+    /// | 0         | `8:00`, `0000`, `10,00`, `A0`           | no      |
+    /// | 1234.567  | `1.234,57`, `1.234,567`                 | yes     |
+    /// | 1234.567  | `1.234,56`                              | no      |
     /// | 0.5       | `0,50`                                  | yes     |
-    fn prints_amount(&self, whole: &str, decimals: &str) -> bool {
+    fn prints_amount(&self, amount: Decimal) -> bool {
+        let rounded =
+            amount.round_dp_with_strategy(AMOUNT_DECIMALS, RoundingStrategy::MidpointAwayFromZero);
+        self.prints_exactly(amount) || (rounded != amount && self.prints_exactly(rounded))
+    }
+
+    /// The same of an amount with just these decimals.
+    fn prints_exactly(&self, amount: Decimal) -> bool {
+        let amount = amount.normalize().to_string();
+        let (whole, decimals) = amount.split_once(POINT).unwrap_or((&amount, ""));
+        let whole = whole.trim_start_matches('0');
+        if whole.is_empty() && decimals.is_empty() {
+            return self.prints_zero();
+        }
         (0..self.tokens.len()).any(|first| {
             let goes_on_before = first
                 .checked_sub(1)
@@ -564,10 +637,48 @@ impl Text {
         })
     }
 
+    /// Whether zero is printed as an amount: a single zero, with or without
+    /// decimals. Zeros stand in many other numbers.
+    fn prints_zero(&self) -> bool {
+        self.tokens.iter().enumerate().any(|(index, token)| {
+            let goes_on_before = index
+                .checked_sub(1)
+                .is_some_and(|before| self.is_marked(before));
+            token.text == "0"
+                && !goes_on_before
+                && self
+                    .before(token.from)
+                    .is_none_or(|before| !before.is_alphanumeric())
+                && self.has_decimals(index, "")
+        })
+    }
+
+    /// Whether a number of days is printed, as a term of payment gives it.
+    ///
+    /// | Days | Page                                            | Printed |
+    /// |------|-------------------------------------------------|---------|
+    /// | 30   | `30 Tage netto`, `30 Kalendertagen`, `30-tägig`, `within 30 days`, `net 30` | yes |
+    /// | 30   | `30,00 €`, `14 Tage`, `30 Stück`                | no      |
+    fn prints_days(&self, days: i64) -> bool {
+        let days = days.to_string();
+        (0..self.tokens.len()).any(|index| {
+            let word = |at: Option<usize>| {
+                at.and_then(|at| self.token(at))
+                    .filter(|token| !token.digits)
+                    .map_or("", |token| token.text.as_str())
+            };
+            self.digits(index) == Some(&days)
+                && (DAY_WORDS
+                    .iter()
+                    .any(|day| word(Some(index + 1)).contains(day))
+                    || word(index.checked_sub(1)) == NET)
+        })
+    }
+
     /// Whether a mark of numbers joins the token at `index` with the next one.
     fn is_marked(&self, index: usize) -> bool {
         matches!(self.between(index), Between::Mark(mark)
-            if DECIMAL_MARKS.contains(&mark) || APOSTROPHES.contains(&mark))
+            if DECIMAL_MARKS.contains(&mark) || mark == APOSTROPHE)
     }
 
     /// Whether the number whose whole part ends with the token at `index` has
@@ -676,7 +787,7 @@ mod tests {
     use doc2einvoice_model::{Draft, Entry, Origin, bt};
     use doc2einvoice_pdf::{Block, Line, PageLayout, Word};
 
-    use super::{Kind, Text, Value, compare};
+    use super::{Kind, LONGEST, Text, Value, compare};
 
     /// A page that shows each text as a line of its own.
     fn page(lines: &[&str]) -> PageLayout {
@@ -741,6 +852,8 @@ mod tests {
                     "RE - 2026 - 1",
                     "re\u{2011}2026\u{2011}1",
                     "(RE-2026-1)",
+                    "RE2026-1",
+                    "RE/2026.1",
                 ],
                 true,
             ),
@@ -750,11 +863,13 @@ mod tests {
                 &["RE-2026-17", "RE-2026-1/2", "RE-2026-1b", "RE-2026"],
                 false,
             ),
-            (Kind::Number, "4711", &["Nr.4711", "4711"], true),
+            (Kind::Number, "4711", &["Nr.4711", "4711", "0004711"], true),
+            (Kind::Number, "0004711", &["4711", "04711"], true),
+            (Kind::Number, "000", &["0"], true),
             (
                 Kind::Number,
                 "4711",
-                &["RE-4711", "2026.4711", "14711"],
+                &["RE-4711", "2026.4711", "14711", "10004711", "RE-0004711"],
                 false,
             ),
         ]);
@@ -811,6 +926,10 @@ mod tests {
                     "1.234,50",
                     "1,234.50",
                     "1'234.50",
+                    "1\u{b4}234.50",
+                    "1\u{2018}234.50",
+                    "1\u{2019}234.50",
+                    "1`234.50",
                     "1 234,50",
                     "1\u{a0}234,50",
                     "1\u{202f}234,50",
@@ -850,7 +969,20 @@ mod tests {
                 true,
             ),
             (Kind::Amount, "1234", &["12 34", "12.34"], false),
-            (Kind::Amount, "0.00", &["0,00", "0"], true),
+            (
+                Kind::Amount,
+                "0.00",
+                &["0,00", "0", "0.00 €", "-0,00"],
+                true,
+            ),
+            (
+                Kind::Amount,
+                "0.00",
+                &["8:00 Uhr", "DE12 0000 0000", "10,00", "A0", "0,01"],
+                false,
+            ),
+            (Kind::Amount, "1234.567", &["1.234,57", "1.234,567"], true),
+            (Kind::Amount, "1234.567", &["1.234,56", "1.234,5"], false),
             (Kind::Amount, "0.5", &["0,50"], true),
             (Kind::Amount, "16.09", &["16.09.2026"], false),
         ]);
@@ -960,6 +1092,10 @@ mod tests {
                 ("RE-20", "re-20", "", false),
                 ("210111 mit LV", "210111", "210111", false),
                 ("RE-2026-1", "RE-2026-17", "RE-2026-17", true),
+                ("RE2026-0017", "RE-2026-0017", "RE-2026-0017", false),
+                ("20260017", "2026/0017", "2026/0017", false),
+                ("4711", "0004711", "0004711", false),
+                ("20260017", "RE-20260017", "RE-20260017", true),
             ],
         );
         all_told(
@@ -1010,6 +1146,7 @@ mod tests {
                 ("571.04", "1571.04", "1.571,04", true),
                 ("39077.22", "37763.7", "37.763,70", true),
                 ("218.48", "-218.48", "", false),
+                ("1234.567", "1234.57", "1.234,57", false),
             ],
         );
         all_told(
@@ -1024,6 +1161,44 @@ mod tests {
             bt::SELLER_NAME,
             &[("Muster GmbH", "Beispiel AG", "Beispiel AG", false)],
         );
+    }
+
+    /// A date of payment given in days from the issue is meant by them.
+    #[test]
+    fn a_due_date_printed_in_days_is_not_told() {
+        let invoice = draft(
+            &[
+                (bt::INVOICE_ISSUE_DATE, "2026-09-16"),
+                (bt::PAYMENT_DUE_DATE, "2026-10-16"),
+            ],
+            Origin::Invoice,
+        );
+        let read = draft(&[(bt::PAYMENT_DUE_DATE, "2026-09-26")], Origin::Rule);
+        let told = |text: &str| !compare(&[page(&[text])], &read, &invoice).is_empty();
+        for days in [
+            "bis 26.09.2026 mit 2 % Skonto oder in 30 Tagen netto",
+            "30 Kalendertage",
+            "30-tägig",
+            "within 30 days",
+            "net 30",
+        ] {
+            assert!(!told(days), "{days}");
+        }
+        for other in ["bis 26.09.2026", "30,00 €", "14 Tage", "30 Stück"] {
+            assert!(told(other), "{other}");
+        }
+    }
+
+    /// An e-invoice may hold a text of any length: the work for it stays small.
+    #[test]
+    fn a_very_long_value_is_not_compared() {
+        let long = "a ".repeat(LONGEST * LONGEST);
+        for (kind, text) in [(Kind::Number, &long), (Kind::Account, &long)] {
+            assert_eq!(Value::of(kind, text), None);
+        }
+        let longest = "a".repeat(LONGEST);
+        assert!(Value::of(Kind::Number, &longest).is_some());
+        assert_eq!(Value::of(Kind::Number, &format!("{longest}a")), None);
     }
 
     #[test]
