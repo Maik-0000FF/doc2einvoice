@@ -629,6 +629,7 @@
   "draft.recalculated.allowanceSum": "sum of the allowances",
   "draft.recalculated.chargeSum": "sum of the charges",
   "draft.recalculated.vatTotal": "sum of the tax amounts",
+  "draft.recalculated.totalWithVat": "Total amount with VAT",
   "draft.recalculated.taxable": "lines, allowances and charges of category {category}",
   "draft.recalculated.taxableAtRate": "lines, allowances and charges of category {category} at {rate}",
   "draft.recalculated.countOne": "Recalculated: 1 difference",

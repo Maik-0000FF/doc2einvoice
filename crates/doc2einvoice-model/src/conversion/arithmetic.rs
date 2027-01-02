@@ -100,6 +100,20 @@ pub enum Calculation {
     },
     /// The sum of the tax of every category.
     VatTotal,
+    /// The sum of the lines plus the charges, where nothing is taken off.
+    TotalWithoutVat {
+        /// The sum of the net amounts of the lines (BT-106).
+        lines: Decimal,
+        /// The sum of the charges (BT-108), zero without any.
+        charges: Decimal,
+    },
+    /// The total with VAT plus the rounding, where nothing is paid yet.
+    AmountDue {
+        /// The total with VAT (BT-112).
+        with_vat: Decimal,
+        /// The rounding amount (BT-114), zero without any.
+        rounding: Decimal,
+    },
     /// The total without VAT plus the total VAT.
     TotalWithVat {
         /// The total without VAT (BT-109).
@@ -191,6 +205,11 @@ const CALCULATION_PROBLEMS: [ProblemKind; 2] = [
 /// | a breakdown of an invoice without lines                | its taxable amount is not recalculated |
 /// | an allowance of 10 % of 200.00, written 20.00 or −20.00  | nothing |
 /// | a credit note with every amount negative                 | as for the invoice: the signs agree |
+/// | BT-106 100.00, BT-108 5.00, no BT-107 or one of zero, BT-109 100.00 | BT-109: 105.00 |
+/// | the same, BT-107 of 5.00                                 | nothing here: the conversion holds them against each other |
+/// | the same, an allowance or a charge without its sum       | nothing: the sum is what is missing |
+/// | BT-112 119.00, BT-114 0.01, no BT-113 or one of zero, BT-115 119.00 | BT-115: 119.01 |
+/// | the same, BT-113 of 19.00                                | nothing here, as above |
 ///
 /// Of a draft made from an e-invoice:
 ///
@@ -332,6 +351,45 @@ fn document_sums(
         with_vat,
         found,
     );
+    totals_with_nothing_taken_off(reader, &allowances, &charges, found);
+}
+
+/// The total without VAT and the amount due where nothing is taken off them.
+/// Where something is, the conversion holds the totals against each other to
+/// settle its sign, and names them itself.
+fn totals_with_nothing_taken_off(
+    reader: &Reader<'_>,
+    allowances: &[usize],
+    charges: &[usize],
+    found: &mut Vec<Difference>,
+) {
+    let or_zero = |term| match reader.peek(term, &[]) {
+        Some(_) => amount(reader, term, &[]),
+        None => Some(Decimal::ZERO),
+    };
+    let given = |term| reader.peek(term, &[]).is_some();
+    let nothing_of = |term| or_zero(term).is_some_and(|value| value.is_zero());
+    let sums_given = (allowances.is_empty() || given(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL))
+        && (charges.is_empty() || given(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL));
+    if sums_given && nothing_of(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL) {
+        let made = (|| {
+            let lines = amount(reader, bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[])?;
+            let charges = or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL)?;
+            let sum = lines.checked_add(charges)?;
+            Some((Calculation::TotalWithoutVat { lines, charges }, sum))
+        })();
+        let total = bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT;
+        against(reader, total, &[], made, found);
+    }
+    if nothing_of(bt::PAID_AMOUNT) {
+        let made = (|| {
+            let with_vat = amount(reader, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])?;
+            let rounding = or_zero(bt::ROUNDING_AMOUNT)?;
+            let sum = with_vat.checked_add(rounding)?;
+            Some((Calculation::AmountDue { with_vat, rounding }, sum))
+        })();
+        against(reader, bt::AMOUNT_DUE_FOR_PAYMENT, &[], made, found);
+    }
 }
 
 /// Whether a problem of the conversion already names a calculation at the
@@ -800,6 +858,85 @@ mod tests {
                 "15.00".to_owned()
             )]
         );
+    }
+
+    /// The total without VAT and the amount due, of a page and of an e-invoice
+    /// alike, where nothing is taken off them.
+    #[test]
+    fn a_total_nothing_is_taken_off_is_held_against_its_parts() {
+        let without_vat = bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT;
+        let due = bt::AMOUNT_DUE_FOR_PAYMENT;
+        let net = [
+            (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, "100.00"),
+            (bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, "5.00"),
+            (without_vat, "100.00"),
+        ];
+        let gross = [
+            (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "119.00"),
+            (bt::ROUNDING_AMOUNT, "0.01"),
+            (due, "119.00"),
+        ];
+        let allowances = bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL;
+        let paid = bt::PAID_AMOUNT;
+        let of = |values: &[(u16, &str)], more: &[Entry]| {
+            let values = values.iter().map(|(term, text)| value(*term, &[], text));
+            let entries: Vec<Entry> = values.chain(more.iter().cloned()).collect();
+            let page = named_of(entries.clone(), DraftSource::Pages, &[]);
+            assert_eq!(page, named_of(entries, DraftSource::Invoice, &[]));
+            page
+        };
+        let none = Vec::new();
+        let net_differs = vec![(
+            without_vat,
+            Calculation::TotalWithoutVat {
+                lines: decimal("100.00"),
+                charges: decimal("5.00"),
+            },
+            "105.00".to_owned(),
+        )];
+        let due_differs = vec![(
+            due,
+            Calculation::AmountDue {
+                with_vat: decimal("119.00"),
+                rounding: decimal("0.01"),
+            },
+            "119.01".to_owned(),
+        )];
+        assert_eq!(of(&net, &[]), net_differs);
+        assert_eq!(of(&gross, &[]), due_differs);
+        for zero in ["0", "0.00"] {
+            assert_eq!(of(&net, &[value(allowances, &[], zero)]), net_differs);
+            assert_eq!(of(&gross, &[value(paid, &[], zero)]), due_differs);
+        }
+        // Something taken off, or what is no amount.
+        for text in ["5.00", "abc"] {
+            assert_eq!(of(&net, &[value(allowances, &[], text)]), none);
+            assert_eq!(of(&gross, &[value(paid, &[], text)]), none);
+        }
+        // They add up, with the other parts or without.
+        let right = |mut values: [(u16, &'static str); 3], total| {
+            values[2].1 = total;
+            values
+        };
+        assert_eq!(of(&right(net, "105"), &[]), none);
+        assert_eq!(of(&right(gross, "119.01"), &[]), none);
+        assert_eq!(of(&[net[0], net[2]], &[]), none);
+        assert_eq!(of(&[gross[0], gross[2]], &[]), none);
+        // A part missing that the sum is made of.
+        assert_eq!(of(&net[1..], &[]), none);
+        assert_eq!(of(&gross[1..], &[]), none);
+        let allowance = value(
+            bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+            &[at(bg::ALLOWANCE, 0)],
+            "5.00",
+        );
+        assert_eq!(of(&net, &[allowance]), none);
+        let charge = value(
+            bt::DOCUMENT_LEVEL_CHARGE_AMOUNT,
+            &[at(bg::CHARGE, 0)],
+            "5.00",
+        );
+        assert_eq!(of(&[net[0], (without_vat, "105.00")], &[charge]), none);
     }
 
     #[test]

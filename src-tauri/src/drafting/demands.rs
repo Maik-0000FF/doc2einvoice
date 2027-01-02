@@ -319,7 +319,8 @@ fn demanded_without_value(
             });
             if anew {
                 let (near, empty) = near.beside(place);
-                demanded_places_beside(&near, &empty, profile).contains(place)
+                let demanded = demanded_places_beside(&near, &empty, profile);
+                asked_of_the_last(demanded, place.within.first(), &near, &empty).contains(place)
             } else {
                 demanded.contains(place)
             }
@@ -812,6 +813,50 @@ fn occurrences_or_first(group: u16, present: &BTreeSet<Present>) -> Vec<Vec<Occu
     }
 }
 
+/// The places demanded once an occurrence is gone, those of its group named at
+/// it where it was the last: without any occurrence left the group is demanded
+/// in its first ([`occurrences_or_first`]), which need not be the one that was
+/// there. `entries` and `added` are what is left.
+///
+/// | Gone                        | Left                | Demanded in the first is named |
+/// |-----------------------------|---------------------|--------------------------------|
+/// | the second credit transfer  | none                | at the second                  |
+/// | the first one               | none                | at the first                   |
+/// | the second one              | the first, or empty | at the first                   |
+/// |                             | places of it        |                                |
+/// | a place of the invoice      | any                 | as it is                       |
+#[must_use]
+pub fn asked_of_the_last(
+    demanded: Vec<Slot>,
+    gone: Option<&Occurrence>,
+    entries: &[Entry],
+    added: &[&Slot],
+) -> Vec<Slot> {
+    let Some(gone) = gone else {
+        return demanded;
+    };
+    let first = [Occurrence {
+        group: gone.group,
+        index: 0,
+    }];
+    let of_group = |within: &[Occurrence]| within.first().is_some_and(|at| at.group == gone.group);
+    let left = entries.iter().any(|entry| of_group(&entry.within))
+        || added.iter().any(|slot| of_group(&slot.within));
+    if left {
+        return demanded;
+    }
+    demanded
+        .into_iter()
+        .map(|slot| {
+            if slot.within == first {
+                place_at(slot.term, &[*gone])
+            } else {
+                slot
+            }
+        })
+        .collect()
+}
+
 /// The occurrences a demand holds in: the invoice for one in every invoice,
 /// each occurrence of its group the draft has for one in a group, and for
 /// one under a condition each occurrence a value stands in that meets it
@@ -1014,8 +1059,8 @@ mod tests {
 
     use super::{
         ASKED_BY_THE_CONVERSION_ALONE, Near, Slot, alone_in_a_group, alternatives,
-        asked_by_the_conversion_beside, asked_by_the_conversion_once_cleared, deciding_groups,
-        demanded_once_cleared, demanded_places, demanded_places_beside,
+        asked_by_the_conversion_beside, asked_by_the_conversion_once_cleared, asked_of_the_last,
+        deciding_groups, demanded_once_cleared, demanded_places, demanded_places_beside,
         demanded_while_its_group_stands, given_by_profile, given_places, needed_at_least_once,
         place_at, values_per_group, without,
     };
@@ -1315,7 +1360,11 @@ mod tests {
     fn once_cleared_slowly(entries: &[Entry], profile: Profile) -> BTreeSet<Slot> {
         given_places(entries)
             .into_iter()
-            .filter(|place| demanded_places(&without(entries, place), profile).contains(place))
+            .filter(|place| {
+                let left = without(entries, place);
+                let demanded = demanded_places(&left, profile);
+                asked_of_the_last(demanded, place.within.first(), &left, &[]).contains(place)
+            })
             .collect()
     }
 
@@ -1712,6 +1761,8 @@ mod tests {
             })
         };
         assert!(demanded(&[means.clone(), account(0)], 0));
+        // The one left is the second, once the first is gone.
+        assert!(demanded(&[means.clone(), account(1)], 1));
         let two = [means, account(0), account(1)];
         assert!(!demanded(&two, 0));
         assert!(!demanded(&two, 1));

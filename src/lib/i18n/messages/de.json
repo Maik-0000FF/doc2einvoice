@@ -629,6 +629,7 @@
   "draft.recalculated.allowanceSum": "Summe der Nachlässe",
   "draft.recalculated.chargeSum": "Summe der Zuschläge",
   "draft.recalculated.vatTotal": "Summe der Steuerbeträge",
+  "draft.recalculated.totalWithVat": "Gesamtsumme mit Umsatzsteuer",
   "draft.recalculated.taxable": "Positionen, Nachlässe und Zuschläge der Kategorie {category}",
   "draft.recalculated.taxableAtRate": "Positionen, Nachlässe und Zuschläge der Kategorie {category} zu {rate}",
   "draft.recalculated.countOne": "Nachgerechnet: 1 Abweichung",

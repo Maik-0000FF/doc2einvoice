@@ -47,7 +47,23 @@ taxable: string,
 /**
  * The rate.
  */
-rate: string, } | { "kind": "vatTotal" } | { "kind": "totalWithVat", 
+rate: string, } | { "kind": "vatTotal" } | { "kind": "totalWithoutVat", 
+/**
+ * The sum of the net amounts of the lines.
+ */
+lines: string, 
+/**
+ * The sum of the charges, zero without any.
+ */
+charges: string, } | { "kind": "amountDue", 
+/**
+ * The total with VAT.
+ */
+withVat: string, 
+/**
+ * The rounding amount, zero without any.
+ */
+rounding: string, } | { "kind": "totalWithVat", 
 /**
  * The total without VAT.
  */

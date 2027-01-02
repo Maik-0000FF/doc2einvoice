@@ -1802,6 +1802,21 @@ pub enum CalculationView {
     },
     /// The sum of the tax of every category.
     VatTotal,
+    /// The sum of the lines plus the charges, where nothing is taken off.
+    TotalWithoutVat {
+        /// The sum of the net amounts of the lines.
+        lines: String,
+        /// The sum of the charges, zero without any.
+        charges: String,
+    },
+    /// The total with VAT plus the rounding, where nothing is paid yet.
+    AmountDue {
+        /// The total with VAT.
+        #[serde(rename = "withVat")]
+        with_vat: String,
+        /// The rounding amount, zero without any.
+        rounding: String,
+    },
     /// The total without VAT plus the total VAT.
     TotalWithVat {
         /// The total without VAT.
@@ -1844,6 +1859,14 @@ impl CalculationView {
                 rate: rate.to_string(),
             },
             Calculation::VatTotal => Self::VatTotal,
+            Calculation::TotalWithoutVat { lines, charges } => Self::TotalWithoutVat {
+                lines: lines.to_string(),
+                charges: charges.to_string(),
+            },
+            Calculation::AmountDue { with_vat, rounding } => Self::AmountDue {
+                with_vat: with_vat.to_string(),
+                rounding: rounding.to_string(),
+            },
             Calculation::TotalWithVat { without_vat, vat } => Self::TotalWithVat {
                 without_vat: without_vat.to_string(),
                 vat: vat.to_string(),

@@ -906,6 +906,31 @@ describe('hintFormula', () => {
     ],
     ['a sum', { kind: 'lineNetSum' }, 'draft.recalculated.lineNetSum{}'],
     [
+      'the total without VAT',
+      { kind: 'totalWithoutVat', lines: '100.00', charges: '5.00' },
+      'a100.00 + a5.00',
+    ],
+    [
+      'the same without charges',
+      { kind: 'totalWithoutVat', lines: '100.00', charges: '0' },
+      'draft.recalculated.lineNetSum{}',
+    ],
+    [
+      'the amount due',
+      { kind: 'amountDue', withVat: '119.00', rounding: '0.01' },
+      'a119.00 + a0.01',
+    ],
+    [
+      'the same rounded down',
+      { kind: 'amountDue', withVat: '119.00', rounding: '-0.01' },
+      'a119.00 − a0.01',
+    ],
+    [
+      'the same without a rounding',
+      { kind: 'amountDue', withVat: '119.00', rounding: '0' },
+      'draft.recalculated.totalWithVat{}',
+    ],
+    [
       'a taxable amount gathered by rate',
       { kind: 'taxableAmount', category: 'S', rate: '19' },
       `draft.recalculated.taxableAtRate${JSON.stringify({ category: 'cS', rate: percent('19') })}`,

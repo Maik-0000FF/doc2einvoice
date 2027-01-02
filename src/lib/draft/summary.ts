@@ -298,6 +298,10 @@ function isValue(text: string, value: number): boolean {
  * | an allowance or a charge            | `200,00 × 10 %`                          |
  * | the tax of a rate                   | `100,00 × 19 %`                          |
  * | the total with VAT                  | `95,00 + 18,05`                          |
+ * | the total without VAT               | `100,00 + 5,00`; without charges the     |
+ * |                                     | name of the sum of the lines             |
+ * | the amount due                      | `119,00 + 0,01` or `119,00 − 0,01`;      |
+ * |                                     | without a rounding the name of the total |
  * | a sum                               | its name: `Summe der Positionsbeträge`   |
  * | a taxable amount gathered by rate   | the category by name and code, at its    |
  * |                                     | rate                                     |
@@ -326,6 +330,19 @@ export function hintFormula(calculation: CalculationView, words: HintWords): str
       return words.amount(calculation.base) + FORMULA.times + percent(calculation.percentage);
     case 'taxAmount':
       return words.amount(calculation.taxable) + FORMULA.times + percent(calculation.rate);
+    case 'totalWithoutVat':
+      return isValue(calculation.charges, 0)
+        ? words.say({ name: 'draft.recalculated.lineNetSum' })
+        : words.amount(calculation.lines) + FORMULA.plus + words.amount(calculation.charges);
+    case 'amountDue': {
+      const { withVat, rounding } = calculation;
+      if (isValue(rounding, 0)) {
+        return words.say({ name: 'draft.recalculated.totalWithVat' });
+      }
+      return rounding.startsWith('-')
+        ? words.amount(withVat) + FORMULA.minus + words.amount(rounding.slice(1))
+        : words.amount(withVat) + FORMULA.plus + words.amount(rounding);
+    }
     case 'totalWithVat':
       return words.amount(calculation.withoutVat) + FORMULA.plus + words.amount(calculation.vat);
     case 'taxableAmount': {
