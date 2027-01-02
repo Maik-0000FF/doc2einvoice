@@ -258,12 +258,33 @@ fn is_invoice(document: &Document, name: &str, content: Option<&Stream>) -> Opti
     if INVOICE_NAMES.contains(&name.to_lowercase().as_str()) {
         return Some(true);
     }
-    let head = unpack::head(document, content?)?;
-    let head = String::from_utf8_lossy(&head);
+    let head = xml_text(&unpack::head(document, content?)?);
     let begins_as_xml = head
         .trim_start_matches(['\u{feff}', ' ', '\r', '\n', '\t'])
         .starts_with('<');
     Some(begins_as_xml && INVOICE_MARKS.iter().any(|mark| head.contains(mark)))
+}
+
+/// The beginning of a file as text, in the encodings every reader of XML knows.
+/// What is none of them comes out as it may: no mark is found in it.
+///
+/// | The file begins with                        | Read as                   |
+/// |---------------------------------------------|---------------------------|
+/// | the mark of UTF-16, in either order         | UTF-16 in that order      |
+/// | `<` as two bytes, in either order           | the same                  |
+/// | anything else, or nothing                   | UTF-8                     |
+/// | and breaks off within a character           | the same, but for its end |
+fn xml_text(head: &[u8]) -> String {
+    let unit: fn([u8; 2]) -> u16 = match head {
+        [0xFE, 0xFF, ..] | [0, b'<', ..] => u16::from_be_bytes,
+        [0xFF, 0xFE, ..] | [b'<', 0, ..] => u16::from_le_bytes,
+        _ => return String::from_utf8_lossy(head).into_owned(),
+    };
+    let units: Vec<u16> = head
+        .chunks_exact(2)
+        .map(|pair| unit([pair[0], pair[1]]))
+        .collect();
+    String::from_utf16_lossy(&units)
 }
 
 /// Embeds the e-invoice beside the files that stay, which are given what
@@ -393,5 +414,25 @@ fn complete(document: &mut Document, id: ObjectId, name: &str, kind: &str, now: 
             params.set("ModDate", pdf_date(now));
             content.dict.set("Params", params);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::xml_text;
+
+    // The table of xml_text, row by row.
+    #[test]
+    fn a_file_is_read_in_the_encodings_of_xml() {
+        let bytes = |text: &str, unit: fn(u16) -> [u8; 2]| -> Vec<u8> {
+            text.encode_utf16().flat_map(unit).collect()
+        };
+        for unit in [u16::to_be_bytes, u16::to_le_bytes] {
+            assert_eq!(xml_text(&bytes("\u{feff}<ä>", unit)), "\u{feff}<ä>");
+            assert_eq!(xml_text(&bytes("<ä>", unit)), "<ä>");
+        }
+        assert_eq!(xml_text("<ä>".as_bytes()), "<ä>");
+        assert_eq!(xml_text(b""), "");
+        assert_eq!(xml_text(b"\xFF\xFE<\0a"), "\u{feff}<");
     }
 }

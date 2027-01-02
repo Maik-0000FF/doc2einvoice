@@ -581,6 +581,23 @@ fn no_more_files_are_embedded_than_are_read() {
     }
 }
 
+/// An old e-invoice goes in whatever encoding of XML it is written.
+#[test]
+fn an_e_invoice_in_utf_16_is_found() {
+    let text = "\u{feff}<rsm:CrossIndustryInvoice>old</rsm:CrossIndustryInvoice>";
+    for unit in [u16::to_be_bytes, u16::to_le_bytes] {
+        let old: Vec<u8> = text.encode_utf16().flat_map(unit).collect();
+        assert_eq!(
+            made(&pdf_embedding(&[embedding(
+                "old.xml",
+                &packed_stream(&old, 0)
+            )]))
+            .changes,
+            [Change::EInvoiceReplaced("old.xml".to_owned())]
+        );
+    }
+}
+
 /// A file whose beginning cannot be looked at could be an e-invoice.
 #[test]
 fn a_file_that_cannot_be_looked_at_is_named() {
