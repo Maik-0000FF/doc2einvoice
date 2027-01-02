@@ -168,8 +168,15 @@ pub fn pdf_with_looping_names(file: &Embedding) -> Vec<u8> {
     )
 }
 
-fn pdf_with_catalog(content: &str, catalog: &str, extra: Vec<Vec<u8>>) -> Vec<u8> {
+/// A PDF with one page drawn by `content`, `catalog` being further entries of its
+/// catalog and `extra` further objects, numbered from [`FIRST_EXTRA_OBJECT`].
+pub fn pdf_with_catalog(content: &str, catalog: &str, extra: Vec<Vec<u8>>) -> Vec<u8> {
     written(&[content], catalog, "", HELVETICA, extra)
+}
+
+/// The same with further entries of its page.
+pub fn pdf_with_page(content: &str, page_entries: &str, extra: &[String]) -> Vec<u8> {
+    pdf_of_pages(&[content], page_entries, HELVETICA, extra)
 }
 
 fn pdf_of_pages(contents: &[&str], page_entries: &str, font: &str, extra: &[String]) -> Vec<u8> {
