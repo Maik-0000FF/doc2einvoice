@@ -13,6 +13,7 @@
 
 mod address;
 mod breakdown;
+mod comparison;
 mod kinds;
 mod labels;
 mod lines;
@@ -22,6 +23,8 @@ mod rules;
 mod table;
 mod units;
 mod values;
+
+pub use comparison::{PageDifference, compare, compared_terms};
 
 use doc2einvoice_model::Draft;
 use doc2einvoice_pdf::PageLayout;
