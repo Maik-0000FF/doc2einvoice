@@ -7,6 +7,7 @@
 use lopdf::{Document, Object};
 
 use crate::text::{at, resolved};
+use crate::unpack::{self, MEBIBYTE};
 
 /// The head of a profile, and where in it stand its size, its version, what it is
 /// for, its colours and the mark every profile has.
@@ -25,19 +26,17 @@ const PURPOSES: [&[u8; 4]; 4] = [b"prtr", b"mntr", b"scnr", b"spac"];
 /// The kinds of colours, and how many each has.
 const KINDS: [(&[u8; 4], i64); 4] = [(b"GRAY", 1), (b"RGB ", 3), (b"Lab ", 3), (b"CMYK", 4)];
 
-/// The most of a profile that is unpacked.
-const LARGEST: usize = 32 * 1024 * 1024;
+/// The most that is unpacked of all profiles together: each page may bring one
+/// of its own.
+pub const TOGETHER: usize = 512 * MEBIBYTE;
 
-/// Whether the stream of a profile holds one, of as many colours as it says.
-pub fn fits(document: &Document, profile: &Object) -> bool {
+/// Whether the stream of a profile holds one, of as many colours as it says,
+/// within what is `left` to unpack.
+pub fn fits(document: &Document, profile: &Object, left: &mut usize) -> bool {
     let Some(Object::Stream(stream)) = resolved(document, profile).1 else {
         return false;
     };
-    let content = if stream.dict.has(b"Filter") {
-        stream.decompressed_content_with_limit(LARGEST).ok()
-    } else {
-        Some(stream.content.clone())
-    };
+    let content = unpack::whole(document, stream, left);
     let colours = at(document, &stream.dict, b"N").and_then(|colours| colours.as_i64().ok());
     content.is_some_and(|content| colours.is_some_and(|colours| describes(&content, colours)))
 }
@@ -48,15 +47,16 @@ pub fn fits(document: &Document, profile: &Object) -> bool {
 /// |----------------------------------------------|--------|
 /// | the profile of a screen, three colours       | yes    |
 /// | the same, said to have four                  | no     |
-/// | the same without its end, or with another    | no     |
-/// | size than it says                            |        |
+/// | the same with more after its end             | yes    |
+/// | the same without its end                     | no     |
+/// | the same, said to be shorter than its head   | no     |
 /// | the same of version 5                        | no     |
 /// | anything else, or nothing                    | no     |
 fn describes(data: &[u8], colours: i64) -> bool {
     let part = |from: usize| -> Option<&[u8; 4]> { data.get(from..from + 4)?.try_into().ok() };
     let size = part(0).map(|size| u32::from_be_bytes(*size));
-    data.len() >= HEAD_BYTES
-        && size.and_then(|size| usize::try_from(size).ok()) == Some(data.len())
+    size.and_then(|size| usize::try_from(size).ok())
+        .is_some_and(|size| (HEAD_BYTES..=data.len()).contains(&size))
         && part(MARK) == Some(PROFILE_MARK)
         && data[VERSION] <= LATEST
         && part(PURPOSE).is_some_and(|purpose| PURPOSES.contains(&purpose))
@@ -76,6 +76,12 @@ mod tests {
         assert!(describes(&screen, 3));
         assert!(!describes(&screen, 4));
         assert!(!describes(&screen[..screen.len() - 1], 3));
+        let mut longer = screen.clone();
+        longer.extend([0; 2]);
+        assert!(describes(&longer, 3));
+        let mut empty = screen.clone();
+        empty[..4].fill(0);
+        assert!(!describes(&empty, 3));
         let mut later = screen.clone();
         later[VERSION] = 5;
         assert!(!describes(&later, 3));

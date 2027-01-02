@@ -4,15 +4,15 @@
 //! The files embedded in a PDF: those that stay, and the e-invoice.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 
 use chrono::NaiveDateTime;
+use doc2einvoice_pdf::AttachmentLimits;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 
 use crate::obstacles::Obstacle;
 use crate::text::{at, decoded, dictionary_at, dictionary_of, encoded, pdf_date};
 use crate::walk::{each_array_mut, each_dictionary};
-use crate::{Change, EInvoice};
+use crate::{Change, EInvoice, unpack};
 
 /// How the e-invoice relates to the pages: both say the same, each in its way.
 /// It is the only relation allowed in Germany, and one allowed in France.
@@ -39,8 +39,12 @@ const INVOICE_MARKS: [&str; 4] = [
     "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
     "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
 ];
-/// How much of a file is looked at for that.
-const HEAD_BYTES: usize = 4096;
+
+/// How many files a PDF may embed, the e-invoice included: as many as the
+/// program looks at when it reads one.
+const MOST_FILES: usize = AttachmentLimits::DEFAULT.files;
+/// The longest name of a file, in bytes. File systems allow about a quarter.
+const LONGEST_NAME: usize = 1024;
 
 /// The kinds of files that may stand beside an e-invoice, by the end of their
 /// names, each with the kind a PDF states. The specification names them in a list
@@ -72,11 +76,15 @@ pub struct EmbeddedFiles {
     /// The e-invoices, which do not stay.
     replaced: Vec<(String, ObjectId)>,
     refused: Vec<String>,
+    /// Whether there are more than `MOST_FILES`. None is looked at then.
+    too_many: bool,
 }
 
 impl EmbeddedFiles {
     pub fn obstacles(&self) -> impl Iterator<Item = Obstacle> {
-        self.refused.iter().cloned().map(Obstacle::Attachment)
+        let too_many = self.too_many.then_some(Obstacle::TooManyAttachments);
+        let refused = self.refused.iter().cloned().map(Obstacle::Attachment);
+        too_many.into_iter().chain(refused)
     }
 
     /// The e-invoices that do not stay, as changes of the file.
@@ -139,24 +147,40 @@ fn specifies(dictionary: &Dictionary) -> bool {
 /// | named as an e-invoice, or that begins as one     | replaced    |
 /// | the same at a note, which shows that it is there | an obstacle |
 /// | of a kind of `ALLOWED`                           | kept        |
-/// | of any other, or without content                 | an obstacle |
+/// | of any other, without content that can be looked | an obstacle |
+/// | at, or with a name longer than `LONGEST_NAME`    |             |
+/// | more than `MOST_FILES`, with the new e-invoice   | an obstacle |
 pub fn embedded_files(document: &Document) -> EmbeddedFiles {
     let mut files = EmbeddedFiles {
         kept: Vec::new(),
         replaced: Vec::new(),
         refused: Vec::new(),
+        too_many: false,
     };
-    for (id, object) in &document.objects {
-        let Object::Dictionary(specification) = object else {
-            continue;
-        };
-        if !specifies(specification) {
+    let specifications: BTreeMap<ObjectId, &Dictionary> = document
+        .objects
+        .iter()
+        .filter_map(|(id, object)| Some((*id, object.as_dict().ok()?)))
+        .filter(|(_, dictionary)| specifies(dictionary))
+        .collect();
+    if specifications.len() > MOST_FILES {
+        files.too_many = true;
+        return files;
+    }
+    let shown = shown(document, &specifications);
+    for (id, specification) in &specifications {
+        let (name, whole) = name_of(document, specification);
+        if !whole {
+            files.refused.push(name);
             continue;
         }
-        let name = name_of(document, specification);
         let content = content_of(document, specification);
-        if is_invoice(&name, content) {
-            if is_shown(document, *id) {
+        let Some(invoice) = is_invoice(document, &name, content) else {
+            files.refused.push(name);
+            continue;
+        };
+        if invoice {
+            if shown.contains(id) {
                 files.refused.push(name);
             } else {
                 files.replaced.push((name, *id));
@@ -168,22 +192,28 @@ pub fn embedded_files(document: &Document) -> EmbeddedFiles {
             .iter()
             .find(|(allowed, _)| end.as_deref() == Some(*allowed));
         match kind {
-            Some((_, kind)) if content.is_some() => files.kept.push((name, kind, *id)),
-            _ => files.refused.push(name),
+            Some((_, kind)) => files.kept.push((name, kind, *id)),
+            None => files.refused.push(name),
         }
     }
+    // The new e-invoice is one more.
+    files.too_many = files.kept.len() >= MOST_FILES;
     files
 }
 
-/// Whether a note or anything else but a list refers to a file: taking it away
-/// would leave that without what it stands for.
-fn is_shown(document: &Document, file: ObjectId) -> bool {
-    let mut shown = false;
+/// The files a note or anything else but a list refers to: taking one away would
+/// leave that without what it stands for.
+fn shown(
+    document: &Document,
+    specifications: &BTreeMap<ObjectId, &Dictionary>,
+) -> BTreeSet<ObjectId> {
+    let mut shown = BTreeSet::new();
     for object in document.objects.values() {
         each_dictionary(object, &mut |dictionary| {
-            shown |= dictionary
+            let referred = dictionary
                 .iter()
-                .any(|(_, value)| value.as_reference().is_ok_and(|id| id == file));
+                .filter_map(|(_, value)| value.as_reference().ok());
+            shown.extend(referred.filter(|id| specifications.contains_key(id)));
         });
     }
     shown
@@ -200,12 +230,19 @@ pub fn count_invoices(document: &mut Document) -> usize {
     files.replaced.len() + refused.count()
 }
 
-fn name_of(document: &Document, specification: &Dictionary) -> String {
+/// The name of a file, and whether it is the whole of it: of one too long only
+/// the beginning is read.
+fn name_of(document: &Document, specification: &Dictionary) -> (String, bool) {
     [&b"UF"[..], b"F"]
         .iter()
         .find_map(|key| at(document, specification, key)?.as_str().ok())
-        .map(decoded)
-        .unwrap_or_default()
+        .map_or_else(
+            || (String::new(), true),
+            |name| {
+                let read = &name[..name.len().min(LONGEST_NAME)];
+                (decoded(read), read.len() == name.len())
+            },
+        )
 }
 
 fn content_of<'a>(document: &'a Document, specification: &'a Dictionary) -> Option<&'a Stream> {
@@ -215,42 +252,18 @@ fn content_of<'a>(document: &'a Document, specification: &'a Dictionary) -> Opti
         .find_map(|key| at(document, files, key)?.as_stream().ok())
 }
 
-fn is_invoice(name: &str, content: Option<&Stream>) -> bool {
+/// Whether a file is an e-invoice, by its name or by how it begins. None where
+/// neither tells.
+fn is_invoice(document: &Document, name: &str, content: Option<&Stream>) -> Option<bool> {
     if INVOICE_NAMES.contains(&name.to_lowercase().as_str()) {
-        return true;
+        return Some(true);
     }
-    let mut head = Head(Vec::new());
-    if let Some(content) = content {
-        if content.dict.has(b"Filter") {
-            // It ends where the head is full.
-            let _ended = content.decompress_to_writer(&mut head, usize::MAX);
-        } else {
-            let _ended = head.write_all(&content.content);
-        }
-    }
-    let head = String::from_utf8_lossy(&head.0);
-    head.trim_start_matches(['\u{feff}', ' ', '\r', '\n', '\t'])
-        .starts_with('<')
-        && INVOICE_MARKS.iter().any(|mark| head.contains(mark))
-}
-
-/// Keeps the beginning of what is written to it, and refuses the rest.
-struct Head(Vec<u8>);
-
-impl Write for Head {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let room = HEAD_BYTES - self.0.len();
-        if room == 0 && !data.is_empty() {
-            return Err(io::Error::other("the head is full"));
-        }
-        let taken = room.min(data.len());
-        self.0.extend_from_slice(&data[..taken]);
-        Ok(taken)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    let head = unpack::head(document, content?)?;
+    let head = String::from_utf8_lossy(&head);
+    let begins_as_xml = head
+        .trim_start_matches(['\u{feff}', ' ', '\r', '\n', '\t'])
+        .starts_with('<');
+    Some(begins_as_xml && INVOICE_MARKS.iter().any(|mark| head.contains(mark)))
 }
 
 /// Embeds the e-invoice beside the files that stay, which are given what
@@ -271,13 +284,14 @@ pub fn attach(
     let mut named: BTreeMap<Vec<u8>, ObjectId> = BTreeMap::new();
     let id = e_invoice(document, invoice, now);
     named.insert(key_of(invoice.level.file_name())?, id);
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for (name, kind, id) in files.kept {
         complete(document, id, &name, kind, now);
         // A key stands once in the list; two files may have one name.
         let mut key = key_of(&name)?;
-        let mut count = 1;
+        let count = counts.entry(name.clone()).or_insert(1);
         while named.contains_key(&key) {
-            count += 1;
+            *count += 1;
             key = key_of(&format!("{name} ({count})"))?;
         }
         named.insert(key, id);

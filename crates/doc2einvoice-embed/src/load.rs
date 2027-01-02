@@ -11,7 +11,7 @@
 use doc2einvoice_pdf::PdfError;
 use lopdf::{Document, LoadOptions};
 
-const MEBIBYTE: usize = 1024 * 1024;
+use crate::unpack::MEBIBYTE;
 
 /// The most that is unpacked of all streams of objects together, and of one.
 const TOGETHER: usize = 512 * MEBIBYTE;

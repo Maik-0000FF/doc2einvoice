@@ -1067,6 +1067,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "doc2einvoice-pdf",
+ "flate2",
  "hayro",
  "lopdf",
  "quick-xml 0.42.0",

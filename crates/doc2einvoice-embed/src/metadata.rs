@@ -10,6 +10,7 @@ use quick_xml::escape::escape;
 
 use crate::obstacles::{output_intents, profile_of_file};
 use crate::text::{at, decoded, xmp_date};
+use crate::unpack::{self, MEBIBYTE};
 use crate::xmp::Xmp;
 use crate::{Change, Level, Mark, srgb_intent};
 
@@ -129,7 +130,7 @@ pub struct Said {
 }
 
 /// The most of the metadata that is read, unpacked.
-const LARGEST_METADATA: usize = 16 * 1024 * 1024;
+const LARGEST_METADATA: usize = 16 * MEBIBYTE;
 
 impl Said {
     pub fn of(document: &Document) -> Self {
@@ -144,15 +145,9 @@ impl Said {
             .ok()
             .and_then(|catalog| at(document, catalog, b"Metadata")?.as_stream().ok())
             .and_then(|metadata| {
-                if metadata.dict.has(b"Filter") {
-                    metadata
-                        .decompressed_content_with_limit(LARGEST_METADATA)
-                        .ok()
-                } else {
-                    Some(metadata.content.clone())
-                }
+                let mut left = LARGEST_METADATA;
+                unpack::whole(document, metadata, &mut left)
             })
-            .filter(|metadata| metadata.len() <= LARGEST_METADATA)
             .map(|metadata| Xmp::read(&metadata))
             .unwrap_or_default();
         let marks = [

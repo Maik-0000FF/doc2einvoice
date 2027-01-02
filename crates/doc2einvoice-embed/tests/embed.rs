@@ -445,6 +445,12 @@ fn instructions_and_profiles_in_the_way_are_named() {
             pdf("0 0 9 9 xyz"),
             feature(Feature::Instruction),
         ),
+        ("a part for later readers", pdf("BX 0 0 9 9 re EX"), vec![]),
+        (
+            "an unknown one within such a part",
+            pdf("BX 0 0 9 9 xyz EX"),
+            feature(Feature::Instruction),
+        ),
         (
             "an unknown way to bring colours to a device",
             pdf("/Best ri"),
@@ -557,6 +563,49 @@ fn files_of_one_name_are_all_kept() {
         .and_then(Object::as_array)
         .map(Vec::len);
     assert_eq!(list.ok(), Some(4));
+}
+
+/// As many files as are looked at when a PDF is read, the e-invoice included; a
+/// file made with that many takes another e-invoice.
+#[test]
+fn no_more_files_are_embedded_than_are_read() {
+    let most = AttachmentLimits::DEFAULT.files;
+    let many = |count| pdf_embedding(&vec![embedding("a.csv", &packed_stream(b"1", 0)); count]);
+    let full = made(&many(most - 1));
+    assert_eq!(
+        made(&full.bytes).changes,
+        [Change::EInvoiceReplaced("factur-x.xml".to_owned())]
+    );
+    for count in [most, most + 1] {
+        assert_eq!(obstacles(&many(count)), [Obstacle::TooManyAttachments]);
+    }
+}
+
+/// A file whose beginning cannot be looked at could be an e-invoice.
+#[test]
+fn a_file_that_cannot_be_looked_at_is_named() {
+    for content in [
+        packed_stream(b"no Flate", 1),
+        b"<< /Filter /ASCIIHexDecode /Length 3 >>\nstream\n61>\nendstream".to_vec(),
+    ] {
+        assert_eq!(
+            obstacles(&pdf_embedding(&[embedding("a.xml", &content)])),
+            [Obstacle::Attachment("a.xml".to_owned())]
+        );
+    }
+}
+
+/// Of a name no file system takes, only the beginning is told.
+#[test]
+fn a_file_of_an_overlong_name_is_named_by_its_beginning() {
+    let longest = 1024;
+    let file = |length: usize| {
+        let name = format!("{}.csv", "a".repeat(length - ".csv".len()));
+        pdf_embedding(&[embedding(&name, &packed_stream(b"1", 0))])
+    };
+    assert_eq!(made(&file(longest)).changes, []);
+    let found = obstacles(&file(longest + 1));
+    assert!(matches!(&found[..], [Obstacle::Attachment(name)] if name.len() == longest));
 }
 
 /// An e-invoice that is not in the list of the document goes as well, and one a

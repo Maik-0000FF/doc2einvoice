@@ -33,9 +33,11 @@ pub enum Obstacle {
     /// It has a note that is not said to be printed, or that plays something, or
     /// such a link with a frame of its own.
     Annotation,
-    /// It embeds a file of a kind that may not stand beside an e-invoice, by its
-    /// name.
+    /// It embeds a file, here by its name, that may not stand beside an e-invoice,
+    /// that cannot be looked at, or that is an old e-invoice a note shows.
     Attachment(String),
+    /// It embeds more files than the program looks at.
+    TooManyAttachments,
     /// Something else PDF/A does not allow.
     Feature(Feature),
     /// A part that decides this cannot be read.
@@ -224,12 +226,15 @@ fn of_catalog(document: &Document, catalog: &Dictionary, found: &mut BTreeSet<Ob
     if let Some(layers) = dictionary_at(document, catalog, b"OCProperties") {
         of_layers(document, layers, found);
     }
+    let mut left = profile::TOGETHER;
+    let mut seen = BTreeSet::new();
     for intent in output_intents(document) {
         if intent.has(b"DestOutputProfileRef") {
             found.insert(Obstacle::Feature(Feature::External));
         }
         if let Ok(profile) = intent.get(b"DestOutputProfile")
-            && !profile::fits(document, profile)
+            && profile.as_reference().map_or(true, |id| seen.insert(id))
+            && !profile::fits(document, profile, &mut left)
         {
             found.insert(Obstacle::Feature(Feature::Profile));
         }

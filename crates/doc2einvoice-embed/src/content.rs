@@ -16,8 +16,8 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use crate::obstacles::{Feature, INTENTS, Obstacle, is_packed_otherwise};
 use crate::profile;
 use crate::text::{at, decoded, dictionary_at, dictionary_of, entries, resolved};
+use crate::unpack::{self, MEBIBYTE};
 
-const MEBIBYTE: usize = 1024 * 1024;
 /// The most instructions looked at, unpacked, of all pages together.
 const MOST_INSTRUCTIONS: usize = 256 * MEBIBYTE;
 /// How deep what is drawn may stand in something drawn.
@@ -27,11 +27,13 @@ const DEEPEST: usize = 32;
 const INVISIBLE: i64 = 3;
 
 /// The instructions that decide nothing here; any not named is unknown to PDF.
-const OTHER_INSTRUCTIONS: [&str; 58] = [
+/// Between `BX` and `EX` a reader passes over unknown ones, but PDF/A allows
+/// them there no more than elsewhere.
+const OTHER_INSTRUCTIONS: [&str; 60] = [
     "b", "B", "b*", "B*", "BDC", "BMC", "BT", "c", "cm", "d", "d0", "d1", "DP", "EMC", "ET", "f",
     "F", "f*", "G", "g", "h", "i", "j", "J", "l", "m", "M", "MP", "n", "re", "ri", "s", "S", "sc",
     "SC", "T*", "Tc", "Td", "TD", "Tj", "TJ", "TL", "Tm", "Ts", "Tw", "Tz", "v", "w", "W", "W*",
-    "y", "'", "\"", "BI", "ID", "EI", "q", "Q",
+    "y", "'", "\"", "BI", "ID", "EI", "q", "Q", "BX", "EX",
 ];
 
 /// How many colours a screen and a press have.
@@ -51,6 +53,7 @@ pub fn obstacles(document: &Document, intent: i64) -> BTreeSet<Obstacle> {
         intent,
         seen: BTreeSet::new(),
         left: MOST_INSTRUCTIONS,
+        profiles: profile::TOGETHER,
         found: BTreeSet::new(),
     };
     for id in document.get_pages().into_values() {
@@ -64,6 +67,8 @@ struct Scan<'a> {
     intent: i64,
     seen: BTreeSet<ObjectId>,
     left: usize,
+    /// What may still be unpacked of the descriptions of colours.
+    profiles: usize,
     found: BTreeSet<Obstacle>,
 }
 
@@ -144,18 +149,11 @@ impl<'a> Scan<'a> {
 
     /// The content of a stream, within what is left of all together.
     fn unpacked(&mut self, stream: &Stream) -> Option<Vec<u8>> {
-        let content = if stream.dict.has(b"Filter") {
-            stream.decompressed_content_with_limit(self.left).ok()
-        } else {
-            (stream.content.len() <= self.left).then(|| stream.content.clone())
-        };
-        if let Some(content) = content {
-            self.left -= content.len().min(self.left);
-            Some(content)
-        } else {
+        let content = unpack::whole(self.document, stream, &mut self.left);
+        if content.is_none() {
             self.found.insert(Obstacle::Unreadable);
-            None
         }
+        content
     }
 
     /// Something a page draws: a form with its own instructions, or a picture.
@@ -393,7 +391,10 @@ impl<'a> Scan<'a> {
         let seen = profile
             .and_then(|profile| profile.as_reference().ok())
             .is_some_and(|id| !self.seen.insert(id));
-        if !seen && !profile.is_some_and(|profile| profile::fits(self.document, profile)) {
+        let fits = seen
+            || profile
+                .is_some_and(|profile| profile::fits(self.document, profile, &mut self.profiles));
+        if !fits {
             self.found.insert(Obstacle::Feature(Feature::Profile));
         }
     }

@@ -14,6 +14,7 @@
 //!
 //! - `load`: the objects of the file, within limits.
 //! - `obstacles`, `content`: what stands in the way of a PDF/A-3.
+//! - `unpack`: unpacking, within limits.
 //! - `attach`: the files embedded, those that stay and the e-invoice.
 //! - `metadata`, `xmp`, `profile`: what the file says of itself and its colours.
 //! - `verify`: the new file read again and held against the old one.
@@ -32,6 +33,7 @@ mod metadata;
 mod obstacles;
 mod profile;
 mod text;
+mod unpack;
 mod verify;
 mod walk;
 mod xmp;
