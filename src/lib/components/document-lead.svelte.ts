@@ -3,8 +3,8 @@
 
 // What leads from the work into the document beside it and back again: from a
 // finding of a check, from a value a draft does not hold, or from a field of a
-// draft, to its place in the XML (DocumentPane.svelte). The XML is asked for
-// once, at the first need.
+// draft, to its place in the XML (DocumentPane.svelte), or from a field to a
+// place on the pages. The XML is asked for once, at the first need.
 //
 // | Done                                    | Afterwards                     |
 // | --------------------------------------- | ------------------------------ |
@@ -17,6 +17,12 @@
 // | one the XML does not have, or not       | the same, or the line as it    |
 // | exactly                                 | was, and `missed` says so      |
 // | another place before the first is shown | the last one asked for         |
+// | a place on the pages shown              | the pages in sight, in place   |
+// |                                         | of the XML where that is seen  |
+// |                                         | alone, scrolled to the place,  |
+// |                                         | framed, the focus on them      |
+// | the same place once more                | scrolled to it again           |
+// | led back, or a place of the XML shown   | the frame is gone              |
 // | led back                                | where that place was shown     |
 // |                                         | from                           |
 // | the document hidden                     | `missed` is forgotten: shown   |
@@ -29,12 +35,15 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
 import { documentXml, documentXmlPlace } from '#lib/ipc/document-xml.ts';
 
+import type { PageMark } from './base/pdf-view.ts';
+
 /** What the pane of the document does as it is asked. */
 export interface ShownDocument {
   readonly reveal: (line: number, focused: boolean) => Promise<void>;
   readonly openSearch: (byPointer?: boolean) => Promise<void>;
   readonly showXml: () => Promise<void>;
   readonly focusXml: () => Promise<void>;
+  readonly focusPages: () => Promise<void>;
   readonly holds: (target: EventTarget | null) => boolean;
 }
 
@@ -46,6 +55,13 @@ export const documentLeast = (hasPdf: boolean): { across: string; down: string }
   across: hasPdf ? 'var(--document-pane-min-width)' : 'var(--xml-pane-min-width)',
   down: 'var(--xml-pane-min-height)',
 });
+
+/** A place on the pages that is shown. */
+export interface ShownMark {
+  readonly place: PageMark;
+  /** Tells each time a place is shown from the one before: each is scrolled to. */
+  readonly key: string;
+}
 
 /** What leads back to where a place was shown from. */
 export interface WayBack {
@@ -72,11 +88,14 @@ export class DocumentLead {
   xml = $state.raw<XmlOutcome>();
   /** How far the XML has the place looked at last, where it does not have it. */
   missed = $state<'around' | 'none'>();
+  /** The place on the pages that is framed; none where none is shown. */
+  marked = $state.raw<ShownMark>();
   /** What leads back to where the last place was shown from. */
   back = $state.raw<WayBack>();
 
   readonly #owner: LeadOwner;
   #asked: Promise<void> | undefined;
+  #marksShown = 0;
 
   constructor(owner: LeadOwner) {
     this.#owner = owner;
@@ -109,6 +128,7 @@ export class DocumentLead {
   async show(location: string | Promise<string | null>, back: WayBack): Promise<void> {
     this.back = back;
     this.missed = undefined;
+    this.marked = undefined;
     // It may fail while the XML is still waited for.
     const named = Promise.resolve(location).catch(() => null);
     // The pane first, and the focus in it: a large XML takes a while, and is
@@ -137,6 +157,17 @@ export class DocumentLead {
     await this.pane?.reveal(place.line, focused);
   }
 
+  /** Leads to a place on the pages, framed there. `back` leads back from it. */
+  async showOnPage(place: PageMark, back: WayBack): Promise<void> {
+    this.back = back;
+    this.missed = undefined;
+    this.#marksShown += 1;
+    this.marked = { place, key: String(this.#marksShown) };
+    await this.#owner.open();
+    await tick();
+    await this.pane?.focusPages();
+  }
+
   /**
    * Whether the focus is still in the document, or nowhere, as where the button
    * that had it was drawn anew with the XML: the user did not move it on.
@@ -155,5 +186,6 @@ export class DocumentLead {
   forget(): void {
     this.back = undefined;
     this.missed = undefined;
+    this.marked = undefined;
   }
 }

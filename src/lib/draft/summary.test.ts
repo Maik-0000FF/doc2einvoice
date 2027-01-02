@@ -21,6 +21,8 @@ import {
   adjustmentMessage,
   conversionMessage,
   hintCountMessage,
+  pageDifferenceCountMessage,
+  pageDifferenceMessage,
   hintFormula,
   hintText,
   type HintWords,
@@ -319,6 +321,7 @@ describe('the texts of the conversion', () => {
       problems: ['missing', 'blank'] as const,
       adjustment: null,
       hints: [],
+      pageDifference: null,
       offered: false,
       demandedBy: [],
       removal: 'deletes' as const,
@@ -952,4 +955,33 @@ it.each<EmbeddedNote>([
       );
     }
   }
+});
+
+// The table of pageDifferenceMessage (summary.ts), row by row.
+describe('pageDifferenceMessage', () => {
+  const location = { page: 1, left: 0, top: 0, right: 1, bottom: 1 };
+  const show = (text: string): string => `s${text}`;
+  const values = { printed: 's2', stated: 's1' };
+
+  it.each([
+    ['one page', 1, location, { name: 'draft.pageDifference.text', values }],
+    [
+      'several pages',
+      3,
+      location,
+      { name: 'draft.pageDifference.onPage', values: { ...values, page: 2 } },
+    ],
+    ['several pages, no place', 3, null, { name: 'draft.pageDifference.text', values }],
+  ])('names the page of %s', (_, pages, place, message) => {
+    const difference = { stated: '1', printed: '2', location: place };
+    expect(pageDifferenceMessage(difference, pages, show)).toEqual(message);
+  });
+
+  it('counts one difference apart from more', () => {
+    expect(pageDifferenceCountMessage(1)).toEqual({ name: 'draft.pageDifference.countOne' });
+    expect(pageDifferenceCountMessage(2)).toEqual({
+      name: 'draft.pageDifference.count',
+      values: { count: 2 },
+    });
+  });
 });

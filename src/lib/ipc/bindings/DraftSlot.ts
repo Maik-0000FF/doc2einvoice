@@ -6,6 +6,7 @@ import type { GroupStep } from "./GroupStep";
 import type { HintView } from "./HintView";
 import type { KnownTerm } from "./KnownTerm";
 import type { LegalDemandView } from "./LegalDemandView";
+import type { PageDifferenceView } from "./PageDifferenceView";
 import type { ProblemKindView } from "./ProblemKindView";
 import type { RemovalKind } from "./RemovalKind";
 import type { RequirementKind } from "./RequirementKind";
@@ -73,6 +74,11 @@ adjustment: AdjustmentView | null,
  * becoming an invoice.
  */
 hints: Array<HintView>, 
+/**
+ * What the pages show otherwise than the e-invoice the draft was made
+ * from, as long as its value stands here: a hint as well.
+ */
+pageDifference: PageDifferenceView | null, 
 /**
  * Whether the form offers the place whatever stands there: a field of
  * the address of the seller or of the buyer. Set by the core alone; an

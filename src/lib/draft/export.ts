@@ -36,6 +36,7 @@ const LOOK_AT = {
   model: ['export.lookAt.suggestedOne', 'export.lookAt.suggested'],
   adjusted: ['export.lookAt.adjustedOne', 'export.lookAt.adjusted'],
   differs: ['export.lookAt.differsOne', 'export.lookAt.differs'],
+  pages: ['export.lookAt.pagesOne', 'export.lookAt.pages'],
 } as const satisfies Record<string, readonly [MessageKey, MessageKey]>;
 
 /**
@@ -54,6 +55,8 @@ const LOOK_AT = {
  * | written with another sign than printed      | with another sign   |
  * | amounts that differ from what their parts   | differing           |
  * | make                                        |                     |
+ * | that the pages show otherwise than the      | differing from the  |
+ * | e-invoice                                   | PDF                 |
  * | read as printed, or entered by the user     | not                 |
  */
 export function worthALook(draft: InvoiceDraft): Message[] {
@@ -67,6 +70,7 @@ export function worthALook(draft: InvoiceDraft): Message[] {
     model: entries.filter((entry) => entry.origin === 'model').length,
     adjusted: draft.slots.filter((slot) => slot.adjustment !== null).length,
     differs: draft.slots.reduce((sum, slot) => sum + slot.hints.length, 0),
+    pages: draft.slots.filter((slot) => slot.pageDifference !== null).length,
   };
   return (Object.keys(LOOK_AT) as (keyof typeof LOOK_AT)[])
     .filter((kind) => counts[kind] > 0)

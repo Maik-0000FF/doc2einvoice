@@ -80,15 +80,21 @@ const placeholders = (text: string): Set<string> =>
 
 /** A draft of slots with the values given, only what is looked at of each. */
 function draftOf(
-  slots: { origins?: DraftEntry['origin'][]; adjusted?: boolean; hints?: number }[],
+  slots: {
+    origins?: DraftEntry['origin'][];
+    adjusted?: boolean;
+    hints?: number;
+    onPage?: boolean;
+  }[],
   madeFromInvoice: InvoiceDraft['madeFromInvoice'] = null,
 ): InvoiceDraft {
   return {
     madeFromInvoice,
-    slots: slots.map(({ origins = [], adjusted = false, hints = 0 }) => ({
+    slots: slots.map(({ origins = [], adjusted = false, hints = 0, onPage = false }) => ({
       entries: origins.map((origin) => ({ origin })),
       adjustment: adjusted ? {} : null,
       hints: Array.from({ length: hints }, () => ({})),
+      pageDifference: onPage ? {} : null,
     })) as unknown as DraftSlot[],
   } as InvoiceDraft;
 }
@@ -111,6 +117,14 @@ describe('worthALook', () => {
       { name: 'export.lookAt.adjustedOne' },
       { name: 'export.lookAt.differsOne' },
     ]);
+  });
+
+  it('tells what the pages show otherwise from amounts that differ when recalculated', () => {
+    expect(worthALook(draftOf([{ hints: 1, onPage: true }, { onPage: true }]))).toEqual([
+      { name: 'export.lookAt.differsOne' },
+      { name: 'export.lookAt.pages', values: { count: 2 } },
+    ]);
+    expect(worthALook(draftOf([{ onPage: true }]))).toEqual([{ name: 'export.lookAt.pagesOne' }]);
   });
 
   it('names first what the export lacks of the e-invoice of the draft', () => {

@@ -1211,7 +1211,7 @@ mod tests {
     use super::numbering::Named;
     use super::saved::LARGEST_DRAFT_BYTES;
     use super::session::{BackupLacks, DraftSession, Reserved};
-    use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
+    use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of, text_line_at};
     use super::view::OpenVersion;
     use super::view::{
         DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, HistoryNote, InvoiceDraft,
@@ -2760,6 +2760,131 @@ mod tests {
             let id = draft_of(&session, page)?;
             assert_eq!(told_of(&session, id), (stated.clone(), Vec::new()));
         }
+        Ok(())
+    }
+
+    /// The differences to the pages the view of a draft shows: the business
+    /// term, the occurrences its place stands in, the value of the e-invoice,
+    /// and the one of the page.
+    fn differences_shown(
+        session: &DraftSession,
+        id: DocumentId,
+    ) -> Vec<(u16, Vec<usize>, String, String)> {
+        let Some(held) = session.held(id) else {
+            unreachable!("not held")
+        };
+        let slots = super::described(id, &held).slots;
+        let shown = slots.into_iter().filter_map(|slot| {
+            let within = slot
+                .within
+                .iter()
+                .map(|each| each.occurrence.index)
+                .collect();
+            let difference = slot.page_difference?;
+            assert!(difference.location.is_some(), "no place on the page");
+            Some((slot.number, within, difference.stated, difference.printed))
+        });
+        shown.collect()
+    }
+
+    /// A difference shows as long as the value of the e-invoice stands, however
+    /// it came to stand there again.
+    #[test]
+    fn a_difference_to_the_pages_shows_while_the_value_stands() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        let pdf = pdf_showing(&invoice_page("RE-1"), &[("factur-x.xml", &corpus(CII)?)]);
+        let path = written(&directory, "invoice.pdf", &pdf)?;
+        let id = id_of(drafted_from(&session, &path));
+        let shown = differences_shown(&session, id);
+        let [(term, _, stated, printed)] = &shown[..] else {
+            unreachable!("{shown:?}")
+        };
+        assert_eq!((*term, printed.as_str()), (bt::INVOICE_NUMBER, "RE-1"));
+        let change = |change| {
+            let changed = change_value(&session, id, &number(), change);
+            assert!(
+                matches!(changed, EditOutcome::Changed { .. }),
+                "{changed:?}"
+            );
+            differences_shown(&session, id)
+        };
+        // The value of the page, and one of neither.
+        assert_eq!(change(set("RE-1")), []);
+        let _undone = back_change(&session, id);
+        assert_eq!(differences_shown(&session, id), shown);
+        assert_eq!(change(set("RE-3")), []);
+        // Typed again.
+        assert_eq!(change(set(stated)), shown);
+        // Taken out, the field stays, as the number is demanded, and is empty.
+        assert_eq!(change(Change::Remove), []);
+        let held = session.held(id).map(|held| super::described(id, &held));
+        let stays = held.is_some_and(|draft| {
+            let mut slots = draft.slots.iter();
+            slots.any(|slot| slot.number == bt::INVOICE_NUMBER && slot.entries.is_empty())
+        });
+        assert!(stays, "the field of the number is gone");
+        assert_eq!(change(Change::Restore), shown);
+        let again = saved_and_opened(&session, id, &directory.path().join("draft.d2e"));
+        assert_eq!(differences_shown(&session, again), shown);
+        Ok(())
+    }
+
+    /// The difference of an account stays with the account that holds it, once
+    /// the one before is gone, also in a draft opened again.
+    #[test]
+    fn a_difference_follows_its_account() -> io::Result<()> {
+        const STATED: &str = "DK5000400440116243";
+        const PRINTED: &str = "DE02120300000000202051";
+        let directory = TempDir::new()?;
+        let session = DraftSession::default();
+        // Both accounts of the e-invoice are one.
+        let xml = String::from_utf8(corpus(CII)?).map_err(io::Error::other)?;
+        let account = |iban: &str| format!("<ram:IBANID>{iban}</ram:IBANID>");
+        for iban in ["DK1212341234123412", "A"] {
+            assert!(xml.contains(&account(iban)), "{iban}");
+        }
+        let xml = xml
+            .replace(&account("DK1212341234123412"), &account(STATED))
+            .replace(&account("A"), &account(STATED));
+        let page = text_line_at(72.0, 760.0, &format!("IBAN: {PRINTED}"));
+        let pdf = pdf_showing(&page, &[("factur-x.xml", xml.as_bytes())]);
+        let path = written(&directory, "invoice.pdf", &pdf)?;
+        let id = id_of(drafted_from(&session, &path));
+        let at = |index| {
+            let term = bt::PAYMENT_ACCOUNT_IDENTIFIER;
+            vec![(term, vec![index], STATED.to_owned(), PRINTED.to_owned())]
+        };
+        assert_eq!(differences_shown(&session, id), at(0));
+        let place = |index| NamedPlace {
+            term: bt::PAYMENT_ACCOUNT_IDENTIFIER,
+            within: vec![Named {
+                group: bg::CREDIT_TRANSFER,
+                index,
+                id: Some(index),
+            }],
+        };
+        // The first one changed, the difference stands at the second, which
+        // still holds the value.
+        let changed = change_value(&session, id, &place(0), set(PRINTED));
+        assert!(
+            matches!(changed, EditOutcome::Changed { .. }),
+            "{changed:?}"
+        );
+        assert_eq!(differences_shown(&session, id), at(1));
+        // The first one deleted, the second moves up, and the difference with it.
+        let group = super::edit::NamedGroup {
+            group: bg::CREDIT_TRANSFER,
+            within: place(0).within,
+        };
+        let outcome = super::discard_group(&session, id, &group);
+        assert!(
+            matches!(outcome, EditOutcome::Changed { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!(differences_shown(&session, id), at(0));
+        let again = saved_and_opened(&session, id, &directory.path().join("draft.d2e"));
+        assert_eq!(differences_shown(&session, again), at(0));
         Ok(())
     }
 

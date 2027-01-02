@@ -37,6 +37,38 @@ pub struct PageDifference {
     pub printed: Entry,
 }
 
+impl PageDifference {
+    /// Whether `text` is still the value the e-invoice states, in whatever form
+    /// that is written. It is held against it as a whole, not as the comparison
+    /// with a page does in doubt: a value changed is another one.
+    ///
+    /// | Stated                | Text             | Still stated |
+    /// |-----------------------|------------------|--------------|
+    /// | 1234.50               | `1234.5`         | yes          |
+    /// | 218.48                | `-218.48`        | no           |
+    /// | `RE-17`               | `re-17`          | no           |
+    /// | `201/113/40209`       | `20111340209`    | yes          |
+    /// | `DE88 2008 … / 4442`  | `DE88 2008 …`    | no           |
+    /// | any                   | nothing          | no           |
+    #[must_use]
+    pub fn still_stated_by(&self, text: &str) -> bool {
+        let Some((_, kind)) = COMPARED.iter().find(|(term, _)| *term == self.stated.term) else {
+            return false;
+        };
+        let amount = |text: &str| Decimal::from_str_exact(text).ok();
+        match kind {
+            Kind::Amount => amount(text).is_some_and(|now| amount(&self.stated.text) == Some(now)),
+            // Its parts are one value here.
+            Kind::Account => same_value(Kind::Identifier, &self.stated.text, text),
+            kind => same_value(*kind, &self.stated.text, text),
+        }
+    }
+}
+
+fn same_value(kind: Kind, one: &str, other: &str) -> bool {
+    Value::of(kind, one).is_some_and(|one| Value::of(kind, other) == Some(one))
+}
+
 /// How the values of a business term are compared and looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -842,7 +874,7 @@ mod tests {
     use doc2einvoice_model::{Draft, Entry, Origin, bt};
     use doc2einvoice_pdf::{Block, Line, PageLayout, Word};
 
-    use super::{Kind, LONGEST, Text, Value, compare};
+    use super::{Kind, LONGEST, PageDifference, Text, Value, compare};
 
     /// A page that shows each text as a line of its own.
     fn page(lines: &[&str]) -> PageLayout {
@@ -1245,6 +1277,60 @@ mod tests {
             bt::SELLER_NAME,
             &[("Muster GmbH", "Beispiel AG", "Beispiel AG", false)],
         );
+    }
+
+    #[test]
+    fn a_value_still_stated_follows_its_table() {
+        let account = "DE88 2008 0000 0970 3757 00 / 4442";
+        for (term, stated, text, still) in [
+            (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "1234.50", "1234.5", true),
+            (
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+                "218.48",
+                "-218.48",
+                false,
+            ),
+            (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "218.48", "", false),
+            (bt::INVOICE_NUMBER, "RE-17", "RE-17", true),
+            (bt::INVOICE_NUMBER, "RE-17", "re-17", false),
+            (bt::INVOICE_NUMBER, "RE-17", "", false),
+            (bt::INVOICE_ISSUE_DATE, "2026-09-16", "2026-09-16", true),
+            (bt::INVOICE_ISSUE_DATE, "2026-09-16", "2026-09-17", false),
+            (
+                bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+                "201/113/40209",
+                "20111340209",
+                true,
+            ),
+            (
+                bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+                "2181508150",
+                "9181081508150",
+                false,
+            ),
+            (
+                bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                account,
+                "DE88200800000970375700/4442",
+                true,
+            ),
+            (
+                bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                account,
+                "DE88200800000970375700",
+                false,
+            ),
+        ] {
+            let difference = PageDifference {
+                stated: Entry::new(term, stated, Origin::Invoice),
+                printed: Entry::new(term, "other", Origin::Rule),
+            };
+            assert_eq!(
+                difference.still_stated_by(text),
+                still,
+                "{stated}, {text:?}"
+            );
+        }
     }
 
     /// A date of payment given in days from the issue is meant by them.

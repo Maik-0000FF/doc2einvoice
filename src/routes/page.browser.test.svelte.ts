@@ -113,6 +113,7 @@ const SLOT: DraftSlot = {
   problems: [],
   adjustment: null,
   hints: [],
+  pageDifference: null,
   offered: false,
   demandedBy: [],
   removal: 'deletes',
@@ -1478,6 +1479,137 @@ describe('a PDF that holds an e-invoice', () => {
     await settled();
     expect(fieldOf(1).contains(document.activeElement)).toBe(true);
     expect(shown()).toBe(true);
+  });
+
+  // A field whose value the second page shows otherwise, near its end or where
+  // it is said.
+  const differing = (top = 700): DraftSlot =>
+    statedSlot(1, {
+      pageDifference: {
+        stated: 'value 1',
+        printed: 'printed 1',
+        location: { page: 1, left: 72, top, right: 160, bottom: top + 12 },
+      },
+    });
+  const SHEET = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+  const showOnPage = (): HTMLElement | null =>
+    fieldOf(1).querySelector(
+      `button[aria-label="${i18n.t('draft.pageDifference.showPlace', { place: `BT-1 ${i18n.termName('BT-1')}` })}"]`,
+    );
+  const noteText = (): string | undefined =>
+    fieldOf(1).querySelector('.field__notes .note--notice')?.textContent.trim();
+  const frame = (): HTMLElement | null =>
+    document.querySelector('[role="tabpanel"]:not([inert]) .document .pdf-view__mark--focused');
+  /** Whether the frame is in sight in the view that has the focus. */
+  const frameSeen = (): boolean => {
+    const mark = frame()?.getBoundingClientRect();
+    const view = document.activeElement;
+    if (mark === undefined || view?.contains(frame()) !== true) {
+      return false;
+    }
+    const sight = view.getBoundingClientRect();
+    return mark.top >= sight.top && mark.bottom <= sight.bottom && mark.height > 0;
+  };
+
+  it.each(['xml', 'pdf', 'both'] as const)(
+    'shows what a page has otherwise, framed there, and leads back (%s first)',
+    async (draftView) => {
+      // The frame is shown though the one of the field in use is not.
+      settings.show({ draftView, markFrameShown: false });
+      await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+      await unfold();
+      expect(noteText()).toBe(
+        i18n.t('draft.pageDifference.onPage', {
+          page: 2,
+          printed: 'printed 1',
+          stated: 'value 1',
+        }),
+      );
+      expect(frame()).toBeNull();
+      showOnPage()?.click();
+      await settled();
+      await expect.poll(frameSeen).toBe(true);
+      expect(settings.shown.draftView, 'the view chosen').toBe(draftView);
+      // Scrolled away and asked for once more, it comes back into sight.
+      document.activeElement?.scrollTo({ top: 0 });
+      await expect.poll(frameSeen).toBe(false);
+      // A window of another size does not bring it back by itself.
+      await page.viewport(WINDOW_WIDTH - 60, WINDOW_HEIGHT);
+      await settled();
+      expect(frameSeen()).toBe(false);
+      showOnPage()?.click();
+      await settled();
+      await expect.poll(frameSeen).toBe(true);
+      await userEvent.keyboard('{Escape}');
+      await settled();
+      expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+      expect(frame()).toBeNull();
+    },
+  );
+
+  it('scrolls to a place near the top of a later page in a view just put up', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [SHEET, SHEET, SHEET], slots: [differing(40)] });
+    await unfold();
+    showOnPage()?.click();
+    await settled();
+    await expect.poll(frameSeen).toBe(true);
+  });
+
+  it('shows the pages where both views were chosen and have no room', async () => {
+    const LOW = 420;
+    settings.show({ draftView: 'both', pdfPlace: 'right', pdfWidthShare: 1 });
+    await page.viewport(1000, LOW);
+    await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    expect(frame()).toBeNull();
+    expect(shownTree()?.closest('[inert]') ?? null, 'the XML alone').toBeNull();
+    showOnPage()?.click();
+    await settled();
+    await expect.poll(frameSeen).toBe(true);
+  });
+
+  it('opens the original where it is hidden to show a place on its pages', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((each) => each.textContent.trim() === i18n.t('app.tabView'))
+      ?.click();
+    await settled();
+    buttonOf(i18n.t('check.document.title'))?.click();
+    await settled();
+    expect(document.querySelector('.document')).toBeNull();
+    showOnPage()?.click();
+    await settled();
+    await expect.poll(frameSeen).toBe(true);
+  });
+
+  it('names the page alone where the pages cannot be shown', async () => {
+    await openOriginal({ pdf: 'undrawable', pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    expect(noteText()).toContain('printed 1');
+    expect(showOnPage()).toBeNull();
+  });
+
+  it('keeps the button beside its text, and lists the field in the status bar', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    const box = (element: Element | null | undefined): DOMRect | undefined =>
+      element?.getBoundingClientRect();
+    const field = box(fieldOf(1));
+    const text = box(fieldOf(1).querySelector('.field__notes .note--notice'));
+    const button = box(showOnPage());
+    expect(button?.left ?? 0).toBeGreaterThanOrEqual(text?.right ?? Infinity);
+    expect(button?.right ?? Infinity).toBeLessThanOrEqual(field?.right ?? 0);
+    expect(button?.top ?? Infinity).toBeLessThan(text?.bottom ?? 0);
+    const label = i18n.t('draft.pageDifference.countOne');
+    expect(buttonOf(label)).toBeDefined();
+    settings.show({ differencesShown: false });
+    await settled();
+    expect(buttonOf(label)).toBeUndefined();
+    expect(noteText()).toBeUndefined();
   });
 
   it('is led to by a quiet button that stands level with the others', async () => {
