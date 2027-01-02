@@ -1062,6 +1062,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "doc2einvoice-embed"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "doc2einvoice-pdf",
+ "hayro",
+ "lopdf",
+ "quick-xml 0.42.0",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "doc2einvoice-extract"
 version = "0.1.0"
 dependencies = [

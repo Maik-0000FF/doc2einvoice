@@ -21,6 +21,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 # The argument parser, without colours, suggestions and procedural macros: the
 # command line is small and its output goes to terminals and pipes alike.
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
+doc2einvoice-embed = { path = "crates/doc2einvoice-embed" }
 doc2einvoice-extract = { path = "crates/doc2einvoice-extract" }
 doc2einvoice-model = { path = "crates/doc2einvoice-model" }
 doc2einvoice-pdf = { path = "crates/doc2einvoice-pdf" }
