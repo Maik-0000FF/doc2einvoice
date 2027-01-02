@@ -2,15 +2,95 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What both syntaxes derive from an invoice in the same way before writing
-//! it in their own elements.
+//! it in their own elements, and the form of the payment terms, which the
+//! reader tells in the same way.
+
+use std::borrow::Cow;
 
 use doc2einvoice_model::{
-    Amount, CreditTransfer, Invoice, ItemClassification, PaymentInstructions,
+    Amount, CreditTransfer, CurrencyCode, Invoice, ItemClassification, PaymentInstructions,
+    WHITE_SPACE,
 };
 use iban::{Iban, IbanLike};
 
+use crate::error::Gap;
 use crate::names::{LIST_ID, LIST_VERSION_ID};
 use crate::xml::{Attribute, optional_attribute};
+
+/// What the lines of the payment terms (BT-20) begin and end with that state a
+/// discount for paying early, as in `#SKONTO#TAGE=14#PROZENT=2.00#`.
+const TERMS_LINE_MARK: char = '#';
+
+/// What ends a line of the payment terms, and what the rule on the lines of a
+/// discount asks for behind the last one (BR-DE-18). A carriage return alone
+/// ends none: it is written as a character of its own, and stays one.
+pub(crate) const TERMS_BREAK: char = '\n';
+
+/// Whether the rule on the lines of a discount (BR-DE-18) looks for a line
+/// break at the end of these payment terms: once a line begins with a mark, it
+/// wants one behind the last two marks of the text, whatever line they are in.
+/// Whether the line is a sound one is not asked: `#a#` breaks the rule with a
+/// break as without. White space around the text does not count.
+///
+/// | Payment terms                             | Asks for a break at the end    |
+/// |-------------------------------------------|--------------------------------|
+/// | `#SKONTO#TAGE=14#PROZENT=2.00#`           | yes                            |
+/// | the same behind other lines, or two of    | yes                            |
+/// | them                                      |                                |
+/// | the same with a carriage return before    | yes                            |
+/// | each line break                           |                                |
+/// | such a line, then `Ref #1#`               | yes                            |
+/// | two such lines, a carriage return alone   | yes, though they stay refused: |
+/// | between them                              | the rule reads them as one     |
+/// | `#a#`                                     | yes, though it stays refused   |
+/// | such a line, then `30 Tage`               | no: a break is there already   |
+/// | such a line, then `Ref #1# bis Ende`      | no: none at the end would help |
+/// | `Ref #1#` alone                           | no: no line begins with a mark |
+/// | `30 Tage`, a carriage return alone, such  | no: the line begins with       |
+/// | a line                                    | `30 Tage`                      |
+/// | such a line, a no-break space before or   | no: it is part of the line     |
+/// | behind it                                 |                                |
+/// | `# 1 Zahlbar`, `Los #`, `#`               | no: not two marks              |
+/// | `##`                                      | no: nothing between them       |
+/// | empty or blank                            | no                             |
+pub(crate) fn asks_for_break(terms: &str) -> bool {
+    let mut lines = terms.trim_matches(WHITE_SPACE).split(TERMS_BREAK);
+    let begins = lines.clone().any(|line| {
+        line.trim_start_matches(WHITE_SPACE)
+            .starts_with(TERMS_LINE_MARK)
+    });
+    let between_marks = lines
+        .next_back()
+        .and_then(|last| last.strip_suffix(TERMS_LINE_MARK))
+        .and_then(|last| last.split_once(TERMS_LINE_MARK))
+        .is_some_and(|(_, between)| !between.is_empty());
+    begins && between_marks
+}
+
+/// Whether a line break is in the white space at the end of a text.
+pub(crate) fn ends_with_break(text: &str) -> bool {
+    text[text.trim_end_matches(WHITE_SPACE).len()..].contains(TERMS_BREAK)
+}
+
+/// The payment terms (BT-20) as both syntaxes write them: as they are given,
+/// with a line break added at the end where the rule asks for one and there is
+/// none. It is white space around the value, so it is written whatever rules
+/// the invoice is checked by.
+///
+/// | Payment terms                             | Written                        |
+/// |-------------------------------------------|--------------------------------|
+/// | a line of a discount at the end           | with a break behind it         |
+/// | the same with spaces behind it            | the spaces kept, then a break  |
+/// | the same with a break behind it, also     | as given                       |
+/// | between spaces                            |                                |
+/// | any other, see [`asks_for_break`]         | as given                       |
+pub(crate) fn payment_terms(terms: &str) -> Cow<'_, str> {
+    if asks_for_break(terms) && !ends_with_break(terms) {
+        Cow::Owned(format!("{terms}{TERMS_BREAK}"))
+    } else {
+        Cow::Borrowed(terms)
+    }
+}
 
 /// The attributes of the code of a classification of an item (BT-158): its
 /// scheme and the version of the scheme, as both syntaxes name them. A blank
@@ -65,9 +145,53 @@ pub(crate) fn payment_means(payment: &PaymentInstructions) -> Vec<PaymentMeans<'
         .collect()
 }
 
+/// The currency the VAT is accounted in (BT-6), where it is another than that of
+/// the invoice: the same one again is refused by the rules (BR-53 of CII,
+/// PEPPOL-EN16931-R005 of XRechnung), and says nothing the invoice does not.
+pub(crate) fn accounting_currency(invoice: &Invoice) -> Option<&CurrencyCode> {
+    invoice
+        .vat_accounting_currency
+        .as_ref()
+        .filter(|currency| **currency != invoice.currency)
+}
+
+/// What the VAT total in the accounting currency (BT-111) lacks to be written.
+///
+/// | Total in it | Accounting currency (BT-6) | VAT total (BT-110) | Result      |
+/// |-------------|----------------------------|--------------------|-------------|
+/// | none        | any                        | any                | nothing     |
+/// | given       | none                       | any                | the currency |
+/// | given       | another than the invoice's | any                | nothing     |
+/// | given       | that of the invoice        | the same amount    | nothing: it is written once |
+/// | given       | that of the invoice        | another amount     | the totals differ |
+/// | given       | that of the invoice        | none               | it stands alone |
+pub(crate) fn vat_total_gap(invoice: &Invoice) -> Option<Gap> {
+    let in_it = invoice.totals.vat_total_in_accounting_currency?;
+    if invoice.vat_accounting_currency.is_none() {
+        return Some(Gap::AccountingCurrencyMissing);
+    }
+    if accounting_currency(invoice).is_some() {
+        return None;
+    }
+    match invoice.totals.vat_total {
+        Some(total) if total == in_it => None,
+        Some(_) => Some(Gap::VatTotalsDiffer),
+        None => Some(Gap::AccountingTotalAlone),
+    }
+}
+
 /// The VAT totals with the currency each is stated in: the total in the
 /// invoice currency (BT-110), and the total in the VAT accounting currency
-/// (BT-111) where both it and its currency (BT-6) are given.
+/// (BT-111) where both it and its currency (BT-6) are given, and that is
+/// another one ([`accounting_currency`]). That nothing is left out this way is
+/// seen to before ([`vat_total_gap`]).
+///
+/// | Invoice currency | Accounting currency | Total in it | Written          |
+/// |------------------|---------------------|-------------|------------------|
+/// | EUR              | none                | any         | the one in EUR   |
+/// | EUR              | SEK                 | none        | the one in EUR   |
+/// | EUR              | SEK                 | given       | both             |
+/// | EUR              | EUR                 | given       | the one in EUR   |
 pub(crate) fn vat_totals(invoice: &Invoice) -> Vec<(Amount, &str)> {
     let totals = &invoice.totals;
     let in_invoice_currency = totals
@@ -75,7 +199,7 @@ pub(crate) fn vat_totals(invoice: &Invoice) -> Vec<(Amount, &str)> {
         .map(|total| (total, invoice.currency.as_str()));
     let in_accounting_currency = totals
         .vat_total_in_accounting_currency
-        .zip(invoice.vat_accounting_currency.as_ref())
+        .zip(accounting_currency(invoice))
         .map(|(total, currency)| (total, currency.as_str()));
     in_invoice_currency
         .into_iter()
@@ -233,7 +357,60 @@ mod tests {
 
     use doc2einvoice_model::ItemClassification;
 
-    use super::{Account, account, classification_attributes};
+    use super::{Account, account, asks_for_break, classification_attributes, payment_terms};
+
+    const DISCOUNT: &str = "#SKONTO#TAGE=14#PROZENT=2.00#";
+
+    // The table of asks_for_break, row by row.
+    #[test]
+    fn a_line_of_a_discount_asks_for_a_break() {
+        for (terms, asks) in [
+            (DISCOUNT.to_owned(), true),
+            (format!("\n {DISCOUNT}  \n "), true),
+            (format!("30 Tage\n{DISCOUNT}"), true),
+            (format!("{DISCOUNT}\n{DISCOUNT}"), true),
+            (format!("30 Tage\r\n{DISCOUNT}\r\n"), true),
+            (format!("{DISCOUNT}\nRef #1#"), true),
+            (format!("{DISCOUNT}\r{DISCOUNT}"), true),
+            ("#a#".to_owned(), true),
+            (format!("{DISCOUNT}\n30 Tage"), false),
+            (format!("{DISCOUNT}\nRef #1# bis Ende"), false),
+            ("Ref #1#".to_owned(), false),
+            (format!("30 Tage\r{DISCOUNT}"), false),
+            (format!("\u{A0}{DISCOUNT}"), false),
+            (format!("{DISCOUNT}\u{A0}"), false),
+            ("# 1 Zahlbar".to_owned(), false),
+            ("Los #".to_owned(), false),
+            ("#".to_owned(), false),
+            ("##".to_owned(), false),
+            (String::new(), false),
+            (" \n".to_owned(), false),
+        ] {
+            assert_eq!(asks_for_break(&terms), asks, "{terms:?}");
+        }
+    }
+
+    // The table of payment_terms, row by row.
+    #[test]
+    fn payment_terms_are_written_with_the_break_they_ask_for() {
+        for terms in [
+            DISCOUNT.to_owned(),
+            format!("{DISCOUNT}  "),
+            format!("{DISCOUNT}\r"),
+        ] {
+            assert_eq!(payment_terms(&terms), format!("{terms}\n"));
+        }
+        for terms in [
+            format!("{DISCOUNT}\n"),
+            format!("{DISCOUNT}\r\n"),
+            format!("{DISCOUNT}  \n "),
+            format!("{DISCOUNT}\n30 Tage"),
+            "30 Tage".to_owned(),
+            String::new(),
+        ] {
+            assert_eq!(payment_terms(&terms), terms);
+        }
+    }
 
     #[test]
     fn the_attributes_of_a_classification_follow_their_table() {

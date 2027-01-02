@@ -3,7 +3,7 @@
 
 //! Checking one document: the step the window and the command line share.
 
-use doc2einvoice_validation::{Profile, Validator, specification_identifier};
+use doc2einvoice_validation::{PartialProfile, Profile, Validator, specification_identifier};
 
 use super::document::Document;
 use super::outcome::{InvoiceCheck, Refusal};
@@ -24,7 +24,8 @@ impl Checker {
     }
 
     /// Checks a document as the given profile, or as the one its specification
-    /// identifier suggests.
+    /// identifier suggests. One of a profile that holds less than an invoice is
+    /// refused: held against the rules of EN 16931 it would only look faulty.
     ///
     /// # Errors
     ///
@@ -35,6 +36,11 @@ impl Checker {
         profile: Option<Profile>,
     ) -> Result<InvoiceCheck, Refusal> {
         let identifier = specification_identifier(&document.text)?;
+        if let Some(profile) = PartialProfile::of(identifier.as_deref()) {
+            return Err(Refusal::LessThanInvoice {
+                profile: profile.into(),
+            });
+        }
         let suggested = Profile::suggested_for(identifier.as_deref());
         let report = self
             .validator

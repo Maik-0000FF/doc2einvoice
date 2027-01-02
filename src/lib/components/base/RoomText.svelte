@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | fits the width a name may take        | on one line                    |
   // | is wider, of several words            | on two lines, evenly           |
   // | is wider, of one word                 | on one line, as wide as it is  |
+  // | holds a word with a hyphen            | never broken at the hyphen     |
   //
   // The texts that only keep room are drawn by the style, so that nothing
   // finds or reads them.
@@ -24,12 +25,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The texts whose room is kept. */
     rooms?: readonly string[] | undefined;
   } = $props();
+
+  const words = (name: string): string[] => name.split(' ');
 </script>
 
 <span class="room-text">
-  <span>{text}</span>
+  <span>
+    {#each words(text) as word, at (at)}{at === 0 ? '' : ' '}<span class="room-text__word">
+        {word}
+      </span>{/each}
+  </span>
   {#each rooms as room, index (index)}
-    <span class="room-text__room" data-room={room}></span>
+    <span class="room-text__room">
+      {#each words(room) as word, at (at)}{at === 0 ? '' : ' '}<span
+          class="room-text__word"
+          data-room={word}
+        ></span>{/each}
+    </span>
   {/each}
 </span>
 
@@ -50,11 +62,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     white-space: normal;
   }
 
+  .room-text__word {
+    white-space: nowrap;
+  }
+
   .room-text__room {
     visibility: hidden;
   }
 
-  .room-text__room::before {
+  .room-text__room > .room-text__word::before {
     content: attr(data-room);
   }
 </style>

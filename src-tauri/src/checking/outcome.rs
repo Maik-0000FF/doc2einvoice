@@ -9,14 +9,15 @@
 //! language files.
 
 use doc2einvoice_validation::{
-    Profile, RuleCoverage, RuleSetResult, SchemaFinding, Severity, Syntax, ValidationError,
-    ValidationFinding, ValidationReport,
+    PartialProfile, Profile, RuleCoverage, RuleSetResult, SchemaFinding, Severity, Syntax,
+    ValidationError, ValidationFinding, ValidationReport,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::document::Document;
 use crate::app_info::Publication;
+use crate::drafting::can_be_drafted;
 
 /// How a request to check an invoice ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -82,6 +83,33 @@ pub enum Refusal {
         /// Local name of its document element.
         element: String,
     },
+    /// The invoice is of a profile that holds less than an invoice of
+    /// EN 16931.
+    LessThanInvoice {
+        /// That profile.
+        profile: PartialProfileKind,
+    },
+    /// The invoice is in ZUGFeRD 1.0, older than EN 16931.
+    #[serde(rename = "zugferd1")]
+    Zugferd1,
+    /// The file is a PDF no invoice is embedded in.
+    NoEmbeddedInvoice,
+    /// Several invoices are embedded in the PDF.
+    SeveralInvoices,
+    /// The invoice embedded in the PDF is damaged, or written or packed in a
+    /// way that is not read.
+    EmbeddedDamaged,
+    /// The invoice embedded in the PDF is larger than what is unpacked.
+    #[serde(rename_all = "camelCase")]
+    EmbeddedTooLarge {
+        /// The largest size that is unpacked, in bytes.
+        #[ts(type = "number")]
+        limit_bytes: u64,
+    },
+    /// The PDF needs a password.
+    EncryptedPdf,
+    /// The PDF is damaged beyond reading.
+    DamagedPdf,
     /// There is no file to check again: the check named is not held, as
     /// one whose tab was closed.
     NothingToCheck,
@@ -96,6 +124,12 @@ pub enum Refusal {
 pub struct InvoiceCheck {
     /// The name of the file, without its directory.
     pub file_name: String,
+    /// Whether the invoice was embedded in a PDF: only it was checked, not
+    /// whether the pages show the same.
+    pub embedded: bool,
+    /// Whether it states so few values that a draft can be made of it. One of a
+    /// few very long texts may be refused all the same.
+    pub draftable: bool,
     /// The syntax the invoice is written in.
     pub syntax: SyntaxKind,
     /// The profile the invoice was checked as.
@@ -156,11 +190,12 @@ pub struct SchemaNote {
 }
 
 /// The XML syntax of an invoice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum SyntaxKind {
     /// OASIS Universal Business Language 2.1.
+    #[default]
     Ubl,
     /// UN/CEFACT Cross Industry Invoice D16B.
     Cii,
@@ -177,6 +212,40 @@ pub enum ProfileKind {
     #[serde(rename = "xrechnung")]
     XRechnung,
 }
+
+/// A profile that holds less than an invoice of EN 16931.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PartialProfileKind {
+    /// MINIMUM.
+    Minimum,
+    /// BASIC WL.
+    BasicWl,
+}
+
+impl PartialProfileKind {
+    /// The name its publisher gives it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Minimum => "MINIMUM",
+            Self::BasicWl => "BASIC WL",
+        }
+    }
+}
+
+impl From<PartialProfile> for PartialProfileKind {
+    fn from(profile: PartialProfile) -> Self {
+        match profile {
+            PartialProfile::Minimum => Self::Minimum,
+            PartialProfile::BasicWl => Self::BasicWl,
+        }
+    }
+}
+
+/// The document element of an invoice in ZUGFeRD 1.0.
+const ZUGFERD_1_ELEMENT: &str = "CrossIndustryDocument";
 
 /// Whether the rules of the specification an invoice names were applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -230,6 +299,8 @@ impl InvoiceCheck {
     ) -> Self {
         Self {
             file_name: document.file_name.clone(),
+            embedded: document.pdf.is_some(),
+            draftable: can_be_drafted(document),
             syntax: report.syntax.into(),
             profile: report.profile.into(),
             rule_coverage: RuleCoverage::of(specification_identifier.as_deref(), report.profile)
@@ -333,6 +404,9 @@ impl From<ValidationError> for Refusal {
         match error {
             ValidationError::Malformed(detail) => Self::Malformed { detail },
             ValidationError::TooDeeplyNested { limit } => Self::TooDeeplyNested { limit },
+            ValidationError::UnsupportedDocument { element } if element == ZUGFERD_1_ELEMENT => {
+                Self::Zugferd1
+            }
             ValidationError::UnsupportedDocument { element } => {
                 Self::UnsupportedDocument { element }
             }

@@ -11,11 +11,6 @@
 // |                                           | scrolled                          |
 // | the mark, its hint shown                  | the hint is gone                  |
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import Receipt from '@lucide/svelte/icons/receipt';
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';

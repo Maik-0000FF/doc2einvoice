@@ -3,11 +3,7 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  import '#lib/styles/fonts.css';
-  import '#lib/styles/look.css';
-  import '#lib/styles/roles.css';
-  import '#lib/styles/base.css';
-  import '#lib/styles/states.css';
+  import '#lib/styles/window.ts';
 
   import { type Snippet, untrack } from 'svelte';
 

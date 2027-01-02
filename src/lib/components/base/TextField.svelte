@@ -83,6 +83,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | leaving the field, or a suggestion taken  | moves on nowhere                          |
   // | Escape after Enter while it waits         | moves on nowhere                          |
   //
+  // It holds one line or several (`FieldLines`, fields.ts). Of several lines it
+  // is as high as its text, between the least and the most lines the style
+  // gives it, and scrolls beyond, with the bar every area has. All above holds
+  // for both but for what Enter does:
+  //
+  // | What happens                              | A field of several lines                  |
+  // | ----------------------------------------- | ----------------------------------------- |
+  // | Enter, with Shift or without              | a new line, nothing reported              |
+  // | Ctrl+Enter, Command+Enter on macOS        | what Enter does in a field of one line    |
+  // | nothing but line breaks and spaces in it, | taken as empty: the value is emptied, or  |
+  // | on Ctrl+Enter or leaving                  | nothing reported where it is empty        |
+  // | the value holds `\r\n` or `\r`            | shown and compared as `\n`, as the web    |
+  // |                                           | view gives it back: no change of its own  |
+  // | `asNeeded`, the value comes to hold a     | from one line to several, once nothing is |
+  // | line break                                | typed in it; the focus stays in it        |
+  // | `asNeeded`, the last line break goes      | stays of several lines until it is drawn  |
+  // |                                           | anew: the cursor would be lost with it    |
+  // | suggestions given                         | one line, whatever is asked for           |
+  // | always, unless disabled                   | its hint ends with what the keys do       |
+  // | disabled                                  | as high as its text, however long: it     |
+  // |                                           | lets the wheel through, so that it could  |
+  // |                                           | not be scrolled; at its least lines where |
+  // |                                           | the engine cannot size it by its text     |
+  //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
   // "listbox"): it suggests the codes of a list while the user types, in a
   // box over the content (Overlay.svelte), as the model suggests them. What
@@ -112,20 +136,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | always, while open                        | the hint of the field is not shown: it    |
   // |                                           | would lie over the list                   |
   import { tick } from 'svelte';
+  import type { SvelteHTMLElements } from 'svelte/elements';
 
-  import type { Say } from './actions.ts';
+  import { actionOfKey, keysOf, MAC_OS, type Say } from './actions.ts';
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
   import {
     FIELD_VALUE_ATTRIBUTE,
+    type FieldLines,
+    holdsLineBreak,
+    LINE_FEED,
+    LINES_ACTIONS,
     NO_SYSTEM_TEXT_HELP,
     REFUSED_ATTRIBUTE,
     RETYPING_ATTRIBUTE,
     TYPING_ATTRIBUTE,
+    withLineBreaks,
   } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
+  import { contentChanged, scrollArea } from './scroll-area.ts';
   import TextMenu from './TextMenu.svelte';
   import Tooltip from './Tooltip.svelte';
   import { KEY } from './keys.ts';
@@ -149,6 +180,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taken,
     nextField,
     refused = false,
+    lines = 'one',
   }: {
     value: string;
     /**
@@ -218,6 +250,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     nextField?: (() => () => boolean) | undefined;
     /** Its owner says why a text of it was refused: Escape takes that back first. */
     refused?: boolean;
+    /** How many lines the field holds; one if not given, or given suggestions. */
+    lines?: FieldLines;
   } & (
     | {
         /** Lets a visible label name the field (`<label for>`). */
@@ -231,10 +265,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
   ) = $props();
 
+  const asksForLines = $derived(
+    suggestions === undefined &&
+      (lines === 'several' || (lines === 'asNeeded' && holdsLineBreak(value))),
+  );
+  // Whether the field holds several lines. Once it does, it stays so.
+  // svelte-ignore state_referenced_locally
+  let severalLines = $state(asksForLines);
+
   // What the field shows of the value of the owner. Every comparison with
   // what is typed is made with this, never with the value itself: a value
   // shown as `1.234,50` and typed again as `1.234,50` is no change.
-  const shownValue = $derived(show(value));
+  const shownValue = $derived(severalLines ? withLineBreaks(show(value), LINE_FEED) : show(value));
 
   /** How the web view names typing it took back, and typing it did again. */
   const TAKEN_BACK = 'historyUndo';
@@ -244,14 +286,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The list of suggestions is open, and which row of it is marked.
   let listOpen = $state(false);
   let marked = $state(-1);
-  let input = $state<HTMLInputElement>();
+  // None for the moment between the field of one line and that of several.
+  let input = $state<HTMLInputElement | HTMLTextAreaElement | null>();
+  // One for the life of the field: made anew it would be attached anew.
+  const withBar = scrollArea('y');
   let around = $state<HTMLElement>();
   let list = $state<HTMLElement>();
   const prepared = $derived(suggestions === undefined ? [] : prepare(suggestions.entries));
 
   // `value` is read once here on purpose: the effect below follows it.
   // svelte-ignore state_referenced_locally
-  let text = $state(show(value));
+  let text = $state(shownValue);
   // The user typed since the field last showed the value of the owner.
   let typed = $state(false);
   /** How a value came to be reported: Enter, leaving the field, or a suggestion taken. */
@@ -261,7 +306,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // whether the field was typed in since. None while it waits for nothing.
   let waiting = $state<{
     readonly report: number;
-    readonly text: string;
+    text: string;
+    // What was reported for that text: the empty text for line breaks alone.
+    readonly meant: string;
     typedOn: boolean;
     // Where Enter moves on to once the value is taken, if it was pressed.
     moveOn: (() => boolean) | undefined;
@@ -287,6 +334,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!typed) {
       text = shownValue;
     }
+  });
+
+  $effect(() => {
+    if (!asksForLines || severalLines || typed) {
+      return;
+    }
+    const focused = document.activeElement === input;
+    severalLines = true;
+    if (focused) {
+      void tick().then(() => {
+        input?.focus();
+      });
+    }
+  });
+
+  // The bar of the field follows its text, which is no element of its own,
+  // once the text is drawn.
+  $effect(() => {
+    // Read so that every change of the text counts, also to none.
+    void text.at(0);
+    if (!severalLines) {
+      return;
+    }
+    void tick().then(() => {
+      if (!gone && input) {
+        contentChanged(input);
+      }
+    });
   });
 
   function showValue(): void {
@@ -318,7 +393,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       moveOnFrom(moveOn);
       return;
     }
-    if (text === waiting?.text) {
+    // Line breaks and spaces alone cannot be seen in a field of several lines,
+    // and the core takes no such text: it stands for an empty field.
+    const meant = severalLines && text.trim() === '' ? '' : text;
+    if (meant === waiting?.meant) {
+      // The same once more, though line breaks were typed that mean nothing:
+      // the answer is that to what stands in the field now.
+      waiting.text = text;
+      waiting.typedOn = false;
       if (moveOn !== undefined) {
         waiting.moveOn = moveOn;
       }
@@ -326,14 +408,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     // What is sent stays sent: while the field waits, the value shown is
     // about to give way to the text sent, so typing it back is a change.
-    if (waiting === undefined && text === shownValue) {
+    if (waiting === undefined && meant === shownValue) {
       typed = false;
       retyping = false;
       onrevert?.('unchanged');
       moveOnFrom(moveOn);
       return;
     }
-    const result = read(text);
+    const result = read(meant);
     if ('refused' in result) {
       // What cannot be read stays in the field, to be corrected.
       onrefuse?.(result.refused);
@@ -341,7 +423,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     reports += 1;
     const report = reports;
-    waiting = { report, text, typedOn: false, moveOn };
+    waiting = { report, text, meant, typedOn: false, moveOn };
     markView?.hide();
     let took = false;
     try {
@@ -376,7 +458,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (
       by === 'enter' &&
       taken !== undefined &&
-      field !== undefined &&
+      field instanceof HTMLElement &&
       document.activeElement === field
     ) {
       await tick();
@@ -454,100 +536,136 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return false;
     }
   }
+
+  function oninput(event: Event & { currentTarget: HTMLInputElement | HTMLTextAreaElement }): void {
+    text = event.currentTarget.value;
+    typed = true;
+    const inputType = event instanceof InputEvent ? event.inputType : undefined;
+    retyping = inputType === TAKEN_BACK || (retyping && inputType === TYPED_AGAIN);
+    // Only what stands in the field counts: typed back to the text sent,
+    // it is as if nothing was typed since, as after Escape.
+    if (waiting !== undefined) {
+      waiting.typedOn = text !== waiting.text;
+    }
+    markView?.hide();
+    listOpen = suggestions !== undefined;
+    marked = -1;
+  }
+
+  function onblur(): void {
+    closeList();
+    void commit('leave');
+  }
+
+  function onkeydown(event: KeyboardEvent): void {
+    if (listKey(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === KEY.Enter) {
+      if (severalLines && actionOfKey(LINES_ACTIONS, event) !== 'apply') {
+        // The web view begins the line.
+        return;
+      }
+      event.preventDefault();
+      // Where it moves on to is named now, as the form stands at Enter.
+      void commit('enter', nextField?.());
+    } else if (event.key === KEY.Escape) {
+      event.preventDefault();
+      // Only what is typed and not sent is given up: while the field
+      // waits, it shows the text sent again, and its answer is shown as
+      // any answer is. The list closes first: the text set back would
+      // otherwise open it with what matches that text.
+      closeList();
+      markView?.hide();
+      if (waiting === undefined) {
+        showValue();
+        onrevert?.('escape');
+      } else if (waiting.typedOn || waiting.moveOn !== undefined) {
+        // Escape also keeps Enter from moving on once the answer is in.
+        if (waiting.typedOn) {
+          text = waiting.text;
+          waiting.typedOn = false;
+          onrevert?.('escape');
+        }
+        waiting.moveOn = undefined;
+      }
+    }
+  }
+
+  // What a field of one line and one of several have in common, said once:
+  // all but the element, its lines and its bar.
+  const common = $derived({
+    'data-control': 'field',
+    [FIELD_VALUE_ATTRIBUTE]: '',
+    [TYPING_ATTRIBUTE]: holdsTyping ? '' : undefined,
+    [RETYPING_ATTRIBUTE]: retyping ? '' : undefined,
+    [REFUSED_ATTRIBUTE]: refused ? '' : undefined,
+    id,
+    'aria-label': id === undefined ? label : undefined,
+    'aria-required': required ? true : undefined,
+    'aria-invalid': problem === undefined ? undefined : true,
+    'data-problem': problem,
+    placeholder,
+    ...NO_SYSTEM_TEXT_HELP,
+    disabled,
+    oninput,
+    onblur,
+    onkeydown,
+  } satisfies SvelteHTMLElements['input'] & SvelteHTMLElements['textarea']);
+  // The hint of the field, and in one of several lines what its keys do there.
+  const wholeHint = $derived(
+    severalLines && !disabled
+      ? [hint, say('textField.lines', { keys: keysOf(LINES_ACTIONS.apply, say, MAC_OS) ?? '' })]
+          .filter((part) => part !== undefined)
+          .join('\n')
+      : hint,
+  );
+  const markSize = $derived(
+    taken === undefined ? undefined : `var(--icon-size-${FIELD_MARK_SIZE})`,
+  );
 </script>
 
 {#snippet control(describedBy: string | undefined)}
-  <input
-    bind:this={input}
-    class="control-text-field field-box"
-    class:control-text-field--marked={taken !== undefined}
-    style:--field-mark-size={taken === undefined
-      ? undefined
-      : `var(--icon-size-${FIELD_MARK_SIZE})`}
-    data-control="field"
-    {...{
-      [FIELD_VALUE_ATTRIBUTE]: '',
-      [TYPING_ATTRIBUTE]: holdsTyping ? '' : undefined,
-      [RETYPING_ATTRIBUTE]: retyping ? '' : undefined,
-      [REFUSED_ATTRIBUTE]: refused ? '' : undefined,
-    }}
-    type="text"
-    {id}
-    role={suggestions === undefined ? undefined : 'combobox'}
-    aria-autocomplete={suggestions === undefined ? undefined : 'list'}
-    aria-expanded={suggestions === undefined ? undefined : shownList}
-    aria-controls={shownList ? listId : undefined}
-    aria-activedescendant={shownList && marked >= 0 ? `${listId}-${String(marked)}` : undefined}
-    aria-label={id === undefined ? label : undefined}
-    aria-describedby={describedBy}
-    aria-required={required ? true : undefined}
-    aria-invalid={problem === undefined ? undefined : true}
-    data-problem={problem}
-    {placeholder}
-    value={text}
-    {...NO_SYSTEM_TEXT_HELP}
-    {disabled}
-    oninput={(event) => {
-      text = event.currentTarget.value;
-      typed = true;
-      const inputType = event instanceof InputEvent ? event.inputType : undefined;
-      retyping = inputType === TAKEN_BACK || (retyping && inputType === TYPED_AGAIN);
-      // Only what stands in the field counts: typed back to the text sent,
-      // it is as if nothing was typed since, as after Escape.
-      if (waiting !== undefined) {
-        waiting.typedOn = text !== waiting.text;
-      }
-      markView?.hide();
-      listOpen = suggestions !== undefined;
-      marked = -1;
-    }}
-    onblur={() => {
-      closeList();
-      void commit('leave');
-    }}
-    onkeydown={(event) => {
-      if (listKey(event)) {
-        event.preventDefault();
-        return;
-      }
-      if (event.key === KEY.Enter) {
-        event.preventDefault();
-        // Where it moves on to is named now, as the form stands at Enter.
-        void commit('enter', nextField?.());
-      } else if (event.key === KEY.Escape) {
-        event.preventDefault();
-        // Only what is typed and not sent is given up: while the field
-        // waits, it shows the text sent again, and its answer is shown as
-        // any answer is. The list closes first: the text set back would
-        // otherwise open it with what matches that text.
-        closeList();
-        markView?.hide();
-        if (waiting === undefined) {
-          showValue();
-          onrevert?.('escape');
-        } else if (waiting.typedOn || waiting.moveOn !== undefined) {
-          // Escape also keeps Enter from moving on once the answer is in.
-          if (waiting.typedOn) {
-            text = waiting.text;
-            waiting.typedOn = false;
-            onrevert?.('escape');
-          }
-          waiting.moveOn = undefined;
-        }
-      }
-    }}
-  />
-  <TextMenu field={input} {say} />
+  {#if severalLines}
+    <textarea
+      bind:this={input}
+      class="control-text-field control-text-field--lines field-box"
+      class:control-text-field--marked={taken !== undefined}
+      class:control-text-field--whole={disabled}
+      style:--field-mark-size={markSize}
+      {...common}
+      aria-describedby={describedBy}
+      value={text}
+      {@attach withBar}></textarea>
+  {:else}
+    <input
+      bind:this={input}
+      class="control-text-field field-box"
+      class:control-text-field--marked={taken !== undefined}
+      style:--field-mark-size={markSize}
+      {...common}
+      type="text"
+      role={suggestions === undefined ? undefined : 'combobox'}
+      aria-autocomplete={suggestions === undefined ? undefined : 'list'}
+      aria-expanded={suggestions === undefined ? undefined : shownList}
+      aria-controls={shownList ? listId : undefined}
+      aria-activedescendant={shownList && marked >= 0 ? `${listId}-${String(marked)}` : undefined}
+      aria-describedby={describedBy}
+      value={text}
+    />
+  {/if}
+  <TextMenu field={input ?? undefined} {say} />
   {#if taken !== undefined}
     <FieldMark bind:this={markView} sending={waiting !== undefined} />
   {/if}
 {/snippet}
 
-<span class="text-field" bind:this={around}>
-  {#if hint === undefined}
+<span class="text-field" class:text-field--lines={severalLines} bind:this={around}>
+  {#if wholeHint === undefined}
     {@render control(undefined)}
   {:else}
-    <Tooltip text={hint} wide quiet={shownList}>
+    <Tooltip text={wholeHint} wide quiet={shownList}>
       {#snippet children(id: string)}{@render control(id)}{/snippet}
     </Tooltip>
   {/if}
@@ -562,7 +680,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         // closes, and typing opens it again. Escape is the field's own.
         listOpen = false;
       }}
-      anchor={input}
+      anchor={input ?? undefined}
       {around}
       bind:element={list}
       id={listId}
@@ -611,6 +729,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .text-field {
     position: relative;
     display: block;
+  }
+
+  /* The mark of a field of several lines stands at its first line. */
+  .text-field--lines {
+    --field-mark-top: var(--text-field-lines-mark-top);
+    --field-mark-inset-inline-end: var(--text-field-lines-mark-inset);
+  }
+
+  /* As high as its text between two bounds; the web view gives it no handle to
+     size it by. */
+  .control-text-field--lines {
+    display: block;
+    field-sizing: content;
+    resize: none;
+    min-height: calc(var(--text-field-lines-least) + var(--text-field-lines-edge));
+    max-height: calc(var(--text-field-lines-most) + var(--text-field-lines-edge));
+  }
+
+  /* Disabled, it lets the wheel through to the form, so that it could not be
+     scrolled: it shows all of its text. An engine that cannot size it by its
+     text keeps it at its least lines. */
+  .control-text-field--whole {
+    max-height: none;
   }
 
   /* A suggestion as the model lists them: the code in a fixed width on the

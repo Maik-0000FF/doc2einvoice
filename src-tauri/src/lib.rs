@@ -59,6 +59,7 @@ fn start_backups(app: &tauri::App) {
         .ok()
         .map(|folder| folder.join(drafting::backup::BACKUP_FOLDER));
     app.manage(drafting::backup::Backups::open(folder));
+    app.manage(commands::LastExport::default());
     // Backups and the locks beside the draft files are kept each on a thread
     // of its own: a data folder that hangs keeps no lock from being written
     // again, and a share that hangs no backup.
@@ -89,7 +90,17 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::check_invoice,
         commands::check_invoice_again,
         commands::check_recent,
-        commands::check_start_file,
+        commands::open_start_file,
+        commands::draft_asked,
+        commands::check_asked,
+        commands::document_xml,
+        commands::check_pages,
+        commands::document_xml_place,
+        commands::document_xml_repeated,
+        commands::document_xml_search,
+        commands::document_xml_value,
+        commands::document_xml_tag,
+        commands::document_xml_copy,
         commands::close_window,
         commands::close_window_anyway,
         commands::close_asked_heard,
@@ -105,7 +116,12 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::set_window_title,
         commands::discard_draft_group,
         commands::draft_invoice,
+        commands::draft_checked,
+        commands::draft_untaken,
+        commands::draft_stated_place,
         commands::save_draft,
+        commands::export_invoice,
+        commands::reveal_export,
         commands::draft_recent,
         commands::forget_all_recent,
         commands::forget_recent,
@@ -124,9 +140,14 @@ fn commands_of_the_window() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync
         commands::history_seek,
         commands::history_suppress,
         commands::history_take_alone,
+        commands::history_apply,
         commands::history_delete,
         commands::history_clear,
         commands::history_reorder,
+        commands::history_rename,
+        commands::history_group,
+        commands::history_rename_folder,
+        commands::history_ungroup,
         commands::history_revise,
         commands::history_dependents,
         commands::zoom_interface,

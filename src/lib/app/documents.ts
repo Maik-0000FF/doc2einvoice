@@ -21,6 +21,18 @@ export interface Tabs<Document extends OpenDocument = OpenDocument> {
   readonly active: number | undefined;
 }
 
+/**
+ * Which of the tabs have to say what they are beside their name: those another
+ * tab of another kind shares the name with, as a check and the draft made from
+ * it do. Files of one name and one kind lie in different folders; saying the
+ * kind would not tell them apart.
+ */
+export function namedAlike(
+  tabs: readonly { readonly name: string; readonly kind: string }[],
+): boolean[] {
+  return tabs.map((tab) => tabs.some((each) => each.name === tab.name && each.kind !== tab.kind));
+}
+
 /** No file open. */
 export const NO_TABS: Tabs<never> = { list: [], active: undefined };
 

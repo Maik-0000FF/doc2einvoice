@@ -45,6 +45,7 @@ const ALL_READY: AppActionStates = {
   save: READY,
   saveAs: READY,
   saveAll: READY,
+  export: READY,
   togglePdf: READY,
   historyBar: READY,
   markFill: READY,
@@ -75,6 +76,7 @@ const NO_DRAFT: AppActionStates = {
   save: { available: false, running: false },
   saveAs: { available: false, running: false },
   saveAll: { available: false, running: false },
+  export: { available: false, running: false },
 };
 
 describe('appActionOfKey', () => {
@@ -100,6 +102,8 @@ describe('appActionOfKey', () => {
     ['Ctrl+Shift+S saves as', press('S', CTRL_SHIFT), ALL_READY, false, 'saveAs'],
     ['Ctrl+S without a draft', press('s', CTRL), NO_DRAFT, false, undefined],
     ['Ctrl+S with a dialog open', press('s', CTRL), ALL_READY, true, undefined],
+    ['Ctrl+E exports', press('e', CTRL), ALL_READY, false, 'export'],
+    ['Ctrl+E without an invoice', press('e', CTRL), NO_DRAFT, false, undefined],
     ['Ctrl+Q quits', press('q', CTRL), ALL_READY, false, 'quit'],
     ['Ctrl+Q with a dialog open', press('q', CTRL), ALL_READY, true, undefined],
     ['Ctrl+0 leads the size back', press('0', CTRL), ALL_READY, false, 'zoomReset'],

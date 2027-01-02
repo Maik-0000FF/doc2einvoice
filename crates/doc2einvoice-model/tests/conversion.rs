@@ -7,7 +7,7 @@
 use std::str::FromStr;
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice,
+    Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, DraftSource, Entry, Invoice,
     InvoiceProfile, LAST_TERM, Occurrence, Origin, Problem, ProblemKind, Quantity, Scheme, Subject,
     TERMS, UNASSIGNED_TERMS, UnitPriceAmount, ValueForm, VatPoint, bg, bt, invoice_from_draft,
     repeatable_groups, term_form,
@@ -115,7 +115,13 @@ fn replaced(term: u16, text: &str) -> Vec<Entry> {
 
 #[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn convert(entries: Vec<Entry>) -> Result<Conversion, Vec<Problem>> {
-    invoice_from_draft(&Draft { entries }, &PROFILE)
+    invoice_from_draft(&Draft { entries }, DraftSource::Pages, &PROFILE)
+}
+
+/// What a draft made from an e-invoice becomes.
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
+fn convert_invoice(entries: Vec<Entry>) -> Result<Conversion, Vec<Problem>> {
+    invoice_from_draft(&Draft { entries }, DraftSource::Invoice, &PROFILE)
 }
 
 fn invoice(entries: Vec<Entry>) -> Invoice {
@@ -689,7 +695,7 @@ fn kinds_for(
     entries: Vec<Entry>,
     profile: &InvoiceProfile<'_>,
 ) -> Result<Option<String>, Vec<(u16, ProblemKind)>> {
-    match invoice_from_draft(&Draft { entries }, profile) {
+    match invoice_from_draft(&Draft { entries }, DraftSource::Pages, profile) {
         Ok(conversion) => Ok(conversion.invoice.process_control.business_process),
         Err(problems) => Err(problems
             .into_iter()
@@ -709,7 +715,6 @@ fn the_business_process_comes_with_the_profile_where_it_states_one() {
         ..PROFILE
     };
     let in_draft = |text: &str| with(vec![entry(bt::BUSINESS_PROCESS_TYPE, &[], text)]);
-    let given = (bt::BUSINESS_PROCESS_TYPE, ProblemKind::GivenByProfile);
     let blank = (bt::BUSINESS_PROCESS_TYPE, ProblemKind::Blank);
 
     // Without one in the profile it is a value of the draft like any other.
@@ -718,25 +723,25 @@ fn the_business_process_comes_with_the_profile_where_it_states_one() {
         kinds_for(in_draft(PROCESS), &PROFILE),
         Ok(Some(PROCESS.to_owned()))
     );
-    // The profile states it.
+    // The profile states it: that of the draft goes before it.
     assert_eq!(
         kinds_for(least(), &with_process(PROCESS)),
         Ok(Some(PROCESS.to_owned()))
     );
     assert_eq!(
         kinds_for(in_draft("urn:sample:other"), &with_process(PROCESS)),
-        Err(vec![given])
+        Ok(Some("urn:sample:other".to_owned()))
     );
     assert_eq!(
-        kinds_for(in_draft(PROCESS), &with_process(PROCESS)),
-        Err(vec![given])
+        kinds_for(in_draft(" "), &with_process(PROCESS)),
+        Err(vec![blank])
     );
     // A profile that states an empty one states none that can be written.
     assert_eq!(kinds_for(least(), &with_process("")), Err(vec![blank]));
     assert_eq!(kinds_for(least(), &with_process("  ")), Err(vec![blank]));
     assert_eq!(
         kinds_for(in_draft(PROCESS), &with_process(" ")),
-        Err(vec![given, blank])
+        Ok(Some(PROCESS.to_owned()))
     );
 }
 
@@ -1440,6 +1445,56 @@ fn totals_that_do_not_add_up_are_named_together() {
     );
 }
 
+/// The table of a draft made from an e-invoice, row by row: no value is
+/// stated with another sign than the e-invoice has it.
+#[test]
+fn no_sign_of_an_e_invoice_is_reversed() {
+    let made = |entries: Vec<Entry>| match convert_invoice(entries) {
+        Ok(conversion) => {
+            assert!(conversion.adjustments.is_empty());
+            conversion.invoice
+        }
+        Err(problems) => unreachable!("refused: {problems:?}"),
+    };
+    let credited = made(credit_note("381", "-"));
+    assert_eq!(Some(credited.totals.total_with_vat), amount("-15"));
+
+    let allowed = |sum: &str, without_vat: &str| {
+        set(
+            least(),
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, sum),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, without_vat),
+            ],
+        )
+    };
+    let refused: Vec<_> = [
+        bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+        bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+        bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+    ]
+    .iter()
+    .map(|term| term_problem(*term, &[], ProblemKind::TotalsDoNotAddUp))
+    .collect();
+    // Of a page the same is taken with the other sign.
+    assert!(convert(allowed("-10.00", "90.00")).is_ok());
+    let kinds = convert_invoice(allowed("-10.00", "90.00"))
+        .err()
+        .unwrap_or_default();
+    let named: Vec<_> = kinds
+        .into_iter()
+        .map(|problem| (problem.subject, problem.within, problem.kind))
+        .collect();
+    assert_eq!(named, refused);
+    let kept = made(allowed("10.00", "90.00"));
+    assert_eq!(kept.totals.allowance_total, amount("10"));
+
+    let turned = replaced(bt::INVOICED_QUANTITY, "-2");
+    assert!(convert(turned.clone()).is_err());
+    let quantity = made(turned).lines.first().quantity;
+    assert_eq!(quantity, Quantity(decimal("-2")));
+}
+
 /// On a credit note printed with negative amounts every sign is reversed,
 /// and what the totals say about the sum of allowances comes on top: printed
 /// the other way round than the totals, it stays as it is printed.
@@ -1866,8 +1921,9 @@ fn every_term_is_read_in_its_form() {
 }
 
 /// What a single value can be refused for, whatever the other values say.
-const VALUE_PROBLEMS: [ProblemKind; 13] = [
+const VALUE_PROBLEMS: [ProblemKind; 14] = [
     ProblemKind::Blank,
+    ProblemKind::ForbiddenCharacter,
     ProblemKind::NotADate,
     ProblemKind::NotANumber,
     ProblemKind::TooManyDecimals,
@@ -1935,14 +1991,8 @@ fn the_form_of_every_term_judges_a_value_as_the_conversion() {
     }
 }
 
-/// What `check_value` says of a text, beside a scheme or none, for a term
-/// under a profile.
-fn checked(
-    number: u16,
-    profile: &InvoiceProfile<'_>,
-    text: &str,
-    given: Option<Scheme>,
-) -> Option<ProblemKind> {
+/// What `check_value` says of a text, beside a scheme or none, for a term.
+fn checked(number: u16, text: &str, given: Option<Scheme>) -> Option<ProblemKind> {
     let Some(term) = doc2einvoice_model::term_by_number(number) else {
         unreachable!("BT-{number} is a term")
     };
@@ -1950,42 +2000,60 @@ fn checked(
         scheme: given,
         ..Entry::new(number, text, Origin::User)
     };
-    doc2einvoice_model::check_value(term, &entry, profile).err()
+    doc2einvoice_model::check_value(term, &entry).err()
+}
+
+/// A character no e-invoice can hold is named at its value, in the text and
+/// in the scheme, and no invoice is made.
+#[test]
+fn a_character_no_invoice_can_hold_is_named_at_its_value() {
+    assert_eq!(
+        problems(replaced(bt::BUYER_NAME, "Sample\u{0}Buyer")),
+        [term_problem(
+            bt::BUYER_NAME,
+            &[],
+            ProblemKind::ForbiddenCharacter
+        )]
+    );
+    let mut identifier = entry(bt::BUYER_ELECTRONIC_ADDRESS, &[], "buyer@example.com");
+    identifier.scheme = Some(scheme("E\u{FFFF}M", None));
+    assert_eq!(
+        problems(with(vec![identifier])),
+        [term_problem(
+            bt::BUYER_ELECTRONIC_ADDRESS,
+            &[],
+            ProblemKind::ForbiddenCharacter
+        )]
+    );
 }
 
 // The table of `check_value`, row by row: what the profile gives, and blank.
 #[test]
 fn a_value_the_profile_gives_or_of_spaces_is_refused() {
-    let xrechnung = InvoiceProfile {
-        specification: SPECIFICATION,
-        business_process: Some("urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"),
-    };
     let process = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
     let rows = [
-        (bt::INVOICE_NOTE, &PROFILE, "   ", Some(ProblemKind::Blank)),
+        (bt::INVOICE_NOTE, "   ", Some(ProblemKind::Blank)),
+        (
+            bt::INVOICE_NOTE,
+            "Thank\u{1}you",
+            Some(ProblemKind::ForbiddenCharacter),
+        ),
+        (bt::INVOICE_NOTE, "Thank\tyou\n", None),
         (
             bt::SPECIFICATION_IDENTIFIER,
-            &PROFILE,
             "urn:x",
             Some(ProblemKind::GivenByProfile),
         ),
-        (
-            bt::BUSINESS_PROCESS_TYPE,
-            &xrechnung,
-            "urn:x",
-            Some(ProblemKind::GivenByProfile),
-        ),
-        (bt::BUSINESS_PROCESS_TYPE, &PROFILE, process, None),
+        (bt::BUSINESS_PROCESS_TYPE, process, None),
         (
             bt::ATTACHED_DOCUMENT,
-            &PROFILE,
             "file",
             Some(ProblemKind::NotSupported),
         ),
     ];
-    for (number, profile, text, expected) in rows {
+    for (number, text, expected) in rows {
         assert_eq!(
-            checked(number, profile, text, None),
+            checked(number, text, None),
             expected,
             "BT-{number} {text:?}"
         );
@@ -2085,7 +2153,7 @@ fn a_day_a_number_and_a_code_are_checked_as_the_conversion_reads_them() {
     ];
     for (number, text, expected) in rows {
         assert_eq!(
-            checked(number, &PROFILE, text, None),
+            checked(number, text, None),
             expected,
             "BT-{number} {text:?}"
         );
@@ -2129,7 +2197,7 @@ fn an_identifier_is_checked_with_its_scheme() {
     ];
     for (number, given, expected) in rows {
         assert_eq!(
-            checked(number, &PROFILE, "12345678", given.clone()),
+            checked(number, "12345678", given.clone()),
             expected,
             "BT-{number} {given:?}"
         );

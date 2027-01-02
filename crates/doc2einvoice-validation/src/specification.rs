@@ -202,9 +202,88 @@ impl Profile {
     }
 }
 
+/// A profile of Factur-X and ZUGFeRD that holds less than EN 16931 asks of an
+/// invoice: it has no lines, and is meant to help booking. Held against the
+/// rules of EN 16931 it always fails, whatever it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PartialProfile {
+    /// MINIMUM: hardly more than the parties and the totals.
+    Minimum,
+    /// BASIC WL: the whole head of an invoice, "without lines".
+    BasicWl,
+}
+
+/// The publishers of these profiles, as one part of the identifier.
+const PARTIAL_PUBLISHERS: [&str; 2] = [":factur-x.eu:", ":zugferd.de:"];
+
+impl PartialProfile {
+    /// The profile a specification identifier names, if it is one of these.
+    ///
+    /// | Identifier                                       | Profile  |
+    /// |--------------------------------------------------|----------|
+    /// | `urn:factur-x.eu:1p0:minimum`                    | MINIMUM  |
+    /// | `urn:zugferd.de:2p0:minimum`                     | MINIMUM  |
+    /// | `urn:factur-x.eu:1p0:basicwl`, in any case       | BASIC WL |
+    /// | `…#compliant#urn:factur-x.eu:1p0:basic`          | none     |
+    /// | `…#conformant#urn:factur-x.eu:1p0:extended`      | none     |
+    /// | `urn:example.com:minimum`, of another publisher  | none     |
+    /// | `minimum`, any other text, none                  | none     |
+    #[must_use]
+    pub fn of(identifier: Option<&str>) -> Option<Self> {
+        let identifier = identifier?.to_ascii_lowercase();
+        let (head, profile) = identifier.rsplit_once(':')?;
+        let known = PARTIAL_PUBLISHERS
+            .iter()
+            .any(|publisher| format!("{head}:").contains(publisher));
+        match profile {
+            "minimum" if known => Some(Self::Minimum),
+            "basicwl" if known => Some(Self::BasicWl),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{RuleCoverage, specification_identifier};
+    use super::{PartialProfile, RuleCoverage, specification_identifier};
+
+    // The table of PartialProfile::of, row by row.
+    #[test]
+    fn a_profile_without_lines_is_told_by_its_identifier() {
+        for (identifier, expected) in [
+            (
+                Some("urn:factur-x.eu:1p0:minimum"),
+                Some(PartialProfile::Minimum),
+            ),
+            (
+                Some("urn:zugferd.de:2p0:minimum"),
+                Some(PartialProfile::Minimum),
+            ),
+            (
+                Some("urn:factur-x.eu:1p0:basicwl"),
+                Some(PartialProfile::BasicWl),
+            ),
+            (
+                Some("URN:FACTUR-X.EU:1P0:BASICWL"),
+                Some(PartialProfile::BasicWl),
+            ),
+            (
+                Some("urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic"),
+                None,
+            ),
+            (
+                Some("urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended"),
+                None,
+            ),
+            (Some("urn:example.com:minimum"), None),
+            (Some("minimum"), None),
+            (Some(""), None),
+            (None, None),
+        ] {
+            assert_eq!(PartialProfile::of(identifier), expected, "{identifier:?}");
+        }
+    }
+
     use crate::error::ValidationError;
     use crate::profile::{
         EN16931_IDENTIFIER, Profile, XRECHNUNG_CVD_IDENTIFIER, XRECHNUNG_EXTENSION_IDENTIFIER,

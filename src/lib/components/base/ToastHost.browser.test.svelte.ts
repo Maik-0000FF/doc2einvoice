@@ -8,10 +8,6 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/states.css';
-
 import { say } from '#lib/i18n/i18n.svelte.ts';
 import type { NotificationPlace } from '#lib/ipc/bindings/NotificationPlace.ts';
 

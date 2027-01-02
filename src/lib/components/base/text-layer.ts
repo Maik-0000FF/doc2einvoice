@@ -78,9 +78,30 @@ export function stretchOf(printed: number, written: number): number {
 export const MEASURED_SIZE = 100;
 
 /**
+ * How the words of the layer are written and measured where the canvas can
+ * be told so: at the widths the font gives, not rounded to whole pixels, as
+ * Chromium on Linux otherwise rounds each letter, which puts a small word
+ * up to two pixels off its print.
+ */
+const PRECISE_TEXT = 'geometricPrecision';
+
+/**
+ * How the layer writes its words: as the canvas measures them. Where the
+ * canvas cannot be told how to write, as in WebKit, both keep what the
+ * engine does by itself, so that the two never part.
+ */
+export function layerTextRendering(): typeof PRECISE_TEXT | undefined {
+  return typeof CanvasRenderingContext2D !== 'undefined' &&
+    'textRendering' in CanvasRenderingContext2D.prototype
+    ? PRECISE_TEXT
+    : undefined;
+}
+
+/**
  * Measures how wide words are written in `font`, the family of the layer, at
  * [`MEASURED_SIZE`], each word once; none where nothing can measure, as
- * without a canvas to draw on.
+ * without a canvas to draw on. It writes as the layer does
+ * ([`layerTextRendering`]).
  */
 export function measurerOf(font: string): ((word: string) => number) | undefined {
   const pen = document.createElement('canvas').getContext('2d');
@@ -88,6 +109,10 @@ export function measurerOf(font: string): ((word: string) => number) | undefined
     return undefined;
   }
   pen.font = `${String(MEASURED_SIZE)}px ${font}`;
+  const rendering = layerTextRendering();
+  if (rendering !== undefined) {
+    pen.textRendering = rendering;
+  }
   const measured = new Map<string, number>();
   return (word: string): number => {
     let width = measured.get(word);

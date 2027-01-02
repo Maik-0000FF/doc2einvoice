@@ -9,6 +9,7 @@
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
+import runningTexts from '#lib/ipc/bindings/running-texts.json';
 import listedCodes from '#lib/ipc/bindings/listed-codes.json';
 import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
 import allCodes from '#lib/ipc/bindings/all-codes.json';
@@ -20,6 +21,11 @@ import {
   type NamedCodeList,
   type SystemNamedCodeList,
 } from '#lib/i18n/translate.ts';
+import type { FieldLines } from '#lib/components/base/fields.ts';
+import type { KnownTerm } from '#lib/ipc/bindings/KnownTerm.ts';
+import { PARTIAL_PROFILE_NAMES } from '#lib/check/summary.ts';
+import type { EmbeddedNote } from '#lib/ipc/bindings/EmbeddedNote.ts';
+import { BYTES_PER_MEBIBYTE } from '#lib/file/summary.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
@@ -28,7 +34,9 @@ import type { AdjustmentReasonKind } from '#lib/ipc/bindings/AdjustmentReasonKin
 import type { AdjustmentView } from '#lib/ipc/bindings/AdjustmentView.ts';
 import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
 import type { HintView } from '#lib/ipc/bindings/HintView.ts';
+import type { PageDifferenceView } from '#lib/ipc/bindings/PageDifferenceView.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { HistoryNote } from '#lib/ipc/bindings/HistoryNote.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
@@ -48,6 +56,7 @@ export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   derived: 'draft.origin.derived',
   model: 'draft.origin.model',
   user: 'draft.origin.user',
+  invoice: 'draft.origin.invoice',
 };
 
 /**
@@ -59,6 +68,7 @@ export const ORIGIN_COUNT_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   derived: 'draft.origin.derived',
   model: 'draft.origin.suggested',
   user: 'draft.origin.user',
+  invoice: 'draft.origin.invoice',
 };
 
 /** The text that explains each thing the reader leaves out of a page. */
@@ -96,6 +106,13 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
       return { name: 'draft.refusal.newerDraftFile', values: { format: refusal.format } };
     case 'damagedDraftFile':
       return { name: 'draft.refusal.damagedDraftFile' };
+    case 'partTooLarge':
+      return {
+        name: 'draft.refusal.partTooLarge',
+        values: { mebibytes: refusal.limitBytes / BYTES_PER_MEBIBYTE },
+      };
+    case 'invoiceTooLarge':
+      return { name: 'draft.refusal.invoiceTooLarge' };
     case 'internal':
       return { name: 'draft.refusal.internal' };
   }
@@ -178,12 +195,35 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
   }
 }
 
+/**
+ * The text that tells the user why a step of the history was not made.
+ *
+ * | The change was refused, as                     | Told                       |
+ * | ---------------------------------------------- | -------------------------- |
+ * | its section or value is not there where the    | that the place does not    |
+ * | step stands                                    | exist there                |
+ * | anything else, as the invoice needs the group  | as for a change just asked |
+ * | it deletes                                     | for                        |
+ */
+export function stepFailureMessage(refusal: EditRefusal): Message {
+  switch (refusal.reason) {
+    case 'gone':
+    case 'misplaced':
+    case 'nothingThere':
+    case 'nothingToRestore':
+      return { name: 'draft.history.placeMissing' };
+    default:
+      return editRefusalMessage(refusal);
+  }
+}
+
 /** The text that says what keeps a value or a group from going into an invoice. */
 export const PROBLEM_KEYS: Readonly<Record<ProblemKindView, MessageKey>> = {
   missing: 'draft.problem.missing',
   missingByLaw: 'draft.problem.missingByLaw',
   conflict: 'draft.problem.conflict',
   blank: 'draft.problem.blank',
+  forbiddenCharacter: 'draft.problem.forbiddenCharacter',
   notADate: 'draft.problem.notADate',
   notANumber: 'draft.problem.notANumber',
   tooManyDecimals: 'draft.problem.tooManyDecimals',
@@ -258,6 +298,10 @@ function isValue(text: string, value: number): boolean {
  * | an allowance or a charge            | `200,00 × 10 %`                          |
  * | the tax of a rate                   | `100,00 × 19 %`                          |
  * | the total with VAT                  | `95,00 + 18,05`                          |
+ * | the total without VAT               | `100,00 + 5,00`; without charges the     |
+ * |                                     | name of the sum of the lines             |
+ * | the amount due                      | `119,00 + 0,01` or `119,00 − 0,01`;      |
+ * |                                     | without a rounding the name of the total |
  * | a sum                               | its name: `Summe der Positionsbeträge`   |
  * | a taxable amount gathered by rate   | the category by name and code, at its    |
  * |                                     | rate                                     |
@@ -286,6 +330,19 @@ export function hintFormula(calculation: CalculationView, words: HintWords): str
       return words.amount(calculation.base) + FORMULA.times + percent(calculation.percentage);
     case 'taxAmount':
       return words.amount(calculation.taxable) + FORMULA.times + percent(calculation.rate);
+    case 'totalWithoutVat':
+      return isValue(calculation.charges, 0)
+        ? words.say({ name: 'draft.recalculated.lineNetSum' })
+        : words.amount(calculation.lines) + FORMULA.plus + words.amount(calculation.charges);
+    case 'amountDue': {
+      const { withVat, rounding } = calculation;
+      if (isValue(rounding, 0)) {
+        return words.say({ name: 'draft.recalculated.totalWithVat' });
+      }
+      return rounding.startsWith('-')
+        ? words.amount(withVat) + FORMULA.minus + words.amount(rounding.slice(1))
+        : words.amount(withVat) + FORMULA.plus + words.amount(rounding);
+    }
     case 'totalWithVat':
       return words.amount(calculation.withoutVat) + FORMULA.plus + words.amount(calculation.vat);
     case 'taxableAmount': {
@@ -305,16 +362,55 @@ export function hintFormula(calculation: CalculationView, words: HintWords): str
   }
 }
 
-/** What a field says of an amount that differs from what its parts make. */
+/**
+ * What a field says of an amount that differs from what its parts make. Of the
+ * amount due it says that nothing is paid, as is reckoned with then: a paid
+ * amount missing is the likely cause, and the amount due itself right.
+ */
 export function hintText(hint: HintView, words: HintWords): string {
   return words.say({
-    name: 'draft.recalculated.text',
+    name:
+      hint.calculation.kind === 'amountDue'
+        ? 'draft.recalculated.textNothingPaid'
+        : 'draft.recalculated.text',
     values: {
       formula: hintFormula(hint.calculation, words),
       calculated: words.amount(hint.calculated),
       written: words.amount(hint.written),
     },
   });
+}
+
+/**
+ * What a field says of a value the pages show otherwise than the e-invoice:
+ * that it was read so, as the reading may be wrong. `show` writes a value as the
+ * field does.
+ *
+ * | The PDF has     | Place known | Named           |
+ * | --------------- | ----------- | --------------- |
+ * | one page        | or not      | the PDF         |
+ * | several pages   | yes         | the page by its number |
+ * | several pages   | no          | the PDF         |
+ */
+export function pageDifferenceMessage(
+  difference: PageDifferenceView,
+  pages: number,
+  show: (text: string) => string,
+): Message {
+  const values = { printed: show(difference.printed), stated: show(difference.stated) };
+  return pages > 1 && difference.location !== null
+    ? {
+        name: 'draft.pageDifference.onPage',
+        values: { ...values, page: difference.location.page + 1 },
+      }
+    : { name: 'draft.pageDifference.text', values };
+}
+
+/** How many values the pages show otherwise than the e-invoice, as the status bar says it. */
+export function pageDifferenceCountMessage(count: number): Message {
+  return count === 1
+    ? { name: 'draft.pageDifference.countOne' }
+    : { name: 'draft.pageDifference.count', values: { count } };
 }
 
 /** How many amounts of a draft differ from what their parts make, as the status bar says it. */
@@ -980,6 +1076,27 @@ export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set([
   ] satisfies (keyof typeof CODE_LIST_KEYS)[]),
 ]);
 
+/** The terms whose value is running text, as the core lists them. */
+const RUNNING_TEXTS: ReadonlySet<string> = new Set(runningTexts);
+
+/**
+ * How many lines the field of a term holds.
+ *
+ * | Term                                       | Lines                        |
+ * | ------------------------------------------ | ---------------------------- |
+ * | running text, as the payment terms         | several                      |
+ * | any other text, as a name                  | several where its value      |
+ * |                                            | holds a line break, else one |
+ * | an amount, a day, a code, an identifier, a | one                          |
+ * | reference, or no term of the standard      |                              |
+ */
+export function linesOf(term: KnownTerm | null): FieldLines {
+  if (term?.dataType !== 'text') {
+    return 'one';
+  }
+  return RUNNING_TEXTS.has(term.identifier) ? 'several' : 'asNeeded';
+}
+
 /** The list of codes a business term takes, if it takes codes of one. */
 export function codeListOf(identifier: string): string | undefined {
   return Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
@@ -1027,17 +1144,62 @@ export function isSystemNamedList(list: string): list is SystemNamedCodeList {
 /** What the window says where a draft was not saved, by the reason. */
 export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
   unwritable: 'app.saveFailed',
+  tooLarge: 'app.saveTooLarge',
   openElsewhere: 'app.saveOpenElsewhere',
   heldElsewhere: 'app.saveHeldElsewhere',
   internal: 'app.saveInternal',
 };
 
+/** What the window says of the history of a draft in its draft file. */
+export const HISTORY_NOTE_TEXT: Readonly<Record<HistoryNote, MessageKey>> = {
+  damaged: 'draft.historyNote.damaged',
+  newer: 'draft.historyNote.newer',
+  differs: 'draft.historyNote.differs',
+  leftOut: 'draft.historyNote.leftOut',
+  backupLeftOut: 'draft.historyNote.backupLeftOut',
+  noBackup: 'draft.historyNote.noBackup',
+};
+
+/**
+ * What a draft says of an invoice its PDF embeds and the program does not
+ * check: what it is, and that the draft was made of the printed text.
+ */
+export function embeddedNoteMessages(note: EmbeddedNote): Message[] {
+  const madeOfText: Message = { name: 'embedded.note.madeOfText' };
+  switch (note.kind) {
+    case 'lessThanInvoice':
+      return [
+        {
+          name: 'embedded.note.lessThanInvoice',
+          values: { profile: PARTIAL_PROFILE_NAMES[note.profile] },
+        },
+        madeOfText,
+      ];
+    case 'zugferd1':
+      return [{ name: 'embedded.note.zugferd1' }, madeOfText];
+    case 'several':
+      return [{ name: 'refusal.severalInvoices' }, madeOfText];
+    case 'damaged':
+      return [{ name: 'refusal.embeddedDamaged' }, madeOfText];
+    case 'tooLarge':
+      return [
+        {
+          name: 'refusal.embeddedTooLarge',
+          values: { mebibytes: note.limitBytes / BYTES_PER_MEBIBYTE },
+        },
+        madeOfText,
+      ];
+  }
+}
+
 /** Why saving all left a draft with changes unsaved, without asking. */
-export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
+export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere' | 'losesHistory';
 
 /** What saving all came to for one draft. */
 export type SaveAllResult =
   | { readonly kind: 'unchanged' }
+  /** The user cancelled where it was asked how to save: no other is saved. */
+  | { readonly kind: 'cancelled' }
   | { readonly kind: 'saved'; readonly name: string }
   | { readonly kind: 'skipped'; readonly name: string; readonly reason: SaveAllSkip }
   | { readonly kind: 'failed'; readonly name: string };
@@ -1047,6 +1209,7 @@ export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
   noFile: 'app.saveAllNoFile',
   readOnly: 'app.saveAllReadOnly',
   changedElsewhere: 'app.saveAllChangedElsewhere',
+  losesHistory: 'app.saveAllLosesHistory',
 };
 
 /** What stands between the parts of what the status bar says once all drafts were saved. */
@@ -1076,6 +1239,7 @@ export interface SavedAll {
  * | Came of the drafts               | Parts said                       | Tone    |
  * | -------------------------------- | -------------------------------- | ------- |
  * | nothing to save                  | all are saved already            | neutral |
+ * | cancelled before any was saved   | nothing                          | none    |
  * | some saved                       | the files saved to               | neutral |
  * | some left unsaved                | each by its name, and why        | warning |
  * | some could not be saved          | the files not saved              | danger  |
@@ -1085,7 +1249,7 @@ export function savedAllMessage(
   results: readonly SaveAllResult[],
   list: (names: readonly string[]) => string,
   say: (key: MessageKey, values?: Readonly<Record<string, string>>) => string,
-): SavedAll {
+): SavedAll | undefined {
   const saved = results.flatMap((result) => (result.kind === 'saved' ? [result.name] : []));
   const skipped = results.flatMap((result) =>
     result.kind === 'skipped'
@@ -1109,6 +1273,9 @@ export function savedAllMessage(
     parts.push({ name: 'app.saveAllFailed', values: { names: list(failed) } });
   }
   if (parts.length === 0) {
+    if (results.some((result) => result.kind === 'cancelled')) {
+      return undefined;
+    }
     parts.push({ name: 'app.saveAllNothing' });
   }
   const tone = failed.length > 0 ? 'danger' : skipped.length > 0 ? 'warning' : 'neutral';

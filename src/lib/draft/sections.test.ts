@@ -34,6 +34,7 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
     problems: [],
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',
@@ -64,6 +65,7 @@ const VALUE: DraftEntry = {
   scheme: null,
   origin: 'rule',
   location: null,
+  stated: false,
 };
 
 describe('formSections', () => {

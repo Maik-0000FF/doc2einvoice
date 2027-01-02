@@ -24,6 +24,8 @@
 // | a press on the track beside the thumb | the area moves a page towards it  |
 // | the area, its content or what stands  | placed anew                       |
 // | around it changes size                |                                   |
+// | the text typed into the area, once    | placed anew                       |
+// | said (`contentChanged`)               |                                   |
 
 import type { Attachment } from 'svelte/attachments';
 
@@ -53,6 +55,18 @@ const DRAGGING_ATTRIBUTE = 'data-dragging';
 /** The classes of a bar and its thumb (base.css). */
 export const BAR_CLASS = 'scroll-bar';
 const THUMB_CLASS = 'scroll-bar__thumb';
+
+/** What tells an area that its content is another, see `contentChanged`. */
+const CONTENT_EVENT = 'scroll-area-content';
+
+/**
+ * Tells an area that its content is another where nothing else does: the text
+ * of a field of several lines is no element, so that no size of one changes
+ * with it.
+ */
+export function contentChanged(area: HTMLElement): void {
+  area.dispatchEvent(new Event(CONTENT_EVENT));
+}
 
 /** The tokens the bars are measured by (roles.css). */
 const SIZE_TOKEN = '--scrollbar-size';
@@ -94,8 +108,13 @@ const px = (value: number): string => `${String(value)}px`;
  * | in an area that scrolls both ways         | the room kept for its bar   |
  * |                                           | across is not counted as in |
  * |                                           | view                        |
+ * | asked for `across`, in such an area       | scrolls to its left or      |
+ * |                                           | right side as well          |
  */
-export function scrollIntoArea(element: HTMLElement): void {
+export function scrollIntoArea(
+  element: HTMLElement,
+  { across = false }: { across?: boolean } = {},
+): void {
   const area = element.parentElement?.closest<HTMLElement>(
     DOWN_AXES.map((axes) => `[${SCROLL_AREA_ATTRIBUTE}="${axes}"]`).join(', '),
   );
@@ -109,6 +128,15 @@ export function scrollIntoArea(element: HTMLElement): void {
     area.getAttribute(SCROLL_AREA_ATTRIBUTE) === 'both'
       ? pixels(getComputedStyle(area), SIZE_TOKEN)
       : 0;
+  if (across) {
+    const left = view.left + area.clientLeft;
+    const right = left + area.clientWidth - kept;
+    if (box.left < left) {
+      area.scrollLeft -= left - box.left;
+    } else if (box.right > right) {
+      area.scrollLeft += box.right - right;
+    }
+  }
   const bottom = top + area.clientHeight - kept;
   if (box.top < top) {
     area.scrollTop -= top - box.top;
@@ -338,11 +366,13 @@ export function scrollArea(
     window.addEventListener('resize', placeAll);
 
     area.addEventListener('scroll', onscroll, { passive: true });
+    area.addEventListener(CONTENT_EVENT, placeAll);
     placeAll();
 
     return () => {
       clearTimeout(lingering);
       area.removeEventListener('scroll', onscroll);
+      area.removeEventListener(CONTENT_EVENT, placeAll);
       window.removeEventListener('resize', placeAll);
       watch?.disconnect();
       changes.disconnect();

@@ -17,8 +17,8 @@ use doc2einvoice_model::{Code, Invoice};
 use doc2einvoice_syntax::bindings::{Binding, PREFIXES, bindings};
 use doc2einvoice_syntax::{Gap, Syntax, UblDocument, WriteError, write_cii, write_ubl};
 use support::{
-    CREDIT_NOTE, EN16931, NAMED_CATEGORIES, NAMED_COUNTRIES, NAMED_CURRENCIES, NAMED_TYPE,
-    NAMED_VAT_POINT, NamedPayment, Payment, complete, exempt, named, named_attachment,
+    CREDIT_NOTE, EN16931, NAMED_CATEGORIES, NAMED_COUNTRIES, NAMED_CURRENCIES, NAMED_SUBJECT,
+    NAMED_TYPE, NAMED_VAT_POINT, NamedPayment, Payment, complete, exempt, named, named_attachment,
     named_invoice, named_with_vat_point_code, paid_by_card, with_vat_point_code,
 };
 use xee_xpath::context::StaticContextBuilder;
@@ -234,6 +234,7 @@ const NAMED_VAT_POINT_IN_CII: &str = "29";
 fn coded(vat_point: &str) -> Vec<(u16, String)> {
     let mut coded = vec![
         (3, NAMED_TYPE.to_owned()),
+        (21, NAMED_SUBJECT.to_owned()),
         (8, vat_point.to_owned()),
         (125, STANDARD.encode(named_attachment())),
     ];

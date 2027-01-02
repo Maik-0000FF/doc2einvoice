@@ -34,6 +34,10 @@ pub const XRECHNUNG: &str = Profile::XRechnung.specification_identifier();
 /// The business process the program gives an XRechnung (BT-23).
 pub const BUSINESS_PROCESS: &str = PEPPOL_BILLING_PROCESS;
 
+/// A line of the payment terms (BT-20) that states a discount for paying
+/// early, as XRechnung writes it.
+pub const DISCOUNT: &str = "#SKONTO#TAGE=14#PROZENT=2.00#";
+
 /// A credit note (UNTDID 1001).
 pub const CREDIT_NOTE: &str = "381";
 
@@ -357,8 +361,14 @@ pub fn complete(kind: Payment, specification: &str) -> Invoice {
 /// Validates `document` and returns every finding of the XML Schema and of
 /// the rules, of any severity, as one text per finding.
 pub fn findings(document: &[u8], profile: Profile) -> Vec<String> {
+    findings_of(&mut Validator::new(), document, profile)
+}
+
+/// [`findings`] of a validator that is there already: it compiles the rules
+/// once, which takes most of the time where many documents are checked.
+pub fn findings_of(validator: &mut Validator, document: &[u8], profile: Profile) -> Vec<String> {
     let text = std::str::from_utf8(document).unwrap_or_else(|error| unreachable!("{error}"));
-    let report: ValidationReport = Validator::new()
+    let report: ValidationReport = validator
         .validate(text, profile)
         .unwrap_or_else(|error| unreachable!("not validated: {error}\n{text}"));
     let mut all: Vec<String> = Vec::new();
@@ -660,6 +670,9 @@ pub const NAMED_CATEGORIES: [(u16, VatCategory, &str); 4] = [
     (151, VatCategory::ReverseCharge, "AE"),
 ];
 
+/// The subject of the note of the invoices that name their terms (BT-21): a code
+/// of three letters cannot name itself.
+pub const NAMED_SUBJECT: &str = "AAI";
 /// The kind of the invoice that names its terms (BT-3): a commercial
 /// invoice.
 pub const NAMED_TYPE: &str = "380";
@@ -943,7 +956,7 @@ pub fn named_invoice(kind: NamedPayment) -> Invoice {
         buyer_accounting_reference: Some(named::text(19)),
         payment_terms: Some(named::text(20)),
         notes: vec![InvoiceNote {
-            subject_code: Some(Code(named::text(21))),
+            subject_code: Some(Code(NAMED_SUBJECT.to_owned())),
             text: named::text(22),
         }],
         process_control: ProcessControl {

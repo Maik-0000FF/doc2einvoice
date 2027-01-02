@@ -24,17 +24,21 @@ Its one purpose is a file that conforms technically. It does not check whether
 an invoice is correct in content or under tax law, and it does not aim to: that
 stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
 
-**Status: early development. The application cannot write invoices yet.** What
-it can do today:
+**Status: early development.** What the application can do today:
 
 - **Read an invoice from a PDF into a draft.** The values are read from the text
   of the PDF and shown in a form, beside the pages they were found on. Every
   value can be corrected, removed or added, and the form says what still keeps
   the draft from becoming an invoice.
-- **Check an existing e-invoice.** An XML file in UBL or CII is validated
-  against EN 16931 or XRechnung, and every finding is listed with its rule, in
-  the window or on the command line. The validation is tested against the
-  published rule sets.
+- **Edit an existing e-invoice.** A draft can be created from an e-invoice as
+  well, an XML file or one embedded in a PDF. Its attachments are exported with the
+  draft, and the form names what of it the draft does not hold.
+- **Export the e-invoice.** A draft that becomes an invoice is written as an XML
+  file in UBL or CII, for EN 16931 or XRechnung, after it passed the validation.
+- **Check an existing e-invoice.** An XML file in UBL or CII, or one embedded in
+  a PDF (ZUGFeRD, Factur-X), is validated against EN 16931 or XRechnung, and
+  every finding is listed with its rule, in the window or on the command line.
+  The validation is tested against the published rule sets.
 
 ## Contents
 
@@ -52,10 +56,11 @@ it can do today:
 
 ## Usage
 
-The application reads an invoice from a PDF into a draft and checks e-invoices,
-both in its window; checking also runs on the command line, and the window can
-be started with a file. The [usage guide](docs/usage.md) describes the window,
-the draft and its form, the keys, what a result shows and where the limits are.
+The application reads an invoice from a PDF or an e-invoice into a draft, exports
+it as an e-invoice and checks e-invoices, all in its window; checking also runs
+on the command line, and the window can be started with a file. The
+[usage guide](docs/usage.md) describes the window, the draft and its form, the
+keys, what a result shows and where the limits are.
 
 ## Principles
 
@@ -63,8 +68,8 @@ the draft and its form, the keys, what a result shows and where the limits are.
   application opens no network connection, sends no telemetry and uses no cloud
   service.
 - **The user verifies everything.** Data read from a document is only a
-  suggestion. Every field must be reviewed and confirmed by the user before an
-  invoice can be exported.
+  suggestion. Before every export the user confirms having compared all values
+  with the original.
 - **Validated output.** An invoice is exported only after it passes the
   validation rules of EN 16931.
 
@@ -226,7 +231,7 @@ The Rust code is a workspace:
 | `crates/doc2einvoice-model`      | the invoice after the semantic data model of EN 16931        |
 | `crates/doc2einvoice-pdf`        | reads the text of a PDF with its place on the page           |
 | `crates/doc2einvoice-schematron` | Schematron interpreter, knows nothing about invoices         |
-| `crates/doc2einvoice-syntax`     | writes an invoice of the model as UBL 2.1 or CII D16B        |
+| `crates/doc2einvoice-syntax`     | writes an invoice as UBL 2.1 or CII D16B, and reads one      |
 | `crates/doc2einvoice-validation` | rule sets with version and date, profiles, validation report |
 | `src-tauri`                      | the desktop application                                      |
 | `rulesets`                       | the published rule files, unchanged                          |

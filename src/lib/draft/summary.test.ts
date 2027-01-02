@@ -10,6 +10,7 @@ import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { EmbeddedNote } from '#lib/ipc/bindings/EmbeddedNote.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
@@ -20,16 +21,21 @@ import {
   adjustmentMessage,
   conversionMessage,
   hintCountMessage,
+  pageDifferenceCountMessage,
+  pageDifferenceMessage,
   hintFormula,
   hintText,
   type HintWords,
   editRefusalMessage,
+  embeddedNoteMessages,
+  stepFailureMessage,
   occurrenceNumber,
   ORIGIN_KEYS,
   pageNoteMessages,
   pageOf,
   placeOf,
   codeListKey,
+  linesOf,
   exampleOf,
   codesInOrder,
   isSystemNamedList,
@@ -53,6 +59,26 @@ import {
   type SavedAll,
 } from './summary.ts';
 
+// The table of linesOf (summary.ts), row by row.
+it.each([
+  ['BT-20', 'text', 'several'],
+  ['BT-22', 'text', 'several'],
+  ['BT-127', 'text', 'several'],
+  ['BT-154', 'text', 'several'],
+  ['BT-27', 'text', 'asNeeded'],
+  ['BT-1', 'identifier', 'one'],
+  ['BT-13', 'documentReference', 'one'],
+  ['BT-3', 'code', 'one'],
+  ['BT-2', 'date', 'one'],
+  ['BT-112', 'amount', 'one'],
+] as const)('gives the field of %s, of type %s, the lines "%s"', (identifier, dataType, lines) => {
+  expect(linesOf({ identifier, dataType })).toBe(lines);
+});
+
+it('gives the field of no term one line', () => {
+  expect(linesOf(null)).toBe('one');
+});
+
 // One of every reason no invoice is read from a file. A reason the core gains
 // does not compile in `draftRefusalMessage` before it is added there.
 const REFUSALS: readonly DraftRefusal[] = [
@@ -64,6 +90,8 @@ const REFUSALS: readonly DraftRefusal[] = [
   { reason: 'tooManyPages', pages: 1200, limit: 1000 },
   { reason: 'tooMuchText', limit: 2_000_000 },
   { reason: 'noText' },
+  { reason: 'invoiceTooLarge' },
+  { reason: 'partTooLarge', limitBytes: 16 * 1024 * 1024 },
   { reason: 'readerFailed' },
   { reason: 'internal' },
 ];
@@ -79,6 +107,7 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
+    stated: false,
     ...part,
   };
 }
@@ -207,6 +236,23 @@ describe('editRefusalMessage', () => {
   });
 });
 
+// The table of stepFailureMessage (summary.ts), row by row.
+describe('stepFailureMessage', () => {
+  it.each<EditRefusal>([
+    { reason: 'gone' },
+    { reason: 'misplaced' },
+    { reason: 'nothingThere' },
+    { reason: 'nothingToRestore' },
+  ])('says of $reason that the place does not exist there', (refusal) => {
+    expect(stepFailureMessage(refusal)).toEqual({ name: 'draft.history.placeMissing' });
+  });
+
+  it('says anything else as of a change just asked for', () => {
+    const refusal: EditRefusal = { reason: 'stillDemanded' };
+    expect(stepFailureMessage(refusal)).toEqual(editRefusalMessage(refusal));
+  });
+});
+
 describe('the texts of the conversion', () => {
   it('give every kind of problem a text of its own', () => {
     const keys = Object.values(PROBLEM_KEYS);
@@ -245,11 +291,14 @@ describe('the texts of the conversion', () => {
       kept: [],
       groupProblems: [],
       pages: [],
-      pagesDrawable: true,
+      pdf: 'drawable',
       unsaved: false,
-      history: { steps: [], marker: 0, canBack: false, canOn: false },
+      history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
       savedName: null,
       readOnly: false,
+      historyNote: null,
+      embeddedNote: null,
+      madeFromInvoice: null,
       taxLaw: {
         choice: { kind: 'automatic' },
         detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -272,6 +321,7 @@ describe('the texts of the conversion', () => {
       problems: ['missing', 'blank'] as const,
       adjustment: null,
       hints: [],
+      pageDifference: null,
       offered: false,
       demandedBy: [],
       removal: 'deletes' as const,
@@ -461,8 +511,15 @@ describe('savedAllMessage', () => {
   const READ_ONLY: SaveAllResult = { kind: 'skipped', name: 'd.d2e', reason: 'readOnly' };
   const FAILED_C: SaveAllResult = { kind: 'failed', name: 'c.d2e' };
   const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
+  const CANCELLED: SaveAllResult = { kind: 'cancelled' };
 
-  it.each<[string, readonly SaveAllResult[], SavedAll]>([
+  it.each<[string, readonly SaveAllResult[], SavedAll | undefined]>([
+    ['nothing, cancelled before any was saved', [UNCHANGED, CANCELLED], undefined],
+    [
+      'the files saved to before it was cancelled',
+      [SAVED_A, CANCELLED],
+      { parts: [{ name: 'app.saveAllSaved', values: { names: 'a.d2e' } }], tone: 'neutral' },
+    ],
     ['nothing to save', [UNCHANGED], { parts: [{ name: 'app.saveAllNothing' }], tone: 'neutral' }],
     [
       'the files saved to',
@@ -849,6 +906,31 @@ describe('hintFormula', () => {
     ],
     ['a sum', { kind: 'lineNetSum' }, 'draft.recalculated.lineNetSum{}'],
     [
+      'the total without VAT',
+      { kind: 'totalWithoutVat', lines: '100.00', charges: '5.00' },
+      'a100.00 + a5.00',
+    ],
+    [
+      'the same without charges',
+      { kind: 'totalWithoutVat', lines: '100.00', charges: '0' },
+      'draft.recalculated.lineNetSum{}',
+    ],
+    [
+      'the amount due',
+      { kind: 'amountDue', withVat: '119.00', rounding: '0.01' },
+      'a119.00 + a0.01',
+    ],
+    [
+      'the same rounded down',
+      { kind: 'amountDue', withVat: '119.00', rounding: '-0.01' },
+      'a119.00 − a0.01',
+    ],
+    [
+      'the same without a rounding',
+      { kind: 'amountDue', withVat: '119.00', rounding: '0' },
+      'draft.recalculated.totalWithVat{}',
+    ],
+    [
       'a taxable amount gathered by rate',
       { kind: 'taxableAmount', category: 'S', rate: '19' },
       `draft.recalculated.taxableAtRate${JSON.stringify({ category: 'cS', rate: percent('19') })}`,
@@ -872,8 +954,72 @@ describe('hintFormula', () => {
     );
   });
 
+  it('says of the amount due that nothing is paid', () => {
+    const text = hintText(
+      {
+        calculation: { kind: 'amountDue', withVat: '671.15', rounding: '0' },
+        calculated: '671.15',
+        written: '470.15',
+      },
+      words,
+    );
+    expect(text).toContain('draft.recalculated.textNothingPaid');
+    expect(text).toContain('a470.15');
+  });
+
   it('counts one difference apart from more', () => {
     expect(hintCountMessage(1)).toEqual({ name: 'draft.recalculated.countOne' });
     expect(hintCountMessage(3)).toEqual({ name: 'draft.recalculated.count', values: { count: 3 } });
+  });
+});
+
+// Every note on an embedded invoice says what it is, and that the draft was
+// made of the printed text, with every value its texts ask for.
+it.each<EmbeddedNote>([
+  { kind: 'lessThanInvoice', profile: 'minimum' },
+  { kind: 'lessThanInvoice', profile: 'basicWl' },
+  { kind: 'zugferd1' },
+  { kind: 'several' },
+  { kind: 'damaged' },
+  { kind: 'tooLarge', limitBytes: 32 * 1024 * 1024 },
+])('says of an embedded invoice of $kind why it is not checked', (note) => {
+  const messages = embeddedNoteMessages(note);
+  expect(messages.at(-1)).toEqual({ name: 'embedded.note.madeOfText' });
+  expect(messages).toHaveLength(2);
+  for (const { name, values } of messages) {
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale][name]), `${locale} ${name}`).toEqual(
+        new Set(Object.keys(values ?? {})),
+      );
+    }
+  }
+});
+
+// The table of pageDifferenceMessage (summary.ts), row by row.
+describe('pageDifferenceMessage', () => {
+  const location = { page: 1, left: 0, top: 0, right: 1, bottom: 1 };
+  const show = (text: string): string => `s${text}`;
+  const values = { printed: 's2', stated: 's1' };
+
+  it.each([
+    ['one page', 1, location, { name: 'draft.pageDifference.text', values }],
+    [
+      'several pages',
+      3,
+      location,
+      { name: 'draft.pageDifference.onPage', values: { ...values, page: 2 } },
+    ],
+    ['several pages, no place', 3, null, { name: 'draft.pageDifference.text', values }],
+  ])('names the page of %s', (_, pages, place, message) => {
+    const difference = { stated: '1', printed: '2', location: place };
+    expect(pageDifferenceMessage(difference, pages, show)).toEqual(message);
+  });
+
+  it('counts one difference apart from more', () => {
+    expect(pageDifferenceCountMessage(1)).toEqual({ name: 'draft.pageDifference.countOne' });
+    expect(pageDifferenceCountMessage(2)).toEqual({
+      name: 'draft.pageDifference.count',
+      values: { count: 2 },
+    });
   });
 });

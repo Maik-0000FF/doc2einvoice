@@ -7,6 +7,8 @@
 // outside, such as a menu that adds one or a list that leads to one, goes
 // through here, so that how a field is found is said once.
 
+import type { ActionDefinition } from './actions.ts';
+import { KEY } from './keys.ts';
 import { scrollIntoArea } from './scroll-area.ts';
 import { SELECT_ATTRIBUTE } from './select.ts';
 
@@ -44,6 +46,44 @@ export const FIELD_VALUE_ATTRIBUTE = 'data-field-value';
 const FIELD_VALUE = `[${FIELD_VALUE_ATTRIBUTE}]`;
 /** What text is typed into. */
 const TEXT_INPUT = 'input:is([type="text"], [type="search"]), textarea, [contenteditable]';
+
+/** Whether an event came to what text is typed into: its keys are its own. */
+export function isTextInput(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches(TEXT_INPUT);
+}
+
+/**
+ * How many lines a text field holds (TextField.svelte).
+ *
+ * | Lines      | The field                                                    |
+ * | ---------- | ------------------------------------------------------------ |
+ * | `one`      | one line, whatever its value                                 |
+ * | `several`  | several lines, also while it is empty                        |
+ * | `asNeeded` | several lines once its value holds a line break, else one:   |
+ * |            | a field of one line would drop the break when it is typed in |
+ */
+export type FieldLines = 'one' | 'several' | 'asNeeded';
+
+/** What the keys do in a field of several lines, where Enter begins a line. */
+export const LINES_ACTIONS = {
+  apply: { keys: [{ key: KEY.Enter, command: true }] },
+} as const satisfies Record<string, ActionDefinition>;
+
+/** A line break, as any system writes it. */
+const LINE_BREAK = /\r\n|\r|\n/gu;
+
+/** Whether a text holds a line break. */
+export function holdsLineBreak(text: string): boolean {
+  return text.search(LINE_BREAK) >= 0;
+}
+
+/** A text with each of its line breaks written as `written`. */
+export function withLineBreaks(text: string, written: string): string {
+  return text.replaceAll(LINE_BREAK, written);
+}
+
+/** How a field of several lines writes a line break, whatever was typed or pasted. */
+export const LINE_FEED = '\n';
 
 /**
  * What marks a text field while it holds typing that was not sent yet
@@ -125,6 +165,30 @@ export function fieldPosition(within: Element | undefined, mark: string): number
  */
 export function focusMarkedField(within: Element | undefined, mark: string): boolean {
   return focusOf(fieldsIn(within).find((field) => field.dataset['field'] === mark));
+}
+
+/** The buttons of a field, but for that of its help. */
+const FIELD_BUTTON = ':scope > :not(.field__head) button:not(:disabled)';
+
+/**
+ * Gives the focus back to the field with a mark, and tells whether it has it.
+ *
+ * | The field                              | Done                           |
+ * | -------------------------------------- | ------------------------------ |
+ * | can be typed in                        | its control focused: true      |
+ * | takes no value, as a misplaced one     | its first button focused: true |
+ * | is not drawn, or in a closed row       | nothing: false                 |
+ */
+export function focusBackInField(within: Element | undefined, mark: string): boolean {
+  const field = fieldsIn(within).find((each) => each.dataset['field'] === mark);
+  if (field === undefined) {
+    return false;
+  }
+  focusOf(field);
+  if (!field.contains(document.activeElement)) {
+    field.querySelector<HTMLElement>(FIELD_BUTTON)?.focus();
+  }
+  return field.contains(document.activeElement);
 }
 
 /**

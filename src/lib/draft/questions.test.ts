@@ -17,6 +17,7 @@ function entry(origin: DraftEntry['origin']): DraftEntry {
     scheme: null,
     origin,
     location: null,
+    stated: false,
   };
 }
 
@@ -33,6 +34,7 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     problems: [],
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
+use doc2einvoice_pdf::HEAD_BYTES;
 use sha2::{Digest, Sha256};
 
 /// A file read into memory.
@@ -90,6 +91,38 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
+/// Writes a file where none is yet; one that is there is never touched.
+///
+/// | What happens                    | Afterwards                               |
+/// |---------------------------------|------------------------------------------|
+/// | nothing is at the path          | the file holds the bytes, on the disk    |
+/// | anything is there, also a       | the error; it is as it was               |
+/// | folder or a link to nothing     |                                          |
+/// | the folder is missing           | the error; none is made                  |
+/// | writing fails                   | the error; what was begun is taken away  |
+/// | the power fails while it writes | the file may hold only a part            |
+///
+/// # Errors
+///
+/// The error of making or writing the file; [`io::ErrorKind::AlreadyExists`]
+/// where something is there, also a folder, for which Windows says that access
+/// is denied.
+pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create_new(path).map_err(|error| {
+        if fs::symlink_metadata(path).is_ok() {
+            io::ErrorKind::AlreadyExists.into()
+        } else {
+            error
+        }
+    })?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    if written.is_err() {
+        drop(file);
+        let _removed = fs::remove_file(path);
+    }
+    written
+}
+
 /// Writes a file the interface reads beside the bindings, whole, and only
 /// where its text changed: a file written anew, even unchanged, makes the
 /// development server load the window again, and one caught half written
@@ -148,6 +181,17 @@ fn write_to_disk(path: &Path, bytes: &[u8]) -> io::Result<()> {
 ///
 /// Returns the [`FileRefusal`] that says why the file was not read.
 pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
+    read_as(path, |_| limit_bytes)
+}
+
+/// Reads a file as [`read`] does, up to a size that what it begins with tells:
+/// `limit_of` is given its first [`HEAD_BYTES`], or all of a shorter one, before
+/// the rest is read.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_as(path: &Path, limit_of: impl FnOnce(&[u8]) -> u64) -> Result<FileBytes, FileRefusal> {
     // Asked of the path before anything is opened: some systems refuse to open
     // a directory at all, which would look like a file that may not be read.
     if !fs::metadata(path)
@@ -156,12 +200,18 @@ pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
     {
         return Err(FileRefusal::NotAFile);
     }
-    let file = File::open(path).map_err(|_| FileRefusal::Unreadable)?;
+    let mut file = File::open(path).map_err(|_| FileRefusal::Unreadable)?;
     // Asked again of what was opened: the path may lead elsewhere by now.
     let metadata = file.metadata().map_err(|_| FileRefusal::Unreadable)?;
     if !metadata.is_file() {
         return Err(FileRefusal::NotAFile);
     }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(HEAD_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| FileRefusal::Unreadable)?;
+    let limit_bytes = limit_of(&bytes);
     let too_large = FileRefusal::TooLarge { limit_bytes };
     if metadata.len() > limit_bytes {
         return Err(too_large);
@@ -170,8 +220,10 @@ pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
     // One byte more than allowed is asked for, so that a file that grew after
     // its size was read is noticed. A limit of the largest number there is
     // has no byte more, and no file reaches it.
-    let mut bytes = Vec::new();
-    file.take(limit_bytes.saturating_add(1))
+    let rest = limit_bytes
+        .saturating_add(1)
+        .saturating_sub(bytes.len() as u64);
+    file.take(rest)
         .read_to_end(&mut bytes)
         .map_err(|_| FileRefusal::Unreadable)?;
     if u64::try_from(bytes.len()).map_or(true, |length| length > limit_bytes) {
@@ -578,6 +630,36 @@ mod tests {
             read(&directory.path().join("missing.bin"), LIMIT),
             Err(FileRefusal::Unreadable)
         );
+        Ok(())
+    }
+
+    /// The limit is told by what the file begins with, and all of the file is
+    /// read all the same.
+    #[test]
+    fn a_file_is_read_as_far_as_its_beginning_lets_it() -> io::Result<()> {
+        let folder = tempfile::TempDir::new()?;
+        let path = folder.path().join("file");
+        let long = doc2einvoice_pdf::HEAD_BYTES + 10;
+        for (first, size) in [(b'a', long), (b'b', long), (b'b', 3), (b'b', 0)] {
+            let mut content = vec![b'x'; size];
+            if let Some(byte) = content.first_mut() {
+                *byte = first;
+            }
+            fs::write(&path, &content)?;
+            let limit_bytes = 5;
+            let read = super::read_as(&path, |head| {
+                if head.first() == Some(&b'a') {
+                    u64::MAX
+                } else {
+                    limit_bytes
+                }
+            });
+            if first == b'a' || size <= 5 {
+                assert_eq!(read.map(|read| read.bytes), Ok(content));
+            } else {
+                assert_eq!(read, Err(super::FileRefusal::TooLarge { limit_bytes }));
+            }
+        }
         Ok(())
     }
 }

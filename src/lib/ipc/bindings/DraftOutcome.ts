@@ -2,6 +2,7 @@
 import type { DraftRefusal } from "./DraftRefusal";
 import type { InvoiceDraft } from "./InvoiceDraft";
 import type { LockHolder } from "./LockHolder";
+import type { OpenVersion } from "./OpenVersion";
 
 /**
  * How a request to read an invoice from a PDF ended.
@@ -14,11 +15,32 @@ draft: InvoiceDraft, } | { "kind": "refused",
 /**
  * Why not.
  */
-refusal: DraftRefusal, } | { "kind": "open", 
+refusal: DraftRefusal, } | { "kind": "holdsInvoice", 
+/**
+ * What names the request in the answer; the path stays in the core.
+ */
+asked: number, 
+/**
+ * The name of the PDF, without its directory.
+ */
+name: string, 
+/**
+ * Why no draft can be made of the e-invoice; none where one can.
+ */
+invoiceRefused: DraftRefusal | null, 
+/**
+ * Why none can be made of the printed text, as of a scan; none where
+ * one can.
+ */
+pagesRefused: DraftRefusal | null, } | { "kind": "open", 
 /**
  * The identifier of that draft.
  */
-id: number, } | { "kind": "gone" } | { "kind": "openElsewhere", 
+id: number, 
+/**
+ * How it stands to what was asked for.
+ */
+version: OpenVersion, } | { "kind": "gone" } | { "kind": "openElsewhere", 
 /**
  * What names the request in the answer; the path stays in the core.
  */

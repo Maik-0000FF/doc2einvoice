@@ -34,7 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/app/settings.svelte.ts';
   import { zoomChoices } from '#lib/app/interface-zoom.ts';
   import { joinParts } from '#lib/i18n/format.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
   import type { MessageKey } from '#lib/i18n/translate.ts';
   import type { Appearance } from '#lib/ipc/bindings/Appearance.ts';
@@ -45,11 +45,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { PdfPlace } from '#lib/ipc/bindings/PdfPlace.ts';
   import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
+  import type { HistoryInFile } from '#lib/ipc/bindings/HistoryInFile.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
+  import { keysOf, MAC_OS } from './base/actions.ts';
   import Button from './base/Button.svelte';
   import Dialog from './base/Dialog.svelte';
   import type { DialogSize } from './base/dialog-size.ts';
+  import { LINES_ACTIONS } from './base/fields.ts';
   import type { IconDrawing } from './base/icon.ts';
   import Note from './base/Note.svelte';
   import PageList from './base/PageList.svelte';
@@ -82,6 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       settings: [
         'language',
         'notation',
+        'historyInFile',
         'autoBackup',
         'notificationsShown',
         'notificationPlace',
@@ -113,6 +117,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         'pdfWidthShare',
         'pdfHeightShare',
         'paneFolded',
+        'checkPlace',
+        'checkWidthShare',
+        'checkHeightShare',
+        'checkFolded',
+        'checkView',
+        'draftView',
+        'checkSplitWidthShare',
+        'checkSplitHeightShare',
         'originsShown',
         'differencesShown',
         'historyBarShown',
@@ -139,6 +151,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const ENTER_KEYS: readonly { value: EnterKey; label: MessageKey }[] = [
     { value: 'take', label: 'settings.enterTake' },
     { value: 'moveOn', label: 'settings.enterMoveOn' },
+  ];
+
+  /** Whether the history of a draft goes into its draft file. */
+  const HISTORY_IN_FILE: readonly { value: HistoryInFile; label: MessageKey }[] = [
+    { value: 'ask', label: 'settings.historyInFileAsk' },
+    { value: 'always', label: 'settings.historyInFileAlways' },
+    { value: 'never', label: 'settings.historyInFileNever' },
   ];
 
   /** Where a notification stands: line by line from the top, each from the left. */
@@ -233,6 +252,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** The panes whose place beside the work is set. */
+  const PANE_PLACES = [
+    {
+      key: 'pdf',
+      title: 'settings.draftSection',
+      hint: 'settings.pdfSideHint',
+      setting: 'pdfPlace',
+    },
+    {
+      key: 'document',
+      title: 'settings.checkSection',
+      hint: 'settings.documentSideHint',
+      setting: 'checkPlace',
+    },
+  ] as const;
+
   function pageDefaults(): void {
     const defaults: Partial<Settings> = {};
     for (const key of shownPage?.settings ?? []) {
@@ -295,6 +330,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
               options={notationOptions}
               onchange={(notation: Notation) => {
                 settings.show({ notation });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="saving" title={i18n.t('settings.savingSection')}>
+        <SettingsRow
+          label={i18n.t('settings.historyInFile')}
+          hint={i18n.t('settings.historyInFileHint')}
+        >
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.historyInFile}
+              options={HISTORY_IN_FILE.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              onchange={(historyInFile: HistoryInFile) => {
+                settings.show({ historyInFile });
               }}
             />
           {/snippet}
@@ -501,30 +556,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </SettingsRow>
       </Section>
     {:else}
-      <Section key="pdf" title={i18n.t('settings.pdfSection')}>
-        <SettingsRow
-          label={i18n.t('settings.side')}
-          hint={i18n.t('settings.pdfSideHint')}
-          names="group"
-        >
-          {#snippet control(id)}
-            <Segments
-              {id}
-              labelledBy="{id}-label"
-              options={DOCK_EDGES.map((place) => ({
-                value: place,
-                label: i18n.t(PLACE_LABEL[place]),
-              }))}
-              bind:value={
-                () => settings.shown.pdfPlace,
-                (pdfPlace: PdfPlace) => {
-                  settings.show({ pdfPlace });
+      <!-- The panes beside the work, in the order they come up in it: the PDF
+           of a draft, then the document of a check. -->
+      {#each PANE_PLACES as pane (pane.setting)}
+        <Section key={pane.key} title={i18n.t(pane.title)}>
+          <SettingsRow label={i18n.t('settings.side')} hint={i18n.t(pane.hint)} names="group">
+            {#snippet control(id)}
+              <Segments
+                {id}
+                labelledBy="{id}-label"
+                options={DOCK_EDGES.map((place) => ({
+                  value: place,
+                  label: i18n.t(PLACE_LABEL[place]),
+                }))}
+                bind:value={
+                  () => settings.shown[pane.setting],
+                  (place: PdfPlace) => {
+                    settings.show({ [pane.setting]: place });
+                  }
                 }
-              }
-            />
-          {/snippet}
-        </SettingsRow>
-      </Section>
+              />
+            {/snippet}
+          </SettingsRow>
+        </Section>
+      {/each}
       <Section key="form" title={i18n.t('app.groupForm')}>
         <SettingsRow
           label={i18n.t('app.origins')}
@@ -586,7 +641,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Section key="input" title={i18n.t('settings.inputSection')}>
         <SettingsRow
           label={i18n.t('settings.enterKey')}
-          hint={i18n.t('settings.enterKeyHint')}
+          hint={i18n.t('settings.enterKeyHint', {
+            keys: keysOf(LINES_ACTIONS.apply, say, MAC_OS) ?? '',
+          })}
           names="group"
         >
           {#snippet control(id)}

@@ -8,7 +8,7 @@
 // | ------------------------------------------ | ----------------------------------- |
 // | it is drawn                                | file menu, ribbon on "Invoice" with |
 // |                                            | open and check                      |
-// | click on "Check XML" in the ribbon         | `check` reported                    |
+// | click on "Check e-invoice" in the ribbon   | `check` reported                    |
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
 // | the tab "View"                             | the PDF and its side, the           |
@@ -50,6 +50,7 @@ const STATES: AppActionStates = {
   save: READY,
   saveAs: READY,
   saveAll: READY,
+  export: READY,
   togglePdf: { available: false, running: false, pressed: false },
   historyBar: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
@@ -214,7 +215,8 @@ describe('AppBar', () => {
       'Save',
       'Save as',
       'Save all',
-      'Check XML',
+      'Export',
+      'Check e-invoice',
       'Undo',
       'Redo',
       'EN 16931',
@@ -375,7 +377,7 @@ describe('AppBar', () => {
 
   it('reports the action of a button of the ribbon', () => {
     draw(STATES);
-    ribbonButton('Check XML')?.click();
+    ribbonButton('Check e-invoice')?.click();
     expect(reported).toEqual(['check']);
   });
 
@@ -560,13 +562,13 @@ describe('AppBar', () => {
     flushSync();
     const entries = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const names = entries.map((entry) => entry.textContent.trim());
-    // Start page, Open, Save, Save as, Save all, Check, Close, then the
-    // files opened last.
-    expect(names.slice(7, 9)).toEqual(['march.pdf', 'gone.xml']);
-    expect(entries[8]?.getAttribute('aria-disabled')).toBe('true');
+    // Start page, Open, Save, Save as, Save all, Export, Check, Close, then
+    // the files opened last.
+    expect(names.slice(8, 10)).toEqual(['march.pdf', 'gone.xml']);
+    expect(entries[9]?.getAttribute('aria-disabled')).toBe('true');
     const heading = target.querySelector('.menu__heading');
     expect(heading?.textContent.trim()).toBe('Opened recently');
-    entries[7]?.click();
+    entries[8]?.click();
     flushSync();
     expect(reported).toEqual([4]);
   });

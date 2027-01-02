@@ -45,6 +45,7 @@ const STATES: AppActionStates = {
   save: READY,
   saveAs: READY,
   saveAll: READY,
+  export: READY,
   togglePdf: { available: false, running: false },
   historyBar: { available: false, running: false },
   markFill: { available: false, running: false },

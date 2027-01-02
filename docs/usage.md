@@ -5,14 +5,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Using doc2einvoice
 
-The application does two things today: it reads an invoice from a PDF into a
-draft that is reviewed and corrected in a form, and it checks an existing
-e-invoice. Writing the draft as an invoice is not possible yet.
+The application does two things: it reads an invoice from a PDF, or an existing
+e-invoice, into a draft that is reviewed and corrected in a form and exported as
+an e-invoice, and it checks an existing e-invoice.
 
 - [The window](#the-window)
 - [Reading an invoice from a PDF](#reading-an-invoice-from-a-pdf)
+- [A draft from an e-invoice](#a-draft-from-an-e-invoice)
 - [The draft and its form](#the-draft-and-its-form)
 - [Changing, adding and deleting](#changing-adding-and-deleting)
+- [Exporting the e-invoice](#exporting-the-e-invoice)
 - [The PDF beside the form](#the-pdf-beside-the-form)
 - [Keys](#keys)
 - [Settings](#settings)
@@ -28,7 +30,7 @@ e-invoice. Writing the draft as an invoice is not possible yet.
 ## The window
 
 The window starts with the start page: **Open PDF** reads an invoice from a
-PDF, **Check XML** checks an e-invoice, and the files opened recently are
+PDF, **Check e-invoice** checks an e-invoice, and the files opened recently are
 listed below, up to ten. A file of the list is opened again by a click; its
 menu shows it in its folder or removes it from the list.
 
@@ -37,10 +39,13 @@ ribbon with two tabs:
 
 | Tab     | Group      | What it holds                                                       |
 | ------- | ---------- | ------------------------------------------------------------------- |
-| Invoice | File       | the start page, **Open PDF**, **Check XML**                         |
+| Invoice | File       | the start page, open, save, **Export**, **Check e-invoice**         |
 | Invoice | Changes    | undo and redo the changes of the draft                              |
+| Invoice | Standard   | the standard the invoice is written for: EN 16931 or XRechnung      |
+| Invoice | Tax law    | the tax law the details of the invoice are looked at by             |
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
-| View    | PDF        | show or hide the PDF, and show it on the right instead              |
+| View    | Panes      | show or hide the PDF or the document beside the work                |
+| View    | History    | show or hide the bar with the changes of the draft                  |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
 | View    | Form       | show or hide the origins and the differences                        |
 | View    | Display    | the size of the whole program, and a fixed-width font in the fields |
@@ -72,6 +77,86 @@ and nothing leaves the machine.
 
 What was read is a suggestion. Every value has to be reviewed.
 
+**A PDF that contains an e-invoice**, as ZUGFeRD and Factur-X do, is asked about
+first: check the e-invoice, create a draft from it, or create one from the
+printed text. The same is asked for a file of the list and for one the program is
+started with. A way that cannot be taken says why: a scan holds no text to read,
+and an e-invoice may be too large for a draft.
+
+Some embedded data cannot be checked. The draft is then created at once, and a
+note above it says why:
+
+- The profiles MINIMUM and BASIC WL hold less than EN 16931 requires of an
+  invoice.
+- ZUGFeRD 1.0 is older than EN 16931.
+- Several e-invoices are embedded, or one that is damaged or larger than 32 MiB.
+
+## A draft from an e-invoice
+
+A draft is created from an e-invoice in two ways: by **Create draft** below the
+verdict of its check, or by the question asked when a PDF it is embedded in is
+opened. It opens in a tab of its own, and the check stays open.
+
+The values are taken over as the e-invoice states them. The draft starts with the
+invoice standard the e-invoice names, which can be changed in the draft; as what
+it was checked last does not matter. A note above the form says what of the
+e-invoice the draft does not hold:
+
+- attachments that are not exported. **Details** says why of each,
+- that it is marked as a test,
+- lines that sum up other lines: they include the amounts of these already, while
+  the draft has all of them as lines of their own. Where the amounts count twice
+  then, delete the line or its parts,
+- the specification it names, where the export names another,
+- how many other details were not taken over. **Details** lists what the draft
+  does not hold, up to 500 entries, with their places.
+
+Attachments are exported with the supporting document they belong to, as the
+e-invoice holds them. The form names them there, and deleting the document deletes
+them with it. An attachment is not exported, among other things, where
+
+- its document has no reference (BT-122): enter one, and it is exported,
+- the standard has no place for it, as at an invoice line,
+- the standard does not allow its file type,
+- its document holds another attachment already, or under XRechnung another
+  attachment has the same name.
+
+The whole e-invoice is kept in the draft file. An e-invoice of more than 20 000
+values, or with very long texts, can be checked, but no draft is created from it.
+
+Beside the form stands the original document: the XML of the e-invoice and, where it
+is embedded in a PDF, the pages of that as well, to be shown as **XML**, **PDF** or
+**Both**, as beside the result of a check. The pages come first where they can be
+shown; what is chosen is kept for the next draft. The original stays as it was
+read: changes of the draft do not show there. The values of the fields are not
+marked on the pages, as they were not read there.
+
+Where the e-invoice is embedded in a PDF, some of its values are compared with what
+is read on the pages: the numbers of the invoice and of the order, the dates of the
+invoice, of the delivery and of the payment, the currency, the VAT and tax
+identifiers, the account, and the totals. Where the pages show another value, a note
+at the field says so, and its button frames the place on the page; Escape there, or
+**Back to the field**, leads back. The status bar counts these notes and lists their
+fields. Nothing is changed by itself, and the export is not held up. A note goes once
+its value is changed.
+
+That no note shows does not mean that the pages and the e-invoice agree: names,
+addresses and lines are not compared, a value may not be found on a page, and a scan
+is not read.
+
+A field whose value the e-invoice states has a button that shows it in the XML, and
+so does F4 in the field. A field that was changed or emptied leads to what was read
+there. Of several values read each has its own button; F4 leads to the first from
+the field, and to its own from the row of a value. Escape in the XML, or **Back
+to the field**, leads back into the field.
+
+A place in the list of **Details** is a button that leads to it in the XML. Escape
+there, or **Back to the list**, opens the list again at that row.
+
+Only one draft of an e-invoice is open at a time. Where the one that is open was
+made from another version of the file than the one checked, a note says which of
+the two is out of date, and what to close to go on with the current one.
+
 ## The draft and its form
 
 The form shows one field for each value, in sections after the business groups
@@ -91,9 +176,10 @@ Each field shows:
 - what keeps its value from going into an invoice, if anything does.
 
 Where a value came from, and the notes on amounts that differ when they are
-recalculated, can be hidden in the **View** tab or in the settings. Values
-calculated or suggested stay marked all the same, as they do not stand in the
-PDF, and so does everything that keeps the draft from becoming an invoice.
+recalculated and on values the pages of a PDF show otherwise than its e-invoice,
+can be hidden in the **View** tab or in the settings. Values calculated or
+suggested stay marked all the same, as they do not stand in the PDF, and so does
+everything that keeps the draft from becoming an invoice.
 
 Where several different values were read for one field, they are listed below
 it, and one of them is taken over by its button.
@@ -103,9 +189,9 @@ whether the draft becomes an invoice. The profile is EN 16931 or XRechnung; what
 is demanded changes with it. As long as problems are counted there, the draft
 does not become an invoice.
 
-The fields can be filtered: by the page their value stands on, to those with a
-problem, and to those that were changed. The form says how many fields the
-filters hide, and how many of them have a problem.
+The fields can be filtered: to those with a problem, to those that were changed,
+and, in a draft from the printed text, by the page their value stands on. The form
+says how many fields the filters hide, and how many of them have a problem.
 
 The form is made of rows, one for each section. A row opens and closes with a
 click, and the rows within it with it; closed, it shows its main values and names
@@ -117,10 +203,13 @@ opens the rows that hold a hit.
 ## Changing, adding and deleting
 
 **Changing.** Type into a field and press Enter, or leave the field. Escape
-brings back the value that stood there. Numbers and dates are typed and shown
-in the notation chosen in the settings; the draft keeps the form of the
-standard. A code of a list, such as a country or a currency, is read as its list
-writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
+brings back the value that stood there. The payment terms, the notes and the
+description of an item have several lines, and so has any text whose value holds
+a line break: there Enter begins a new line, and Ctrl+Enter (Command+Enter on
+macOS) takes what was typed. Numbers and dates are typed and shown in the
+notation chosen in the settings; the draft keeps the form of the standard. A
+code of a list, such as a country or a currency, is read as its list writes it:
+`de` becomes `DE`. A value that was read is never rewritten.
 
 **Undoing.** Every change of a draft can be undone, and done again: a value
 typed, a field deleted, restored or added, an occurrence deleted, another
@@ -128,18 +217,60 @@ invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice**
 tab; the field a change concerned is shown afterwards, with the cursor in it,
 and a notification names the change for a moment and takes it back by its
 button. Each opens the list of the changes, the newest first: the one chosen
-goes alone, and the later ones stay. Where later changes rest on it, as a value
-typed in an invoice line that was added, its entry says how many go with it,
-and they are marked in the list. While a field is typed in, the keys take back
-the typing first. A draft undone to what its file holds has nothing unsaved.
-What was done is kept while the draft is open, not in its file.
+is undone or done again alone, and the later ones stay. Undone, it takes along
+those that rest on it, as a value typed in an invoice line that was added. While
+a field is typed in, the keys take back the typing first. A draft undone to what
+its file holds has nothing unsaved.
+
+**History.** The bar below the form and the PDF shows every change as a tile, in
+the order they are applied. A marker between them rolls the draft back and on
+again, dragged or by the buttons; new changes go in at the marker, and those
+after it are not applied. A double click edits a change. Leaving its field, for
+example to look at the XML, ends that, and what is typed then is a new change.
+Dragging puts a change at another place, and a right click offers more: a change
+suppressed stays in the history without being applied, and one deleted goes with
+those that rest on it, which is asked first. Where an edited change is not applied,
+a notification says why and applies it by its button; a marker before it moves just
+past it. No other change is unsuppressed for it: where it rests on a suppressed
+one, a notification says that it could not be applied.
+
+Changes can be named and put into folders, which changes no value. **Rename** in
+the menu, or F2, gives a change a name of its own; emptied, the name goes, and
+the change is named by what it did again. Several changes are chosen by a click
+with Ctrl for each or with Shift for a range, or by Enter with either key.
+**Group changes** puts changes next to each other into a folder, which may lie in
+another. A click on a folder shows or hides its changes; a change dragged into an
+open folder lies in it, and one dragged out of it does not. By the keys, Alt with
+an arrow moves a change one place, also past the marker and into an open folder
+or out of it. The menu of a folder names it, takes it away with **Ungroup**,
+which leaves its changes, selects them, or moves the marker past them. A folder
+without a change is gone. Where the history is saved, names and folders are saved
+with it.
+
+The history can be saved in the draft file, with the values that stood before
+each change: whoever is given the file can read them. Saving asks whether it goes
+into the file; **Don't ask again** keeps the answer, which the settings change.
+**Save all** asks once for all drafts. Where the history is never saved, the
+automatic backup leaves it out as well.
+
+A history that is damaged, comes from a later version of the program or does not
+match the saved values is not loaded: the draft opens with its values, and a note
+says so. Saving over such a file asks first, as it removes that history; **Save
+as** keeps the file as it is. A history too large for the file or for the
+automatic backup is left out of it, which a note says.
+
+**Clear history**, by a right click on the buttons of the bar, removes the changes
+and the values typed before, and leaves the draft as it is; the next save leaves
+none of them in the file. What was read stays in the file, also where another
+value took its place, so that it can be restored, and so does the original file
+itself. Neither the changes nor the earlier values are ever part of the invoice.
 
 **Restoring.** The button with the arrow brings back what was read at a field
 and drops what was entered. It shows only where a value was read.
 
 **Deleting.** The button with the bin deletes the field: its value goes from
 the invoice, and the field from the form. It asks first and says what that
-means. A value read from the PDF is kept: when the field is added again,
+means. A value that was read is kept: when the field is added again,
 restoring brings the value back. A value that was typed is lost. A field whose
 value the invoice needs has no bin: emptied, it stays, marked as missing. To
 empty the text of a value without deleting the field, empty it in the field
@@ -173,9 +304,38 @@ address, has a bin at its heading, and so has each occurrence of a group that
 occurs more than once, such as any invoice line. The only invoice line and the
 only row of the VAT breakdown have none, as every invoice needs one. The bin
 deletes the whole group and asks first. The later occurrences move up with all
-they hold, also where the last field of one is deleted by itself. Values read
-from the PDF are kept: **Add** lists them under **Deleted fields** and puts them
+they hold, also where the last field of one is deleted by itself. Values that
+were read are kept: **Add** lists them under **Deleted fields** and puts them
 back as the last occurrence, while undoing brings one back to its place.
+
+## Exporting the e-invoice
+
+**Export** in the **Invoice** tab or the **File** menu writes the invoice of the
+draft as XML. It is available once the draft becomes an invoice. Before the first
+export a notice says what the program does not answer for; it is agreed to once.
+
+1. Choose the format, UBL or CII. The choice is kept for the next export.
+2. Look at what the dialog names: what is missing of the e-invoice the draft was
+   created from, values that were calculated or suggested, amounts with a changed
+   sign, amounts that differ from what their parts make, and values the PDF shows
+   otherwise than its e-invoice.
+3. Confirm that all values were compared with the original. This is asked at
+   every export.
+4. Choose **Export**, then a name for the file.
+
+The e-invoice is checked before a name is asked for, against EN 16931 or
+XRechnung as the draft is set. One that does not pass is not written, and the
+rules it breaks are listed. Warnings do not stop the export.
+
+Some values can be expressed in one of the formats only. The dialog then names
+the value, and the other format where the invoice can be written in that one.
+
+An export never overwrites a file: where the name is taken, choose another. The
+draft stays as it is, and is not saved by an export.
+
+Export only invoices that you issue yourself: an invoice you received does not
+become a valid original invoice. An invoice that was already sent is not replaced,
+but corrected by a new document that refers to it.
 
 ## The PDF beside the form
 
@@ -195,33 +355,39 @@ Ctrl stands for Command on macOS.
 | Key                | Does                                                        |
 | ------------------ | ----------------------------------------------------------- |
 | Ctrl+O             | read an invoice from a PDF                                  |
-| Ctrl+Shift+O       | check an e-invoice in XML                                   |
-| Ctrl+B             | show or hide the PDF                                        |
+| Ctrl+Shift+O       | check an e-invoice, in XML or embedded in a PDF             |
+| Ctrl+E             | export the e-invoice                                        |
+| Ctrl+B             | show or hide the PDF or the document beside the work        |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
-| Ctrl+F             | search the form                                             |
+| Ctrl+F             | search the form, the PDF or the XML                         |
 | Arrows, Enter      | in the rows of the form: from row to row, into the fields   |
 | Ctrl+,             | open the settings                                           |
 | Ctrl+Z             | undo the last change of the draft                           |
 | Ctrl+Y             | redo it; Ctrl+Shift+Z as well                               |
 | Ctrl+Q             | quit (on macOS, Command+Q of the system)                    |
 | Enter, Escape      | in a field: take what was typed, or give it up              |
+| Ctrl+Enter         | in a field of several lines: take it; Enter begins a line   |
 | F1                 | in a field: open its help (on macOS also Command+?)         |
+| F4                 | in a field: show its value in the XML (on macOS with fn)    |
 | Ctrl+Plus, Ctrl+-  | the whole program, or in the PDF its pages: larger, smaller |
 | Ctrl+0             | the program at 100 %, or in the PDF the width of the page   |
+| Alt+Arrows         | in the history: move the change left or right               |
 | Page Up, Page Down | in the PDF: the previous, the next page                     |
 | Home, End          | in the PDF: the first, the last page                        |
+| Arrows, Enter      | in the XML: from line to line, fold and unfold              |
+| Escape             | in the document: back to the finding, the list or the field |
 
 The hint of a button names its key. In the ribbon the hint is a card with the name,
 the key and what the button does, or why it cannot be used just then.
 
 ## Settings
 
-| Page       | Sets                                                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
-| Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                        |
-| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                |
+| Page       | Sets                                                                                                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General    | the language, English, German or that of the system, how numbers and dates are written, whether the history of a draft is saved in its file, the backups, and whether, where and how long notifications are shown |
+| Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                                                                             |
+| Workspace  | where the PDF stands beside the form and the document beside a check, and what the form shows                                                                                                                     |
 
 ## What is checked
 
@@ -245,7 +411,8 @@ are used.
 
 ## Checking an invoice in the window
 
-1. Choose **Check XML** and select the file.
+1. Choose **Check e-invoice** and select the file: an XML file, or a PDF an
+   e-invoice is embedded in.
 2. The result is shown in the window.
 
 The result shows:
@@ -263,9 +430,41 @@ place in the document and the wording of the rule as its publisher wrote it. An
 error makes the invoice invalid; a warning or a note does not.
 
 To check the same invoice as another profile, choose it in the list next to
-**Checked as**.
+**Checked as**. To edit it, choose **Create draft** below the verdict
+([A draft from an e-invoice](#a-draft-from-an-e-invoice)).
 
-A file that is not an invoice is not checked, and the reason is stated.
+The XML that was checked stands beside the result, indented and coloured, to read
+and not to change. The two panes are moved, sized and folded as the form and the
+PDF of a draft are, in an arrangement of their own; **Document** in the **View**
+tab or Ctrl+B hides the document and shows it again.
+
+- The place of a finding is a button: it leads to that element in the XML. Escape
+  there, or **Back to the finding**, leads back. Where the XML does not have the
+  exact place, a note says so.
+- An element folds and unfolds by the mark before it. A long value, as an attached
+  file is, and a long tag are shown by their beginning; the three dots show all of
+  them.
+- Ctrl+F searches the XML, in folded parts too. It leads to the first 5000 places;
+  a **+** after their number says that there are more.
+- What is selected and copied is copied whole, also where parts of it are folded.
+  Values stay exactly as the file writes them.
+
+An XML of more than 200 000 lines is checked, but not shown.
+
+Of an invoice embedded in a PDF the pages can be shown as well: **XML**, **PDF**
+or **Both** above the document. Both stand side by side in a pane at least a
+fifth wider than high, and one below the other in one that is not wider; in between
+they stay as they stood. The line between them moves. Where the pane is too small
+for both, one of them is shown until there is room again. A finding always leads to
+the XML. Ctrl+F searches the one with the focus, or the only one shown, and
+otherwise the XML. The pages are there to be compared by eye: nothing is compared
+by the program.
+
+Of a PDF only the embedded e-invoice is checked, not whether the printed pages
+show the same. The result says so.
+
+A file that is not an invoice is not checked, and the reason is stated. Nor is
+one of the profile MINIMUM or BASIC WL, or in ZUGFeRD 1.0.
 
 ## Checking invoices on the command line
 
@@ -276,7 +475,8 @@ doc2einvoice check invoice.xml
 doc2einvoice check first.xml second.xml invoices/
 ```
 
-A directory stands for every file in it and below it whose name ends in `.xml`.
+A directory stands for every file in it and below it whose name ends in `.xml`. A
+PDF is checked where it is named itself, by the e-invoice embedded in it.
 
 One line is printed per file, followed by the totals:
 
@@ -327,8 +527,9 @@ Started without any argument, the program opens its window.
 doc2einvoice invoice.xml
 ```
 
-Started with the name of a file, the program opens its window and checks that
-file at once, as if it had been chosen in the dialog. That is how a file manager
+Started with the name of a file, the program opens its window and that file at
+once, as if it had been chosen in the dialog: a PDF or a draft file is opened,
+anything else is checked as an e-invoice. That is how a file manager
 hands a file over ("Open with"). A file that does not exist or is no invoice is
 not checked, and the window states the reason.
 
@@ -362,14 +563,15 @@ in content or fail the legal requirements of a country. See the
 
 ## Limits
 
-- A draft cannot be written as an invoice yet.
+- An e-invoice is exported as an XML file only, not embedded in a PDF (ZUGFeRD,
+  Factur-X).
 - A PDF is read from its text only: a scan is not read. A PDF of more than 64
   MiB, of more than 1 000 pages or of more than 2 000 000 characters is not
   read.
 - Not every value of an invoice is found on its pages, and a value found can be
   wrong: the draft is a suggestion to review, field by field.
-- Only XML files are checked. An invoice embedded in a PDF (ZUGFeRD, Factur-X)
-  cannot be checked yet, and it is not compared with the page that shows it.
+- An invoice embedded in a PDF (ZUGFeRD, Factur-X) is checked by itself: it is not
+  compared with the pages that show it.
 - Only files in UTF-8 are read, up to 32 MiB, with elements nested up to 256
   levels deep.
 - Only the rules of EN 16931 and of XRechnung are included. An invoice that

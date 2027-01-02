@@ -54,6 +54,7 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
     problems: [],
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',
@@ -72,6 +73,7 @@ const HELD: DraftEntry = {
   scheme: null,
   origin: 'user',
   location: null,
+  stated: false,
 };
 
 const numbers = (offer: Offer): number[] => offer.terms.map((term) => term.term);

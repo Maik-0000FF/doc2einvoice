@@ -23,4 +23,8 @@ limit: number, } | { "reason": "noText" } | { "reason": "readerFailed" } | { "re
 /**
  * The version of the format the file states.
  */
-format: number, } | { "reason": "damagedDraftFile" } | { "reason": "internal" };
+format: number, } | { "reason": "damagedDraftFile" } | { "reason": "partTooLarge", 
+/**
+ * The largest size that part is read, in bytes.
+ */
+limitBytes: number, } | { "reason": "invoiceTooLarge" } | { "reason": "internal" };

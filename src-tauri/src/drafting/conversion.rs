@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use doc2einvoice_model::{
-    Conversion, Difference, Draft, Invoice, InvoiceProfile, Problem, invoice_from_draft,
-    recalculate,
+    Conversion, Difference, Draft, DraftSource, Invoice, InvoiceProfile, Problem,
+    invoice_from_draft, recalculate,
 };
 use doc2einvoice_validation::Profile;
 
@@ -65,9 +65,9 @@ pub const fn invoice_profile(profile: Profile) -> InvoiceProfile<'static> {
     clippy::disallowed_methods,
     reason = "the one call of the conversion; what it makes is judged by `judge`"
 )]
-fn convert(draft: &Draft, profile: Profile) -> Converted {
+fn convert(draft: &Draft, source: DraftSource, profile: Profile) -> Converted {
     let converted = catch_unwind(AssertUnwindSafe(|| {
-        invoice_from_draft(draft, &invoice_profile(profile))
+        invoice_from_draft(draft, source, &invoice_profile(profile))
     }));
     match converted {
         Ok(Ok(conversion)) => Converted::Invoice(Box::new(conversion)),
@@ -121,7 +121,7 @@ pub struct Judged {
 /// the session, and asks what its profile and its tax law demand.
 #[must_use]
 pub fn judge(held: &Held) -> Judged {
-    judged_as(held, convert(&held.draft, held.profile))
+    judged_as(held, convert(&held.draft, held.source.kind(), held.profile))
 }
 
 /// What the rules of the profile demand and the draft lacks, with what the
@@ -185,9 +185,10 @@ fn judged_as(held: &Held, converted: Converted) -> Judged {
     let entries = &held.draft.entries;
     let found = detected(entries);
     let check = law_check(held.tax_law, &found, held.law_kept.as_deref());
+    let source = held.source.kind();
     let differences = match &converted {
-        Converted::Invoice(_) => recalculate(&held.draft, &[]),
-        Converted::Problems(problems) => recalculate(&held.draft, problems),
+        Converted::Invoice(_) => recalculate(&held.draft, source, &[]),
+        Converted::Problems(problems) => recalculate(&held.draft, source, problems),
         Converted::Failed => Vec::new(),
     };
     let added: Vec<&Slot> = held.added.iter().collect();
@@ -291,10 +292,12 @@ impl Judged {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
-    use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, ProblemKind, Subject, bg, bt};
+    use doc2einvoice_model::{
+        Draft, DraftSource, Entry, Occurrence, Origin, ProblemKind, Subject, bg, bt,
+    };
     use doc2einvoice_validation::Profile;
 
     use super::{Converted, Judged, convert, invoice_profile, judge};
@@ -310,7 +313,7 @@ mod tests {
     /// The values EN 16931 and its rules ask of every invoice at the standard
     /// rate, and nothing else: one line and one row of the VAT breakdown, the
     /// seller in Germany.
-    fn least() -> Vec<Entry> {
+    pub(in crate::drafting) fn least() -> Vec<Entry> {
         let row = [Occurrence {
             group: bg::VAT_BREAKDOWN,
             index: 0,
@@ -331,6 +334,7 @@ mod tests {
             entry(bt::BUYER_COUNTRY_CODE, &[], "FR"),
             entry(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], "100.00"),
             entry(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], "100.00"),
+            entry(bt::INVOICE_TOTAL_VAT_AMOUNT, &[], "19.00"),
             entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119.00"),
             entry(bt::AMOUNT_DUE_FOR_PAYMENT, &[], "119.00"),
             entry(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &row, "100.00"),
@@ -429,8 +433,11 @@ mod tests {
         }
         assert_eq!(judged(Vec::new(), TaxLawChoice::Unchecked), incomplete);
 
-        let Converted::Invoice(conversion) = convert(&Draft { entries: least() }, Profile::En16931)
-        else {
+        let Converted::Invoice(conversion) = convert(
+            &Draft { entries: least() },
+            DraftSource::Pages,
+            Profile::En16931,
+        ) else {
             unreachable!("the least draft becomes an invoice")
         };
         let made = || Converted::Invoice(conversion.clone());
@@ -518,7 +525,9 @@ mod tests {
 
     #[test]
     fn an_empty_draft_misses_what_the_standard_asks_for() {
-        let Converted::Problems(problems) = convert(&Draft::default(), Profile::En16931) else {
+        let Converted::Problems(problems) =
+            convert(&Draft::default(), DraftSource::Pages, Profile::En16931)
+        else {
             unreachable!("an empty draft is no invoice")
         };
 
@@ -528,24 +537,31 @@ mod tests {
         }));
     }
 
+    /// That of the draft goes before that of the profile, so that the one an
+    /// e-invoice names is kept, whatever profile is chosen.
     #[test]
-    fn a_business_process_the_profile_gives_is_not_taken_from_the_draft() {
-        let draft = Draft {
-            entries: vec![Entry::new(
+    fn a_business_process_of_the_draft_goes_before_that_of_the_profile() {
+        let process_of = |entries: Vec<Entry>, profile| {
+            let draft = Draft { entries };
+            match convert(&draft, DraftSource::Invoice, profile) {
+                Converted::Invoice(conversion) => {
+                    conversion.invoice.process_control.business_process
+                }
+                other => unreachable!("no invoice: {other:?}"),
+            }
+        };
+        for profile in Profile::ALL {
+            let mut named = least();
+            named.push(Entry::new(
                 bt::BUSINESS_PROCESS_TYPE,
                 "process",
-                Origin::Rule,
-            )],
-        };
-        let given_by = |profile| match convert(&draft, profile) {
-            Converted::Problems(problems) => problems.iter().any(|problem| {
-                problem.subject == Subject::Term(bt::BUSINESS_PROCESS_TYPE)
-                    && problem.kind == ProblemKind::GivenByProfile
-            }),
-            Converted::Invoice(_) | Converted::Failed => false,
-        };
-
-        assert!(given_by(Profile::XRechnung));
-        assert!(!given_by(Profile::En16931));
+                Origin::Invoice,
+            ));
+            assert_eq!(process_of(named, profile).as_deref(), Some("process"));
+            assert_eq!(
+                process_of(least(), profile).as_deref(),
+                profile.business_process()
+            );
+        }
     }
 }

@@ -20,11 +20,6 @@
 // | at rest                                   | in that colour                     |
 // | on, as a setting in effect                | in the ink of that state           |
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';

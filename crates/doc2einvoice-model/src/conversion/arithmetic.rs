@@ -9,7 +9,8 @@
 //! The amounts are read as the conversion reads them, and the signs it
 //! settles from the totals are settled here by the same functions: where the
 //! conversion reverses a sign, the recalculation reckons with the reversed
-//! one and names nothing. The amounts are rounded as the standard rounds
+//! one and names nothing. Of an e-invoice it reverses none, and neither does
+//! the recalculation. The amounts are rounded as the standard rounds
 //! them, half away from zero to two decimals, sums over the rounded parts,
 //! the tax once for each rate, and then compared exactly: a difference of a
 //! cent is a difference, also where a rule allows a tolerance.
@@ -24,14 +25,21 @@
 //! | Σ BT-92                                                        | BR-CO-11       | BT-107   |
 //! | Σ BT-99                                                        | BR-CO-12       | BT-108   |
 //! | Σ BT-117                                                       | BR-CO-14       | BT-110   |
+//! | BT-106 + BT-108, where nothing is taken off                    | BR-CO-13       | BT-109   |
 //! | BT-109 + BT-110                                                | BR-CO-15       | BT-112   |
+//! | BT-112 + BT-114, where nothing is paid                         | BR-CO-16       | BT-115   |
 //! | BT-116 × BT-119 / 100 of a VAT breakdown                       | BR-CO-17       | BT-117   |
 //! | the lines, allowances and charges of a category (and rate)     | BR-S-08 and the others | BT-116 |
 //!
-//! The total without VAT (BR-CO-13) and the amount due (BR-CO-16) are not
-//! recalculated: the conversion settles a sign by them, and where neither
-//! sign makes them add up it refuses them. A total that differs by a cent is
-//! a problem there, never a hint.
+//! Where an allowance is taken off the total without VAT (BR-CO-13), or a paid
+//! amount off the amount due (BR-CO-16), these two are not recalculated: the
+//! conversion settles a sign by them, and where neither sign makes them add up
+//! it refuses them. A total that differs by a cent is a problem there, never a
+//! hint.
+//!
+//! A total is not held against a part that is named itself: the cause would be
+//! named twice, the second time at a total that may be right. It is once the
+//! part is put right.
 
 use rust_decimal::{Decimal, RoundingStrategy};
 
@@ -40,7 +48,7 @@ use super::form;
 use super::reader::Reader;
 use super::sign::{Sign, sign_by_sum, sign_by_totals, sum_of};
 use super::{Problem, ProblemKind, Subject};
-use crate::draft::{Draft, Occurrence};
+use crate::draft::{Draft, DraftSource, Occurrence};
 use crate::numbers::{bg, bt};
 use crate::values::VatCategory;
 
@@ -70,7 +78,7 @@ pub enum Calculation {
     /// An allowance or a charge: the amount it is taken of, times its
     /// percentage.
     AdjustmentAmount {
-        /// The amount it is taken of, without its sign.
+        /// The amount it is taken of; of a page without its sign.
         base: Decimal,
         /// Its percentage.
         percentage: Decimal,
@@ -99,6 +107,20 @@ pub enum Calculation {
     },
     /// The sum of the tax of every category.
     VatTotal,
+    /// The sum of the lines plus the charges, where nothing is taken off.
+    TotalWithoutVat {
+        /// The sum of the net amounts of the lines (BT-106).
+        lines: Decimal,
+        /// The sum of the charges (BT-108), zero without any.
+        charges: Decimal,
+    },
+    /// The total with VAT plus the rounding, where nothing is paid yet.
+    AmountDue {
+        /// The total with VAT (BT-112).
+        with_vat: Decimal,
+        /// The rounding amount (BT-114), zero without any.
+        rounding: Decimal,
+    },
     /// The total without VAT plus the total VAT.
     TotalWithVat {
         /// The total without VAT (BT-109).
@@ -190,8 +212,26 @@ const CALCULATION_PROBLEMS: [ProblemKind; 2] = [
 /// | a breakdown of an invoice without lines                | its taxable amount is not recalculated |
 /// | an allowance of 10 % of 200.00, written 20.00 or −20.00  | nothing |
 /// | a credit note with every amount negative                 | as for the invoice: the signs agree |
+/// | BT-106 100.00, BT-108 5.00, no BT-107 or one of zero, BT-109 100.00 | BT-109: 105.00 |
+/// | the same, BT-107 of 5.00                                 | nothing here: the conversion holds them against each other |
+/// | the same, an allowance or a charge without its sum       | nothing: the sum is what is missing |
+/// | an allowance of 5.00, BT-107 0.00, BT-109 95.00          | BT-107 alone: 5.00 |
+/// | BT-106, BT-107 or BT-108 named                           | nothing at BT-109 |
+/// | BT-109 or BT-110 named                                   | nothing at BT-112 |
+/// | BT-112 named                                             | nothing at BT-115 |
+/// | BT-112 119.00, BT-114 0.01, no BT-113 or one of zero, BT-115 119.00 | BT-115: 119.01 |
+/// | the same, BT-113 of 19.00                                | nothing here, as above |
+///
+/// Of a draft made from an e-invoice:
+///
+/// | Draft                                                    | Named |
+/// |----------------------------------------------------------|-------|
+/// | −2 × 10.00, BT-131 20.00                                 | BT-131: −20.00, as the conversion refuses nothing |
+/// | BT-107 −5.00 for an allowance of 5.00, BT-109 to match   | BT-107: 5.00 |
+/// | BT-107 that adds up with the other sign alone            | nothing: the conversion names it |
+/// | an allowance of 10 % of 100.00, stated as −10.00         | BT-92: 10.00 |
 #[must_use]
-pub fn recalculate(draft: &Draft, problems: &[Problem]) -> Vec<Difference> {
+pub fn recalculate(draft: &Draft, source: DraftSource, problems: &[Problem]) -> Vec<Difference> {
     let mut reader = Reader::new(draft);
     let mut found = Vec::new();
     let lines = reader.occurrences(bg::LINE, &[]);
@@ -203,14 +243,14 @@ pub fn recalculate(draft: &Draft, problems: &[Problem]) -> Vec<Difference> {
     for line in &line_places {
         line_net_amount(&mut reader, line, &mut found);
         for terms in [&LINE_ALLOWANCE, &LINE_CHARGE] {
-            adjustment_amounts(&mut reader, line, terms, &mut found);
+            adjustment_amounts(&mut reader, source, line, terms, &mut found);
         }
     }
     for terms in [&DOCUMENT_ALLOWANCE, &DOCUMENT_CHARGE] {
-        adjustment_amounts(&mut reader, &[], terms, &mut found);
+        adjustment_amounts(&mut reader, source, &[], terms, &mut found);
     }
 
-    document_sums(&mut reader, &line_places, &mut found);
+    document_sums(&mut reader, source, &line_places, &mut found);
 
     found.retain(|difference| !named_by_the_conversion(difference, problems));
     found
@@ -220,6 +260,7 @@ pub fn recalculate(draft: &Draft, problems: &[Problem]) -> Vec<Difference> {
 /// and tax of each VAT breakdown, and the total with VAT.
 fn document_sums(
     reader: &mut Reader<'_>,
+    source: DraftSource,
     line_places: &[Vec<Occurrence>],
     found: &mut Vec<Difference>,
 ) {
@@ -238,7 +279,7 @@ fn document_sums(
         );
     }
 
-    let allowance_sign = allowance_sign(reader);
+    let allowance_sign = allowance_sign(reader).of(source);
     let allowances = reader.occurrences(bg::ALLOWANCE, &[]);
     // Where the totals settle no sign for the allowances, the conversion
     // refuses them; nothing made of them is reckoned with, so that the same
@@ -246,7 +287,7 @@ fn document_sums(
     let allowance_parts = if allowance_sign == Sign::Unsettled {
         vec![None; allowances.len()]
     } else {
-        settled_allowances(reader, &allowances, allowance_sign)
+        settled_allowances(reader, source, &allowances, allowance_sign)
     };
     if !allowances.is_empty() {
         let sum = settled(
@@ -306,21 +347,81 @@ fn document_sums(
             found,
         );
     }
-    let with_vat = (|| {
-        let without_vat = amount(reader, bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[])?;
-        let vat = amount(reader, bt::INVOICE_TOTAL_VAT_AMOUNT, &[])?;
-        Some((
-            Calculation::TotalWithVat { without_vat, vat },
-            without_vat.checked_add(vat)?,
-        ))
-    })();
-    against(
-        reader,
-        bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
-        &[],
-        with_vat,
-        found,
+    total_without_vat(reader, &allowances, &charges, found);
+    let (without_vat, vat) = (
+        bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+        bt::INVOICE_TOTAL_VAT_AMOUNT,
     );
+    if !is_named(found, &[without_vat, vat]) {
+        let made = (|| {
+            let without_vat = amount(reader, without_vat, &[])?;
+            let vat = amount(reader, vat, &[])?;
+            let sum = without_vat.checked_add(vat)?;
+            Some((Calculation::TotalWithVat { without_vat, vat }, sum))
+        })();
+        against(reader, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], made, found);
+    }
+    amount_due(reader, found);
+}
+
+/// Whether one of these totals is named already: what is made of it says
+/// nothing of another.
+fn is_named(found: &[Difference], totals: &[u16]) -> bool {
+    found.iter().any(|named| totals.contains(&named.term))
+}
+
+/// A total the standard does not ask for: zero where the draft holds none.
+fn amount_or_zero(reader: &Reader<'_>, term: u16) -> Option<Decimal> {
+    match reader.peek(term, &[]) {
+        Some(_) => amount(reader, term, &[]),
+        None => Some(Decimal::ZERO),
+    }
+}
+
+/// The total without VAT where no allowance is taken off it. Where one is, the
+/// conversion holds the totals against each other to settle its sign, and names
+/// them itself.
+fn total_without_vat(
+    reader: &Reader<'_>,
+    allowances: &[usize],
+    charges: &[usize],
+    found: &mut Vec<Difference>,
+) {
+    let taken_off = bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL;
+    let added = bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL;
+    let lines = bt::SUM_OF_INVOICE_LINE_NET_AMOUNT;
+    let given = |term| reader.peek(term, &[]).is_some();
+    let sums_given =
+        (allowances.is_empty() || given(taken_off)) && (charges.is_empty() || given(added));
+    let nothing_taken_off = amount_or_zero(reader, taken_off).is_some_and(|sum| sum.is_zero());
+    if !sums_given || !nothing_taken_off || is_named(found, &[lines, taken_off, added]) {
+        return;
+    }
+    let made = (|| {
+        let lines = amount(reader, lines, &[])?;
+        let charges = amount_or_zero(reader, added)?;
+        let sum = lines.checked_add(charges)?;
+        Some((Calculation::TotalWithoutVat { lines, charges }, sum))
+    })();
+    let total = bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT;
+    against(reader, total, &[], made, found);
+}
+
+/// The amount due where nothing is paid; where something is, as
+/// [`total_without_vat`].
+fn amount_due(reader: &Reader<'_>, found: &mut Vec<Difference>) {
+    let with_vat = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
+    let nothing_paid = amount_or_zero(reader, bt::PAID_AMOUNT).is_some_and(|paid| paid.is_zero());
+    if !nothing_paid || is_named(found, &[with_vat]) {
+        return;
+    }
+    let made = (|| {
+        let with_vat = amount(reader, with_vat, &[])?;
+        let rounding = amount_or_zero(reader, bt::ROUNDING_AMOUNT)?;
+        let sum = with_vat.checked_add(rounding)?;
+        Some((Calculation::AmountDue { with_vat, rounding }, sum))
+    })();
+    against(reader, bt::AMOUNT_DUE_FOR_PAYMENT, &[], made, found);
 }
 
 /// Whether a problem of the conversion already names a calculation at the
@@ -438,21 +539,27 @@ fn line_net_amount(reader: &mut Reader<'_>, line: &[Occurrence], found: &mut Vec
 }
 
 /// Each allowance or charge at a place against the amount it is taken of
-/// and its percentage (PEPPOL-EN16931-R040). Compared without their signs:
-/// the conversion settles them, and a page prints what is taken off with a
-/// minus as often as without one.
+/// and its percentage (PEPPOL-EN16931-R040). Those of a page are compared
+/// without their signs: the conversion settles them, and a page prints what is
+/// taken off with a minus as often as without one. An e-invoice states both as
+/// they are meant.
 fn adjustment_amounts(
     reader: &mut Reader<'_>,
+    source: DraftSource,
     within: &[Occurrence],
     terms: &AdjustmentTerms,
     found: &mut Vec<Difference>,
 ) {
+    let as_compared = |value: Decimal| match source {
+        DraftSource::Pages => value.abs(),
+        DraftSource::Invoice => value,
+    };
     for index in reader.occurrences(terms.group, within) {
         let place = deeper(within, terms.group, index);
         let made = (|| {
             let base = amount(reader, terms.base, &place)?;
             let percentage = number(reader, terms.percentage, &place)?;
-            let base = base.abs();
+            let base = as_compared(base);
             let made = base.checked_mul(percentage)?.checked_div(HUNDRED)?;
             Some((Calculation::AdjustmentAmount { base, percentage }, made))
         })();
@@ -463,8 +570,8 @@ fn adjustment_amounts(
                 terms.amount,
                 &place,
                 calculation,
-                rounded(made).abs(),
-                written.abs(),
+                as_compared(rounded(made)),
+                as_compared(written),
                 found,
             );
         }
@@ -501,6 +608,7 @@ fn settled(value: Option<Decimal>, sign: Sign) -> Option<Decimal> {
 /// settles for them by their sum (BR-CO-11).
 fn settled_allowances(
     reader: &Reader<'_>,
+    source: DraftSource,
     occurrences: &[usize],
     total_sign: Sign,
 ) -> Vec<Option<Decimal>> {
@@ -518,7 +626,7 @@ fn settled_allowances(
         amount(reader, bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]),
         total_sign,
     );
-    let sign = sign_by_sum(sum, sum_of(written.iter().copied()));
+    let sign = sign_by_sum(source, sum, sum_of(written.iter().copied()));
     written
         .into_iter()
         .map(|value| settled(value, sign))
@@ -656,7 +764,7 @@ mod tests {
 
     use super::{Calculation, recalculate};
     use crate::conversion::{Problem, ProblemKind, Subject};
-    use crate::draft::{Draft, Entry, Occurrence, Origin};
+    use crate::draft::{Draft, DraftSource, Entry, Occurrence, Origin};
     use crate::numbers::{bg, bt};
 
     fn decimal(text: &str) -> Decimal {
@@ -686,7 +794,15 @@ mod tests {
 
     /// What is named: the term, the calculation and the calculated amount.
     fn named(entries: Vec<Entry>, problems: &[Problem]) -> Vec<(u16, Calculation, String)> {
-        recalculate(&Draft { entries }, problems)
+        named_of(entries, DraftSource::Pages, problems)
+    }
+
+    fn named_of(
+        entries: Vec<Entry>,
+        source: DraftSource,
+        problems: &[Problem],
+    ) -> Vec<(u16, Calculation, String)> {
+        recalculate(&Draft { entries }, source, problems)
             .into_iter()
             .map(|difference| {
                 (
@@ -774,6 +890,151 @@ mod tests {
                 "15.00".to_owned()
             )]
         );
+    }
+
+    /// The total without VAT and the amount due, of a page and of an e-invoice
+    /// alike, where nothing is taken off them.
+    #[test]
+    fn a_total_nothing_is_taken_off_is_held_against_its_parts() {
+        let without_vat = bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT;
+        let due = bt::AMOUNT_DUE_FOR_PAYMENT;
+        let net = [
+            (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, "100.00"),
+            (bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, "5.00"),
+            (without_vat, "100.00"),
+        ];
+        let gross = [
+            (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "119.00"),
+            (bt::ROUNDING_AMOUNT, "0.01"),
+            (due, "119.00"),
+        ];
+        let allowances = bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL;
+        let paid = bt::PAID_AMOUNT;
+        let of = |values: &[(u16, &str)], more: &[Entry]| {
+            let values = values.iter().map(|(term, text)| value(*term, &[], text));
+            let entries: Vec<Entry> = values.chain(more.iter().cloned()).collect();
+            let page = named_of(entries.clone(), DraftSource::Pages, &[]);
+            assert_eq!(page, named_of(entries, DraftSource::Invoice, &[]));
+            page
+        };
+        let none = Vec::new();
+        let net_differs = vec![(
+            without_vat,
+            Calculation::TotalWithoutVat {
+                lines: decimal("100.00"),
+                charges: decimal("5.00"),
+            },
+            "105.00".to_owned(),
+        )];
+        let due_differs = vec![(
+            due,
+            Calculation::AmountDue {
+                with_vat: decimal("119.00"),
+                rounding: decimal("0.01"),
+            },
+            "119.01".to_owned(),
+        )];
+        assert_eq!(of(&net, &[]), net_differs);
+        assert_eq!(of(&gross, &[]), due_differs);
+        for zero in ["0", "0.00"] {
+            assert_eq!(of(&net, &[value(allowances, &[], zero)]), net_differs);
+            assert_eq!(of(&gross, &[value(paid, &[], zero)]), due_differs);
+        }
+        // Something taken off, or what is no amount.
+        for text in ["5.00", "abc"] {
+            assert_eq!(of(&net, &[value(allowances, &[], text)]), none);
+            assert_eq!(of(&gross, &[value(paid, &[], text)]), none);
+        }
+        // They add up, with the other parts or without.
+        let right = |mut values: [(u16, &'static str); 3], total| {
+            values[2].1 = total;
+            values
+        };
+        assert_eq!(of(&right(net, "105"), &[]), none);
+        assert_eq!(of(&right(gross, "119.01"), &[]), none);
+        assert_eq!(of(&[net[0], net[2]], &[]), none);
+        assert_eq!(of(&[gross[0], gross[2]], &[]), none);
+        // A part missing that the sum is made of.
+        assert_eq!(of(&net[1..], &[]), none);
+        assert_eq!(of(&gross[1..], &[]), none);
+        let allowance = value(
+            bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+            &[at(bg::ALLOWANCE, 0)],
+            "5.00",
+        );
+        assert_eq!(of(&net, &[allowance]), none);
+        let charge = value(
+            bt::DOCUMENT_LEVEL_CHARGE_AMOUNT,
+            &[at(bg::CHARGE, 0)],
+            "5.00",
+        );
+        assert_eq!(of(&[net[0], (without_vat, "105.00")], &[charge]), none);
+    }
+
+    /// A wrong part is named alone: the totals made of it may be right, and are
+    /// held against their parts again once it is put right.
+    #[test]
+    fn a_total_is_not_held_against_a_part_that_is_named() {
+        let terms = |entries: Vec<Entry>| -> Vec<u16> {
+            named(entries, &[])
+                .into_iter()
+                .map(|(term, ..)| term)
+                .collect()
+        };
+        let sum_of_lines = bt::SUM_OF_INVOICE_LINE_NET_AMOUNT;
+        let allowances = bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL;
+        let charges = bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL;
+        let without_vat = bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT;
+        let vat = bt::INVOICE_TOTAL_VAT_AMOUNT;
+        let with_vat = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
+        let due = bt::AMOUNT_DUE_FOR_PAYMENT;
+        let top = |values: &[(u16, &str)]| -> Vec<Entry> {
+            let values = values.iter();
+            values.map(|(term, text)| value(*term, &[], text)).collect()
+        };
+        let beside = |more: Vec<Entry>, values: &[(u16, &str)]| [more, top(values)].concat();
+        let allowance = vec![value(
+            bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+            &[at(bg::ALLOWANCE, 0)],
+            "5.00",
+        )];
+        let charge = vec![value(
+            bt::DOCUMENT_LEVEL_CHARGE_AMOUNT,
+            &[at(bg::CHARGE, 0)],
+            "5.00",
+        )];
+        let of_allowance = [
+            (sum_of_lines, "100"),
+            (allowances, "0"),
+            (without_vat, "95"),
+        ];
+        assert_eq!(terms(beside(allowance, &of_allowance)), [allowances]);
+        let of_charge = [(sum_of_lines, "100"), (charges, "0"), (without_vat, "105")];
+        assert_eq!(terms(beside(charge, &of_charge)), [charges]);
+        let of_lines = [(sum_of_lines, "100"), (without_vat, "95")];
+        let lines = line(0, "1", "95", "95");
+        assert_eq!(terms(beside(lines.clone(), &of_lines)), [sum_of_lines]);
+        // The part put right, the total is held against it again.
+        let right = [(sum_of_lines, "95"), (without_vat, "100")];
+        assert_eq!(terms(beside(lines, &right)), [without_vat]);
+        // The same of the totals above it.
+        let net = (without_vat, "90");
+        let tax = (vat, "19");
+        let gross = (with_vat, "119");
+        assert_eq!(
+            terms(top(&[(sum_of_lines, "100"), net, tax, gross])),
+            [without_vat]
+        );
+        assert_eq!(
+            terms(top(&[
+                (without_vat, "100"),
+                tax,
+                (with_vat, "120"),
+                (due, "119")
+            ])),
+            [with_vat]
+        );
+        assert_eq!(terms(top(&[gross, (due, "120")])), [due]);
     }
 
     #[test]
@@ -889,6 +1150,51 @@ mod tests {
         entries
     }
 
+    // The table of a draft made from an e-invoice, row by row.
+    #[test]
+    fn no_sign_of_an_e_invoice_is_taken_otherwise() {
+        let of = |entries| -> Vec<(u16, String)> {
+            named_of(entries, DraftSource::Invoice, &[])
+                .into_iter()
+                .map(|(term, _, calculated)| (term, calculated))
+                .collect()
+        };
+        assert_eq!(
+            of(line(0, "-2", "10.00", "20.00")),
+            [(bt::INVOICE_LINE_NET_AMOUNT, "-20.00".to_owned())]
+        );
+        let allowed = |sum: &str, without_vat: &str| {
+            let place = [at(bg::ALLOWANCE, 0)];
+            vec![
+                value(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], "100.00"),
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &place, "5.00"),
+                value(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[], sum),
+                value(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], without_vat),
+            ]
+        };
+        assert_eq!(of(allowed("5.00", "95.00")), []);
+        assert_eq!(
+            of(allowed("-5.00", "105.00")),
+            [(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "5.00".to_owned())]
+        );
+        assert_eq!(of(allowed("-5.00", "95.00")), []);
+        let taken_of = |base: &str, amount: &str| {
+            let place = [at(bg::ALLOWANCE, 0)];
+            vec![
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT, &place, base),
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE, &place, "10"),
+                value(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &place, amount),
+            ]
+        };
+        assert_eq!(of(taken_of("100.00", "10.00")), []);
+        assert_eq!(of(taken_of("-100.00", "-10.00")), []);
+        assert_eq!(
+            of(taken_of("100.00", "-10.00")),
+            [(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, "10.00".to_owned())]
+        );
+        assert_eq!(named(taken_of("100.00", "-10.00"), &[]), []);
+    }
+
     #[test]
     fn the_taxable_amount_of_a_category_is_the_sum_of_its_lines() {
         assert_eq!(named(two_categories("50.00", Some("Z")), &[]), []);
@@ -896,6 +1202,7 @@ mod tests {
             &Draft {
                 entries: two_categories("40.00", Some("Z")),
             },
+            DraftSource::Pages,
             &[],
         );
         assert_eq!(found.len(), 1);

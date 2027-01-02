@@ -14,10 +14,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, FormPart, GROUPS,
-    Group, Location, Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, form_rank,
-    group_by_number, group_chain, group_id, stands_at, term_by_number,
+    Group, Location, Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, bg, bt,
+    form_rank, group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
+use doc2einvoice_syntax::Untaken;
 use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -28,13 +29,17 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, GroupAt, NamedGroup, NamedPlace, Slot, Standing};
+use super::files::{Becomes, FileOf, MissingFile, files_of};
 use super::history::{Did, History, Step};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
 };
-use super::numbering::{Named, Numbering, OccurrenceId, counted};
-use super::session::Held;
+use super::numbering::{IdPath, Named, Numbering, OccurrenceId, Uncounted, counted};
+use super::saved_history::HistoryDropped;
+use super::session::{BackupLacks, Held};
+use super::source::InvoiceSource;
+use crate::checking::embedded::EmbeddedNote;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
 use crate::file::FileRefusal;
@@ -56,12 +61,30 @@ pub enum DraftOutcome {
         /// Why not.
         refusal: DraftRefusal,
     },
+    /// An e-invoice is embedded in the PDF. Nothing is drafted yet: the user is
+    /// asked whether to check it, or to make a draft of it or of the printed
+    /// text.
+    #[serde(rename_all = "camelCase")]
+    HoldsInvoice {
+        /// What names the request in the answer; the path stays in the core.
+        #[ts(type = "number")]
+        asked: u64,
+        /// The name of the PDF, without its directory.
+        name: String,
+        /// Why no draft can be made of the e-invoice; none where one can.
+        invoice_refused: Option<DraftRefusal>,
+        /// Why none can be made of the printed text, as of a scan; none where
+        /// one can.
+        pages_refused: Option<DraftRefusal>,
+    },
     /// A draft held was opened from the file, or saved to it. It is not read
     /// again: the window shows that draft.
     Open {
         /// The identifier of that draft.
         #[ts(type = "number")]
         id: u64,
+        /// How it stands to what was asked for.
+        version: OpenVersion,
     },
     /// The file of an entry of the files opened last is no longer there, or
     /// the entry is not in the list. Nothing was read, and the drafts held
@@ -96,6 +119,38 @@ pub struct LockHolder {
     /// When it was opened there, in seconds since 1970.
     #[ts(type = "number")]
     pub opened: u64,
+}
+
+/// How a draft that is open stands to the version of its e-invoice a draft was
+/// asked of, and to the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OpenVersion {
+    /// It was made of the version asked for, or stands for its file alone.
+    Same,
+    /// The file has changed since the draft was made, and holds what was asked
+    /// for.
+    DraftEarlier,
+    /// The file has changed since it was checked, and holds what the draft was
+    /// made of.
+    CheckEarlier,
+    /// The two differ, and the file holds neither or cannot be read.
+    Differs,
+}
+
+/// What the user answered to a PDF an e-invoice is embedded in, beside having
+/// it checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HoldsInvoiceDraft {
+    /// Make a draft of the e-invoice.
+    Invoice,
+    /// Make a draft of the printed text.
+    Pages,
+    /// Do not open it.
+    Cancel,
 }
 
 /// What the user answered to a draft file open in another window.
@@ -161,6 +216,16 @@ pub enum DraftRefusal {
     /// cannot be read, or the PDF in it is not the one the draft was read
     /// from.
     DamagedDraftFile,
+    /// The file is a draft file, but a part of it is larger than that is read.
+    #[serde(rename_all = "camelCase")]
+    PartTooLarge {
+        /// The largest size that part is read, in bytes.
+        #[ts(type = "number")]
+        limit_bytes: u64,
+    },
+    /// The e-invoice states more values, or longer ones, than a draft is made
+    /// of.
+    InvoiceTooLarge,
     /// Reading failed for a reason that lies in the program, not in the
     /// file: the work ended without an answer.
     Internal,
@@ -243,8 +308,8 @@ pub struct InvoiceDraft {
     pub group_problems: Vec<GroupProblem>,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
-    /// Whether the pages can be drawn: the file was read for drawing as well.
-    pub pages_drawable: bool,
+    /// Whether there is a PDF beside the draft, and whether its pages are shown.
+    pub pdf: PdfKind,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
     /// The history of the draft: its steps in their order and the marker.
@@ -254,10 +319,273 @@ pub struct InvoiceDraft {
     pub saved_name: Option<String>,
     /// Whether the draft was opened read-only: saving asks for a new file.
     pub read_only: bool,
+    /// What became of its history in its draft file, where that is not kept
+    /// there or was not taken up.
+    pub history_note: Option<HistoryNote>,
+    /// What the PDF embeds in the way of an invoice that is not checked: the
+    /// draft was made of the printed text.
+    pub embedded_note: Option<EmbeddedNote>,
+    /// The e-invoice the draft was made from, with what the draft does not hold
+    /// of it; none for one read from printed pages.
+    pub made_from_invoice: Option<InvoiceSourceView>,
     /// The tax law of the draft: the one chosen, the country found, which law
     /// is checked, and if none is, why: the interface says so, as a draft
     /// checked against no tax law may lack what one demands.
     pub tax_law: TaxLawView,
+}
+
+/// The PDF beside a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PdfKind {
+    /// There is none: the draft was made from an e-invoice in a file of its own.
+    None,
+    /// There is one whose pages cannot be drawn.
+    Undrawable,
+    /// Its pages are shown.
+    Drawable,
+}
+
+impl PdfKind {
+    fn of(held: &Held) -> Self {
+        match (held.source.pdf(), &held.original) {
+            (None, _) => Self::None,
+            (Some(_), None) => Self::Undrawable,
+            (Some(_), Some(_)) => Self::Drawable,
+        }
+    }
+}
+
+/// What a draft does not hold of the e-invoice it was made from, for the user to
+/// know of. The list of the values left out is asked for by itself
+/// ([`UntakenList`]), as the draft is described after every change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvoiceSourceView {
+    /// The files attached to it that the export lacks, each by its name.
+    pub attachments: Vec<String>,
+    /// The files that belong to a supporting document of the draft, whether they
+    /// go into the export or not.
+    pub document_files: Vec<DocumentFileView>,
+    /// How many other values are not in the draft.
+    pub others: usize,
+    /// The specification it says it follows (BT-24), where the invoice written
+    /// names another.
+    pub specification: Option<String>,
+    /// Whether it says it is a test.
+    pub test: bool,
+    /// The lines of the draft other lines of it are parts of, by the identifiers
+    /// the e-invoice gives them: they hold the amounts of these already.
+    pub grouping_lines: Vec<String>,
+}
+
+impl InvoiceSourceView {
+    fn of(invoice: &InvoiceSource, held: &Held) -> Self {
+        let files = files_of(invoice, held);
+        let missing = |each: &&FileOf<'_>| matches!(each.becomes, Becomes::Missing(_));
+        Self {
+            attachments: files
+                .iter()
+                .filter(missing)
+                .map(|each| listed_text(each.file.called()))
+                .collect(),
+            document_files: files.iter().filter_map(DocumentFileView::of).collect(),
+            others: left_out(invoice, &files)
+                .filter(|(each, of)| {
+                    !each.is_test_mark()
+                        && !each.names_whole_line()
+                        && !of.is_some_and(|of| matches!(of.becomes, Becomes::Missing(_)))
+                })
+                .count(),
+            specification: invoice
+                .specification_replaced(held.profile)
+                .map(str::to_owned),
+            test: invoice.is_test(),
+            grouping_lines: grouping_lines(invoice, held),
+        }
+    }
+}
+
+/// A file that belongs to a supporting document of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DocumentFileView {
+    /// Which supporting document, counted from zero as the draft has them now.
+    pub document: usize,
+    /// What the file is called.
+    pub name: String,
+    /// Why it does not go into the export; none where it does.
+    pub missing: Option<MissingFile>,
+}
+
+impl DocumentFileView {
+    fn of(each: &FileOf<'_>) -> Option<Self> {
+        Some(Self {
+            document: each.document?,
+            name: listed_text(each.file.called()),
+            missing: match &each.becomes {
+                Becomes::Missing(reason) => Some(reason.clone()),
+                Becomes::Exported | Becomes::Deleted => None,
+            },
+        })
+    }
+}
+
+/// The values of an e-invoice that are neither in its draft nor in the export,
+/// each with the file it is or says something of.
+///
+/// | The value                                  | Left out                     |
+/// |--------------------------------------------|------------------------------|
+/// | of no file                                 | yes                          |
+/// | a file that is missing, or said of it      | yes                          |
+/// | a file that goes into the export, its kind | no                           |
+/// | anything else said of that one             | yes: the export says no more |
+/// | a file deleted with its document, or said  | no: the user took it out     |
+/// | of it                                      |                              |
+fn left_out<'a>(
+    invoice: &'a InvoiceSource,
+    files: &'a [FileOf<'a>],
+) -> impl Iterator<Item = (&'a Untaken, Option<&'a FileOf<'a>>)> {
+    invoice.untaken.iter().filter_map(|each| {
+        let of = files.iter().find(|of| {
+            let said = each.place.strip_prefix(of.file.place.as_str());
+            said.is_some_and(|said| said.is_empty() || said.starts_with("/@"))
+        });
+        let Some(of) = of else {
+            return Some((each, None));
+        };
+        let FileOf { file, becomes, .. } = of;
+        let exported = each.place == file.place || file.states_kind_at(&each.place);
+        let gone = match becomes {
+            Becomes::Deleted => true,
+            Becomes::Exported => exported,
+            Becomes::Missing(_) => false,
+        };
+        (!gone).then_some((each, Some(of)))
+    })
+}
+
+/// The lines that hold the amounts of others, each once, by the identifiers the
+/// e-invoice gives them, as long as both stand in the draft. A line is known by
+/// the identifier read there (BT-126), which its draft file keeps as well,
+/// whatever became of the history.
+///
+/// | The draft                                      | Named |
+/// |------------------------------------------------|-------|
+/// | has the line and one of its parts              | yes   |
+/// | the same, the identifier of either edited      | yes, by the one of the e-invoice |
+/// | the line deleted, or all its parts             | no    |
+/// | the same, saved and opened again               | the same |
+fn grouping_lines(invoice: &InvoiceSource, held: &Held) -> Vec<String> {
+    if invoice.parts().is_empty() {
+        return Vec::new();
+    }
+    let lines: BTreeSet<Occurrence> = held
+        .draft
+        .entries
+        .iter()
+        .map(|entry| &entry.within)
+        .chain(held.added.iter().map(|slot| &slot.within))
+        .filter_map(|within| within.first().copied())
+        .filter(|first| first.group == bg::LINE)
+        .collect();
+    let as_read = |line: Occurrence| {
+        let place = Slot {
+            term: bt::INVOICE_LINE_IDENTIFIER,
+            within: vec![line],
+        };
+        let read = held.read.get(&place).into_iter().flatten().next();
+        let now = || {
+            let mut entries = held.draft.entries.iter();
+            entries.find(|entry| entry.term == place.term && entry.within == place.within)
+        };
+        read.or_else(now).map(|entry| entry.text.as_str())
+    };
+    let standing: BTreeSet<&str> = lines.into_iter().filter_map(as_read).collect();
+    let mut named = BTreeSet::new();
+    invoice
+        .parts()
+        .iter()
+        .filter(|part| standing.contains(&*part.line) && standing.contains(&*part.whole))
+        .filter(|part| named.insert(&part.whole))
+        .map(|part| part.whole.clone())
+        .collect()
+}
+
+/// The most characters a value left out is listed with: what is longer is no
+/// value to look through, such as a file packed into a text.
+const LONGEST_LISTED: usize = 300;
+
+/// What stands for the rest of a text cut short.
+const CUT: char = '…';
+
+/// A text as it is listed, cut short where it is longer than
+/// [`LONGEST_LISTED`].
+pub(super) fn listed_text(text: &str) -> String {
+    match text.char_indices().nth(LONGEST_LISTED) {
+        Some((end, _)) => format!("{}{CUT}", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+/// The most values left out that are listed: more could not be looked through,
+/// and a table of them would hold up the window.
+pub const MOST_UNTAKEN_LISTED: usize = 500;
+
+/// The values of an e-invoice that are not in its draft.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UntakenList {
+    /// The first [`MOST_UNTAKEN_LISTED`], in the order of the document.
+    pub listed: Vec<UntakenView>,
+    /// How many more there are.
+    pub more: usize,
+}
+
+/// One value of an e-invoice that is not in its draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UntakenView {
+    /// Where it stands, as the findings of a check name a place.
+    pub place: String,
+    /// The value, cut short where it is long; of an attached file its name.
+    pub text: String,
+    /// Of an attached file, why the export lacks it.
+    pub missing: Option<MissingFile>,
+}
+
+impl UntakenList {
+    /// The list of the e-invoice a draft was made from, as the draft stands.
+    #[must_use]
+    pub fn of(invoice: &InvoiceSource, held: &Held) -> Self {
+        let files = files_of(invoice, held);
+        let mut left = left_out(invoice, &files);
+        let listed = left
+            .by_ref()
+            .take(MOST_UNTAKEN_LISTED)
+            .map(|(each, of)| {
+                // The file itself, not what is said of it.
+                let itself = of.filter(|of| of.file.place == each.place);
+                UntakenView {
+                    place: each.place.clone(),
+                    text: listed_text(itself.map_or(&each.text, |of| of.file.called())),
+                    missing: match itself.map(|of| &of.becomes) {
+                        Some(Becomes::Missing(reason)) => Some(reason.clone()),
+                        _ => None,
+                    },
+                }
+            })
+            .collect();
+        Self {
+            listed,
+            more: left.count(),
+        }
+    }
 }
 
 /// What the view shows of a draft beside what its judgement demands: the
@@ -436,6 +764,21 @@ impl Asked {
     }
 }
 
+/// Notes at each place whose value the pages show otherwise than the e-invoice
+/// that they do, as long as the value of the e-invoice stands.
+fn add_page_differences(slots: &mut BTreeMap<Slot, DraftSlot>, held: &Held) {
+    for difference in held.page_differences.iter() {
+        // Found by its value, as the account it stood in may have moved.
+        let standing = held.draft.entries.iter().find(|entry| {
+            entry.term == difference.stated.term && difference.still_stated_by(&entry.text)
+        });
+        if let Some(entry) = standing {
+            slot_at(slots, entry.term, &entry.within).page_difference =
+                Some(PageDifferenceView::of(entry, &difference.printed));
+        }
+    }
+}
+
 impl InvoiceDraft {
     /// The view of a draft held, with what the conversion made of it.
     ///
@@ -480,6 +823,7 @@ impl InvoiceDraft {
                 .hints
                 .push(HintView::of(difference));
         }
+        add_page_differences(&mut slots, held);
         let mut group_problems = Vec::new();
         match judged.converted() {
             Converted::Invoice(conversion) => {
@@ -541,7 +885,7 @@ impl InvoiceDraft {
             kept,
             group_problems,
             pages: held.pages.clone(),
-            pages_drawable: held.original.is_some(),
+            pdf: PdfKind::of(held),
             unsaved: held.unsaved(),
             history: HistoryView::of(&held.history, &numbering),
             saved_name: held
@@ -550,6 +894,12 @@ impl InvoiceDraft {
                 .and_then(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned()),
             read_only: held.read_only,
+            history_note: HistoryNote::of(held),
+            embedded_note: held.embedded.clone(),
+            made_from_invoice: held
+                .source
+                .invoice()
+                .map(|invoice| InvoiceSourceView::of(invoice, held)),
             tax_law: asked.law.clone(),
         };
         draft.identified(&numbering)
@@ -622,24 +972,114 @@ pub struct HistoryView {
     /// made; those after it are not.
     #[ts(type = "number")]
     pub marker: usize,
+    /// The folders the steps lie in, in the order they were made. The steps of
+    /// each follow one another, those of the folders in it among them.
+    pub folders: Vec<FolderView>,
     /// Whether an action on the history can be taken back.
     pub can_back: bool,
     /// Whether an action taken back can be done again.
     pub can_on: bool,
 }
 
+/// A folder of steps of the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderView {
+    /// What names the folder in its history.
+    #[ts(type = "number")]
+    pub id: u64,
+    /// Its name.
+    pub name: String,
+    /// The folder it lies in; none for one that lies in no other.
+    #[ts(type = "number | null")]
+    pub parent: Option<u64>,
+}
+
 impl HistoryView {
-    fn of(history: &History, numbering: &Numbering) -> Self {
+    /// The history as the interface is told of it.
+    #[must_use]
+    pub fn of(history: &History, numbering: &Numbering) -> Self {
         let (can_back, can_on) = history.can_go();
+        let uncounted = history.uncounted(numbering);
         Self {
             steps: history
                 .steps()
                 .iter()
-                .map(|step| StepView::of(step, history.has_failed(step.id)).identified(numbering))
+                .map(|step| {
+                    let failed = history.failure(step.id).map(EditRefusal::from);
+                    StepView::of(step, failed).told(step, numbering, &uncounted)
+                })
                 .collect(),
             marker: history.marker(),
+            folders: history
+                .folders()
+                .iter()
+                .map(|folder| FolderView {
+                    id: folder.id,
+                    name: folder.name.clone(),
+                    parent: folder.parent,
+                })
+                .collect(),
             can_back,
             can_on,
+        }
+    }
+}
+
+/// What became of the history of a draft in its draft file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryNote {
+    /// The file keeps one that is damaged, or larger than one is read: it was
+    /// not taken up.
+    Damaged,
+    /// The file keeps one a later version of the program wrote: it was not
+    /// taken up.
+    Newer,
+    /// The file keeps one that does not lead to the values saved: it was not
+    /// taken up.
+    Differs,
+    /// Its own was too large for the file and left out when it was saved last.
+    LeftOut,
+    /// Its own was too large for the automatic backup and left out of it.
+    BackupLeftOut,
+    /// The draft itself is too large for the automatic backup: none is written.
+    NoBackup,
+}
+
+impl HistoryNote {
+    /// What is to be said of the history of a draft held.
+    ///
+    /// | Not taken up on opening | Left out as too large | Said                |
+    /// |-------------------------|-----------------------|---------------------|
+    /// | no                      | no                    | nothing             |
+    /// | no                      | of the file, or both  | left out            |
+    /// | no                      | of the backup alone   | backup left out     |
+    /// | no                      | the same, nothing     | nothing: no backup  |
+    /// |                         | unsaved any more      | is kept             |
+    /// | no                      | any, no step any more | nothing: there is   |
+    /// |                         |                       | none to be left out |
+    /// | damaged, too large      | any                   | damaged             |
+    /// | newer                   | any                   | newer               |
+    /// | differs                 | any                   | differs             |
+    ///
+    /// A draft too large for the backup itself is told before what was left out
+    /// of it, also without a history, as long as anything is unsaved.
+    #[must_use]
+    pub fn of(held: &Held) -> Option<Self> {
+        match held.history_unread {
+            Some(HistoryDropped::Damaged | HistoryDropped::TooLarge) => Some(Self::Damaged),
+            Some(HistoryDropped::Newer { .. }) => Some(Self::Newer),
+            Some(HistoryDropped::Differs) => Some(Self::Differs),
+            None if held.backup_lacks == BackupLacks::Draft && held.unsaved() => {
+                Some(Self::NoBackup)
+            }
+            None if held.history.steps().is_empty() => None,
+            None if held.history_left_out => Some(Self::LeftOut),
+            None => (held.backup_lacks == BackupLacks::History && held.unsaved())
+                .then_some(Self::BackupLeftOut),
         }
     }
 }
@@ -652,12 +1092,22 @@ pub struct StepView {
     /// What names the step in its history.
     #[ts(type = "number")]
     pub id: u64,
+    /// The name the user gave it; none where it is named by what it did.
+    pub name: Option<String>,
+    /// The innermost folder it lies in; none for one outside every folder.
+    #[ts(type = "number | null")]
+    pub folder: Option<u64>,
     /// What was done.
     pub kind: StepKind,
     /// The place it was done at: the one changed, the first of those added
     /// together; none for an occurrence discarded, and for a change of the
     /// whole draft.
     pub place: Option<PlaceAt>,
+    /// The place shown in the stead of that one, where that is in an
+    /// occurrence that is not there now, as its step is not made: the field to
+    /// lead to, if the invoice demands it. None where the place is there, or
+    /// was deleted.
+    pub in_stead: Option<PlaceAt>,
     /// The groups the change concerns, outermost first: those the place
     /// stands in, or the occurrence discarded; empty for a term of the
     /// invoice itself and for the whole draft. An occurrence is named by the
@@ -675,9 +1125,9 @@ pub struct StepView {
     /// Whether it is left out of the draft though it stands before the
     /// marker.
     pub suppressed: bool,
-    /// Whether it could not be made where it stands: its place does not
-    /// exist there.
-    pub failed: bool,
+    /// Why it could not be made where it stands, as where its place does not
+    /// exist there; none where it could, or was not to be made.
+    pub failed: Option<EditRefusal>,
 }
 
 /// What a change of a draft did.
@@ -704,16 +1154,33 @@ pub enum StepKind {
 }
 
 impl StepView {
-    /// The step with the occurrences it names as they are counted now.
-    fn identified(mut self, numbering: &Numbering) -> Self {
+    /// The step with the occurrences it names by their own identifiers, and in
+    /// its path by the number shown for each ([`Numbering::told`]). Its place
+    /// is that of the first it stands at, and its path leads there, or part of
+    /// the way for several places added together.
+    fn told(mut self, step: &Step, numbering: &Numbering, uncounted: &Uncounted) -> Self {
+        let Some(at) = step.at().first() else {
+            return self;
+        };
         if let Some(place) = &mut self.place {
-            place.identify(numbering);
+            place.within = told_within(at, numbering, uncounted);
+            let number = place.number;
+            self.in_stead = numbering.in_stead_of(at).map(|within| PlaceAt {
+                number,
+                within: within
+                    .into_iter()
+                    .map(|(at, id)| GroupOccurrence {
+                        id: Some(id),
+                        ..GroupOccurrence::from(at)
+                    })
+                    .collect(),
+            });
         }
-        let named: Vec<Occurrence> = self.path.iter().filter_map(GroupStep::occurrence).collect();
-        identify_steps(&mut self.path, |within| numbering.ids_also_gone(within));
         let repeating = self.path.iter_mut().filter(|step| step.index.is_some());
-        for (step, shown) in repeating.zip(numbering.shown(&named)) {
-            step.index = Some(shown.index);
+        let told = at.iter().zip(numbering.told(at, uncounted));
+        for (step, ((_, id), (_, shown))) in repeating.zip(told) {
+            step.id = Some(*id);
+            step.index = Some(shown);
         }
         self
     }
@@ -729,11 +1196,14 @@ impl StepView {
     /// |                               |                | them stand in        |          |
     /// | a group discarded             | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
-    fn of(step: &Step, failed: bool) -> Self {
+    fn of(step: &Step, failed: Option<EditRefusal>) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
             id: step.id,
+            name: step.name.clone(),
+            folder: step.folder,
             kind,
             place: Some(PlaceAt::of(slot)),
+            in_stead: None,
             path: path_of(slot.term, &slot.within),
             term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
             value: step.value().map(str::to_owned),
@@ -743,8 +1213,11 @@ impl StepView {
         };
         let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
             id: step.id,
+            name: step.name.clone(),
+            folder: step.folder,
             kind,
             place: None,
+            in_stead: None,
             path,
             term: None,
             value: None,
@@ -908,6 +1381,9 @@ pub struct DraftSlot {
     /// recalculation found it: hints, which never keep the draft from
     /// becoming an invoice.
     pub hints: Vec<HintView>,
+    /// What the pages show otherwise than the e-invoice the draft was made
+    /// from, as long as its value stands here: a hint as well.
+    pub page_difference: Option<PageDifferenceView>,
     /// Whether the form offers the place whatever stands there: a field of
     /// the address of the seller or of the buyer. Set by the core alone; an
     /// offered place that nothing demands is no problem while it is empty.
@@ -981,6 +1457,7 @@ impl DraftSlot {
             problems: Vec::new(),
             adjustment: None,
             hints: Vec::new(),
+            page_difference: None,
             offered: false,
             demanded_by: Vec::new(),
             removal: RemovalKind::Deletes,
@@ -1131,6 +1608,8 @@ pub enum ProblemKindView {
     Conflict,
     /// The value is empty or only spaces.
     Blank,
+    /// The value holds a character no e-invoice can hold.
+    ForbiddenCharacter,
     /// The text is not a day in the form a draft writes.
     NotADate,
     /// The text is not a number in the form a draft writes.
@@ -1180,6 +1659,7 @@ impl From<ProblemKind> for ProblemKindView {
             ProblemKind::Missing => Self::Missing,
             ProblemKind::Conflict => Self::Conflict,
             ProblemKind::Blank => Self::Blank,
+            ProblemKind::ForbiddenCharacter => Self::ForbiddenCharacter,
             ProblemKind::NotADate => Self::NotADate,
             ProblemKind::NotANumber => Self::NotANumber,
             ProblemKind::TooManyDecimals => Self::TooManyDecimals,
@@ -1249,6 +1729,29 @@ impl HintView {
     }
 }
 
+/// A value of an e-invoice that the pages it is embedded in show otherwise.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PageDifferenceView {
+    /// The value of the e-invoice, as the draft holds it.
+    pub stated: String,
+    /// What was read on the page.
+    pub printed: String,
+    /// Where it stands there, if that is known.
+    pub location: Option<PageLocation>,
+}
+
+impl PageDifferenceView {
+    fn of(stated: &Entry, printed: &Entry) -> Self {
+        Self {
+            stated: stated.text.clone(),
+            printed: printed.text.clone(),
+            location: printed.location.as_ref().map(PageLocation::of),
+        }
+    }
+}
+
 /// What an amount was recalculated as, with the parts a hint names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -1299,6 +1802,21 @@ pub enum CalculationView {
     },
     /// The sum of the tax of every category.
     VatTotal,
+    /// The sum of the lines plus the charges, where nothing is taken off.
+    TotalWithoutVat {
+        /// The sum of the net amounts of the lines.
+        lines: String,
+        /// The sum of the charges, zero without any.
+        charges: String,
+    },
+    /// The total with VAT plus the rounding, where nothing is paid yet.
+    AmountDue {
+        /// The total with VAT.
+        #[serde(rename = "withVat")]
+        with_vat: String,
+        /// The rounding amount, zero without any.
+        rounding: String,
+    },
     /// The total without VAT plus the total VAT.
     TotalWithVat {
         /// The total without VAT.
@@ -1341,6 +1859,14 @@ impl CalculationView {
                 rate: rate.to_string(),
             },
             Calculation::VatTotal => Self::VatTotal,
+            Calculation::TotalWithoutVat { lines, charges } => Self::TotalWithoutVat {
+                lines: lines.to_string(),
+                charges: charges.to_string(),
+            },
+            Calculation::AmountDue { with_vat, rounding } => Self::AmountDue {
+                with_vat: with_vat.to_string(),
+                rounding: rounding.to_string(),
+            },
             Calculation::TotalWithVat { without_vat, vat } => Self::TotalWithVat {
                 without_vat: without_vat.to_string(),
                 vat: vat.to_string(),
@@ -1384,10 +1910,18 @@ pub enum SaveOutcome {
     /// since the draft was opened from it or saved to it last; nothing was
     /// written. Saving over it is asked for anew.
     ChangedElsewhere,
+    /// The draft file keeps a history that was not taken up when the draft was
+    /// opened: saving over the file loses it. Nothing was written; saving over
+    /// it is asked for anew.
+    LosesHistory,
+    /// Whether the history goes into the file is to be asked first; nothing
+    /// was written, and no file was asked for.
+    AsksHistory,
     /// The user closed the file dialog without choosing a file.
     Cancelled,
-    /// The draft named is not held any more: its tab was closed. Nothing
-    /// was written.
+    /// The draft named is not held any more: its tab was closed. Closed
+    /// before the file was written, nothing was written; closed meanwhile,
+    /// the file is written whole, as the draft was when saving was asked for.
     Closed,
     /// The draft could not be saved; what is on the disk is as it was.
     Failed {
@@ -1404,6 +1938,8 @@ pub enum SaveFailure {
     /// The file could not be written, as where the folder may not be
     /// written to or the disk is full.
     Unwritable,
+    /// The draft holds more than a draft file is opened with again.
+    TooLarge,
     /// Another draft held was opened from the file or saved to it last: two
     /// tabs would hold one file.
     OpenElsewhere,
@@ -1426,21 +1962,39 @@ pub struct MovedView {
     pub places: Vec<PlaceAt>,
 }
 
+/// The occurrences of a path as the interface is given those of a step.
+fn told_within(
+    path: &IdPath,
+    numbering: &Numbering,
+    uncounted: &Uncounted,
+) -> Vec<GroupOccurrence> {
+    path.iter()
+        .zip(numbering.told(path, uncounted))
+        .map(|((_, id), (at, _))| GroupOccurrence {
+            id: Some(*id),
+            ..GroupOccurrence::from(at)
+        })
+        .collect()
+}
+
 impl MovedView {
     /// The step of a change that was taken back or done again, as the
-    /// interface is told of it.
+    /// interface is told of it: by the numbers the bar of the history gives,
+    /// beside all its steps.
     #[must_use]
-    pub fn of(step: &Step, numbering: &Numbering) -> Self {
-        let places: BTreeSet<Slot> = step.places(numbering).into_iter().collect();
-        let step = StepView::of(step, false);
-        let places = places.into_iter().map(|slot| {
-            let mut place = PlaceAt::of(&slot);
-            place.identify(numbering);
-            place
-        });
+    pub fn of(step: &Step, history: &History, numbering: &Numbering) -> Self {
+        let places: BTreeSet<(u16, &IdPath)> = step.places().collect();
+        let own = step.at().iter().chain(places.iter().map(|(_, path)| *path));
+        let uncounted = history.uncounted_with(numbering, own);
         Self {
-            step: step.identified(numbering),
-            places: places.collect(),
+            step: StepView::of(step, None).told(step, numbering, &uncounted),
+            places: places
+                .into_iter()
+                .map(|(term, path)| PlaceAt {
+                    number: term,
+                    within: told_within(path, numbering, &uncounted),
+                })
+                .collect(),
         }
     }
 }
@@ -1460,7 +2014,12 @@ pub enum EditOutcome {
         /// their way, so that only the core knows which it was.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
-        moved: Option<MovedView>,
+        moved: Option<Box<MovedView>>,
+        /// Whether the history was cleared by it, or that taken back or done
+        /// again: steps went or came, and every value is as it was.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        cleared: bool,
     },
     /// The change was not made.
     Refused {
@@ -1585,6 +2144,10 @@ pub struct DraftEntry {
     pub origin: OriginKind,
     /// Where it was found on a page, if it was.
     pub location: Option<PageLocation>,
+    /// Whether the e-invoice the draft was made from states it at a place that
+    /// can be shown. The place itself is asked for when it is
+    /// ([`super::stated_place`]): a large draft is described after every change.
+    pub stated: bool,
 }
 
 impl DraftEntry {
@@ -1597,6 +2160,7 @@ impl DraftEntry {
             scheme: entry.scheme.as_ref().map(EntryScheme::of),
             origin: entry.origin.into(),
             location: entry.location.as_ref().map(PageLocation::of),
+            stated: entry.stated_at.is_some(),
         }
     }
 }
@@ -2279,6 +2843,8 @@ pub enum OriginKind {
     Model,
     /// Typed or confirmed by the user.
     User,
+    /// Stated by the e-invoice the draft was made from.
+    Invoice,
 }
 
 impl From<Origin> for OriginKind {
@@ -2288,6 +2854,7 @@ impl From<Origin> for OriginKind {
             Origin::Derived => Self::Derived,
             Origin::Model => Self::Model,
             Origin::User => Self::User,
+            Origin::Invoice => Self::Invoice,
         }
     }
 }
@@ -2403,10 +2970,10 @@ mod tests {
         COMMON_PAYMENT_MEANS_CODES, COMMON_UNIT_CODES, COMMON_VAT_EXEMPTION_REASON_CODES,
         COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry,
         FormPart, GROUPS, ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence,
-        Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS,
-        Term, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
-        code_list, example_of, form_rank, repeatable_groups, scheme_countries, scheme_of,
-        term_by_number, vat_exemption_country,
+        Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, RUNNING_TEXTS, Scheme, SchemeList,
+        Subject, TERMS, Term, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
+        VatCategory, bg, bt, code_list, example_of, form_rank, repeatable_groups, scheme_countries,
+        scheme_of, term_by_number, vat_exemption_country,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -3772,6 +4339,31 @@ mod tests {
         write_lists(
             XRECHNUNG_RECOMMENDED_FILE,
             [(CodeList::InvoiceType, XRECHNUNG_INVOICE_TYPE_CODES.to_vec())],
+        )
+    }
+
+    /// The file that lists the terms whose value is running text, which the
+    /// form gives a field of several lines.
+    const RUNNING_TEXTS_FILE: &str = "running-texts.json";
+
+    #[test]
+    fn the_running_texts_are_written_for_the_interface() -> io::Result<()> {
+        let terms: Vec<KnownTerm> = RUNNING_TEXTS
+            .into_iter()
+            .filter_map(KnownTerm::of)
+            .collect();
+
+        // Each is a term, and a text.
+        assert_eq!(terms.len(), RUNNING_TEXTS.len());
+        assert!(
+            terms
+                .iter()
+                .all(|term| term.data_type == DataTypeKind::Text)
+        );
+        let identifiers: Vec<&str> = terms.iter().map(|term| term.identifier.as_str()).collect();
+        crate::file::write_beside_bindings(
+            RUNNING_TEXTS_FILE,
+            &format!("{}\n", serde_json::to_string_pretty(&identifiers)?),
         )
     }
 

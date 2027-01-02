@@ -9,9 +9,10 @@ import type { PageText } from './bindings/PageText.ts';
 export const PAGE_TEXT_COMMAND = 'page_text';
 
 /**
- * The words of a page of a draft, counted from 0, with their boxes, to lay
- * over the drawn page; null where the draft is not held or has no such page.
+ * The words of a page of a draft or a check, counted from 0, with their boxes,
+ * to lay over the drawn page; null where the document is not held or has no
+ * such page.
  */
-export function pageText(draft: number, page: number): Promise<PageText | null> {
-  return invoke<PageText | null>(PAGE_TEXT_COMMAND, { draft, page });
+export function pageText(document: number, page: number): Promise<PageText | null> {
+  return invoke<PageText | null>(PAGE_TEXT_COMMAND, { document, page });
 }

@@ -15,6 +15,7 @@ import {
   countMessages,
   type DraftStatus,
   hintsOf,
+  pageDifferencesOf,
   problemsOf,
   schemeTone,
   sourceOf,
@@ -36,6 +37,7 @@ function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
     problems,
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',
@@ -58,11 +60,14 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     kept: [],
     groupProblems,
     pages: [],
-    pagesDrawable: true,
+    pdf: 'drawable',
     unsaved: false,
-    history: { steps: [], marker: 0, canBack: false, canOn: false },
+    history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName: null,
     readOnly: false,
+    historyNote: null,
+    embeddedNote: null,
+    madeFromInvoice: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -145,6 +150,7 @@ describe('statusTone', () => {
     text: '',
     problems: [],
     hints: undefined,
+    pageDifferences: undefined,
     origins: [],
     missing: 0,
     errors: 0,
@@ -213,6 +219,18 @@ describe('countMessages', () => {
       { name: 'app.problemsWrong', values: { count: 2 } },
     ]);
     expect(countMessages(0, 0)).toEqual([]);
+  });
+});
+
+describe('pageDifferencesOf', () => {
+  it('finds each at its field, in the order of the form', () => {
+    const pageDifference = { stated: 'RE-1', printed: 'RE-2', location: null };
+    const first = { ...slot(1, []), pageDifference };
+    const last = { ...slot(3, []), pageDifference };
+    const found = pageDifferencesOf(draft([first, slot(2, []), last], []));
+    expect(found.map((each) => each.target.key)).toEqual([keyOf(first), keyOf(last)]);
+    expect(found[0]?.difference).toBe(pageDifference);
+    expect(pageDifferencesOf(undefined)).toEqual([]);
   });
 });
 

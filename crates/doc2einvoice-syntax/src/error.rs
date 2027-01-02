@@ -43,6 +43,12 @@ pub enum Gap {
     /// The VAT total in accounting currency (BT-111) is given without that
     /// currency (BT-6).
     AccountingCurrencyMissing,
+    /// The invoice and its accounting are in one currency, and their VAT totals
+    /// (BT-110, BT-111) differ: a currency has one total.
+    VatTotalsDiffer,
+    /// The invoice and its accounting are in one currency, and the VAT total is
+    /// given for the accounting (BT-111) alone, not for the invoice (BT-110).
+    AccountingTotalAlone,
     /// More than one preceding invoice (BG-3) is given; CII holds one.
     SeveralPrecedingInvoices,
     /// The price discount (BT-147) is given without the gross price
@@ -52,6 +58,10 @@ pub enum Gap {
     /// the subject UBL writes in front of a note, `#`; a receiver would read
     /// a subject nobody gave.
     NoteTextLikeSubject,
+    /// The subject of a note (BT-21) is no code of three characters without a
+    /// space or `#`, by which a receiver tells it from the text UBL writes
+    /// behind it.
+    NoteSubjectNoCode,
     /// A business term the invoice requires is given only as blank text;
     /// it holds the identifier of the term, such as `BT-27`.
     BlankRequiredValue(&'static str),

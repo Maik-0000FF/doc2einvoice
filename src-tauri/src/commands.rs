@@ -18,6 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use doc2einvoice_model::DraftSource;
+use doc2einvoice_validation::XmlLines;
+use serde::Serialize;
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
 use tauri::{
@@ -27,25 +30,31 @@ use tauri::{
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
+use ts_rs::TS;
+
 use crate::app_info::AppInfo;
 use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
-use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
+use crate::checking::lines::{self, ShownXml, XmlHits, XmlOutcome, XmlPlace, XmlPosition};
+use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal, SyntaxKind};
+use crate::checking::pages::CheckPage;
 use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
 use crate::documents::{DocumentId, normalized};
 use crate::drafting;
-use crate::drafting::backup::{BackupEntry, Backups};
+use crate::drafting::backup::{self, BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, NamedPlace};
+use crate::drafting::export::{self, ExportOutcome};
 use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
-use crate::drafting::pages::{self, DrawError, DrawingTurns};
+use crate::drafting::pages::{self, DrawError, DrawingTurns, Original};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, GroupPlace,
-    LockHolder, OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome, TaxLawChoiceView,
+    HoldsInvoiceDraft, LockHolder, OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome,
+    TaxLawChoiceView, UntakenList,
 };
 use crate::file;
 use crate::notices;
@@ -57,6 +66,10 @@ use crate::web_view;
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
+
+/// The name of the kind of files an e-invoice is checked in: it is written
+/// in XML, or embedded in a PDF.
+const CHECKED_FILE_KIND: &str = "XML, PDF";
 
 /// The kind of file the dialog offers to read an invoice from, as it names
 /// it.
@@ -116,20 +129,12 @@ fn choose_draft_file<R: Runtime>(
 ) -> Chosen {
     let mut suggested = suggested.to_owned();
     loop {
-        let Some(chosen) = app
-            .dialog()
-            .file()
-            .set_parent(window)
-            .add_filter(DRAFT_FILE_KIND, &[saved::EXTENSION])
-            .set_file_name(&suggested)
-            .blocking_save_file()
-        else {
-            return Chosen::Nothing;
+        let kind = (DRAFT_FILE_KIND, saved::EXTENSION);
+        let path = match choose_place(app, window, kind, &suggested) {
+            Chosen::File(path) => path,
+            nothing => return nothing,
         };
-        let Ok(path) = chosen.into_path() else {
-            return Chosen::NoPath;
-        };
-        let completed = with_draft_extension(path.clone());
+        let completed = with_extension(path.clone(), saved::EXTENSION);
         if completed == path || !completed.exists() {
             return Chosen::File(completed);
         }
@@ -139,18 +144,39 @@ fn choose_draft_file<R: Runtime>(
     }
 }
 
-/// The path with the extension of a draft file: as it is where it has it,
-/// in any case, else with it added after whatever the name ends in.
-fn with_draft_extension(path: PathBuf) -> PathBuf {
+/// Lets the user choose a place for a file of a kind, named for the dialog and
+/// by its extension, suggesting a name. The dialog asks before a file there is
+/// written over.
+fn choose_place<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    (kind, extension): (&str, &str),
+    suggested: &str,
+) -> Chosen {
+    let chosen = app
+        .dialog()
+        .file()
+        .set_parent(window)
+        .add_filter(kind, &[extension])
+        .set_file_name(suggested)
+        .blocking_save_file();
+    chosen.map_or(Chosen::Nothing, |chosen| {
+        chosen.into_path().map_or(Chosen::NoPath, Chosen::File)
+    })
+}
+
+/// The path with an extension: as it is where it has it, in any case, else
+/// with it added after whatever the name ends in.
+fn with_extension(path: PathBuf, wanted: &str) -> PathBuf {
     if path
         .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(saved::EXTENSION))
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
     {
         return path;
     }
     let mut name = path.clone().into_os_string();
     name.push(".");
-    name.push(saved::EXTENSION);
+    name.push(wanted);
     PathBuf::from(name)
 }
 
@@ -465,9 +491,17 @@ fn end_backups<R: Runtime>(app: &AppHandle<R>) {
 /// due ([`Backups::tick`]). Called every
 /// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
 pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
-    let switched_on = app.state::<SettingsStore>().settings().auto_backup;
     app.state::<Backups>()
-        .tick(&app.state::<DraftSession>(), switched_on);
+        .tick(&app.state::<DraftSession>(), backups_chosen(app));
+}
+
+/// What the settings choose for the backups.
+fn backups_chosen<R: Runtime>(app: &AppHandle<R>) -> backup::Chosen {
+    let settings = app.state::<SettingsStore>().settings();
+    backup::Chosen {
+        switched_on: settings.auto_backup,
+        with_history: settings.history_in_file.in_backups(),
+    }
 }
 
 /// The backups left by programs that ended without removing them, the
@@ -487,23 +521,20 @@ pub fn backups_left(app: AppHandle) -> Vec<BackupEntry> {
 pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
     off_the_event_loop(
         move || {
-            let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+            let chosen = backups_chosen(&app);
             let now = lock::now_secs();
             let locks = app.state::<Locks>();
             let taken = RefCell::new(Vec::new());
             // The lock of the draft file it was saved to is taken in one step,
             // as where a draft file is opened, and held until it is taken up.
-            let outcome = app.state::<Backups>().recover(
-                &app.state::<DraftSession>(),
-                &id,
-                switched_on,
-                |path| {
-                    let path = normalized(path);
-                    let held = matches!(locks.take(&path, now), Took::Held(_));
-                    taken.borrow_mut().push(path);
-                    held
-                },
-            );
+            let outcome =
+                app.state::<Backups>()
+                    .recover(&app.state::<DraftSession>(), &id, chosen, |path| {
+                        let path = normalized(path);
+                        let held = matches!(locks.take(&path, now), Took::Held(_));
+                        taken.borrow_mut().push(path);
+                        held
+                    });
             for path in taken.into_inner() {
                 locks.settle(&path);
             }
@@ -524,9 +555,9 @@ pub fn discard_backup(app: AppHandle, id: String) {
     app.state::<Backups>().discard(&id);
 }
 
-/// The text of a page of the draft named, counted from 0, to lay over the
-/// drawn page so that it can be selected; asked for the pages in view only.
-/// None for a draft not held, or a page it does not have; a page without
+/// The text of a page of the draft or check named, counted from 0, to lay over
+/// the drawn page so that it can be selected; asked for the pages in view
+/// only. None for one not held, or a page it does not have; a page without
 /// text has no lines.
 #[tauri::command]
 #[expect(
@@ -534,10 +565,15 @@ pub fn discard_backup(app: AppHandle, id: String) {
     reason = "the framework hands a command its arguments only by value"
 )]
 #[must_use]
-pub fn page_text(app: AppHandle, draft: u64, page: usize) -> Option<PageText> {
+pub fn page_text(app: AppHandle, document: u64, page: usize) -> Option<PageText> {
+    let id = DocumentId::from_number(document);
+    // A document is one or the other: both take their numbers from one count.
+    // The pages of a check are read before the window asks for their text.
     app.state::<DraftSession>()
-        .change(DocumentId::from_number(draft), |held| {
-            held.text.get(page).cloned()
+        .change(id, |held| held.text.get(page).cloned())
+        .or_else(|| {
+            app.state::<CheckSession>()
+                .with_pages(id, |pages| pages.text.get(page).cloned())
         })
         .flatten()
 }
@@ -658,7 +694,11 @@ pub fn set_window_title(window: WebviewWindow, title: String) -> Result<(), Stri
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {
     off_the_event_loop(
-        move || match choose(&app, &window, &[(INVOICE_FILE_KIND, &[INVOICE_EXTENSION])]) {
+        move || match choose(
+            &app,
+            &window,
+            &[(CHECKED_FILE_KIND, &[INVOICE_EXTENSION, PDF_EXTENSION])],
+        ) {
             Chosen::Nothing => CheckOutcome::Cancelled,
             Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
@@ -708,8 +748,14 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
 /// | none, or `choose`                        | any         | saved to the file chosen; the dialog asks before it replaces one |
 /// | `choose`, its own draft file chosen, changed elsewhere since | no | changed elsewhere; nothing written: the dialog only asks whether to replace it |
 /// | `choose`, its own draft file chosen, changed elsewhere since | yes | saved there, over it |
+/// | its own, its history not taken up on opening | no      | loses that history; nothing written |
+/// | the same                                 | yes         | saved there, over it         |
 /// | one the draft was opened read-only from  | any         | saved to the file chosen, offered as `copy_name` |
 /// | chosen: one another window holds, not the draft's own (opened all the same) | any | failed: held elsewhere; nothing written |
+///
+/// Whether the history of the draft goes into the file is answered by
+/// `with_history`, else by the settings; where neither says, it is asked
+/// before a file is chosen (`HistoryInFile::saves`).
 #[tauri::command]
 pub async fn save_draft(
     app: AppHandle,
@@ -717,22 +763,24 @@ pub async fn save_draft(
     draft: u64,
     choose: bool,
     overwrite: bool,
+    with_history: Option<bool>,
     copy_name: Option<String>,
 ) -> SaveOutcome {
     off_the_event_loop(
         move || {
             let session = app.state::<DraftSession>();
             let id = DocumentId::from_number(draft);
-            let Some((known, stamp, file_name, read_only)) = session.change(id, |held| {
-                (
-                    held.saved_as.clone(),
-                    held.saved_stamp,
-                    held.file_name.clone(),
-                    held.read_only,
-                )
-            }) else {
+            let Some(held) = session.held(id) else {
                 return SaveOutcome::Closed;
             };
+            let set = app.state::<SettingsStore>().settings().history_in_file;
+            let has_history = !held.history.steps().is_empty();
+            let Some(with_history) = set.saves(with_history, has_history) else {
+                return SaveOutcome::AsksHistory;
+            };
+            let (known, stamp) = (held.saved_as, held.saved_stamp);
+            let (file_name, read_only) = (held.file_name, held.read_only);
+            let unread = held.history_unread.is_some();
             let path = match known.clone() {
                 Some(path) if !choose && !read_only => path,
                 _ => {
@@ -762,15 +810,15 @@ pub async fn save_draft(
             // Another window's work is never saved over by choice: only a
             // draft opened all the same keeps saving to its own draft file.
             let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
-            if changed_unasked(&path, own, stamp.as_ref(), overwrite) {
-                return SaveOutcome::ChangedElsewhere;
+            if let Some(asks) = asks_before_writing(&path, own, stamp.as_ref(), unread, overwrite) {
+                return asks;
             }
             if held_for_saving(&app.state::<Locks>(), &path, own, lock::now_secs()) {
                 return SaveOutcome::Failed {
                     reason: SaveFailure::HeldElsewhere,
                 };
             }
-            let outcome = drafting::save_draft(&session, id, &path);
+            let outcome = drafting::save_draft(&session, id, &path, with_history);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
                 app.state::<Backups>().draft_saved(id);
@@ -780,6 +828,88 @@ pub async fn save_draft(
             outcome
         },
         SAVE_LOST,
+    )
+    .await
+}
+
+/// The file an e-invoice was exported to last, to be shown in its folder. The
+/// path stays in the core.
+#[derive(Debug, Default)]
+pub struct LastExport(Mutex<Option<PathBuf>>);
+
+impl LastExport {
+    fn note(&self, path: PathBuf) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
+    }
+
+    fn path(&self) -> Option<PathBuf> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// Exports the e-invoice the draft named becomes, in the syntax given, to a
+/// new file the user chooses (`drafting::export`), if the draft is still at
+/// the revision given, the one the user compared. It is written and checked
+/// first: a file is asked for only once there is something to put there.
+#[tauri::command]
+pub async fn export_invoice(
+    app: AppHandle,
+    window: WebviewWindow,
+    draft: u64,
+    revision: u64,
+    syntax: SyntaxKind,
+) -> ExportOutcome {
+    off_the_event_loop(
+        move || {
+            let session = app.state::<DraftSession>();
+            let Some(held) = session.held(DocumentId::from_number(draft)) else {
+                return ExportOutcome::Closed;
+            };
+            let suggested = Path::new(&held.file_name)
+                .with_extension(INVOICE_EXTENSION)
+                .to_string_lossy()
+                .into_owned();
+            let service = app.state::<ValidationService>();
+            let bytes = match export::checked(&service, &held, revision, syntax, &suggested) {
+                Ok(bytes) => bytes,
+                Err(outcome) => return outcome,
+            };
+            let kind = (INVOICE_FILE_KIND, INVOICE_EXTENSION);
+            let path = match choose_place(&app, &window, kind, &suggested) {
+                Chosen::Nothing => return ExportOutcome::Cancelled,
+                Chosen::NoPath => return ExportOutcome::Unwritable,
+                Chosen::File(path) => with_extension(path, INVOICE_EXTENSION),
+            };
+            let outcome = export::put(&path, &bytes);
+            if matches!(outcome, ExportOutcome::Exported { .. }) {
+                app.state::<LastExport>().note(path);
+            }
+            outcome
+        },
+        ExportOutcome::Internal,
+    )
+    .await
+}
+
+/// Shows the file exported last in the file manager of the system.
+///
+/// # Errors
+///
+/// Why it could not be shown, as for an entry of the files opened last
+/// ([`reveal_recent`]).
+#[tauri::command]
+pub async fn reveal_export(app: AppHandle) -> Result<(), String> {
+    off_the_event_loop(
+        move || match app.state::<LastExport>().path() {
+            Some(path) if path.is_file() => {
+                reveal::reveal(&path).map_err(|error| error.to_string())
+            }
+            _ => Err(GONE.to_owned()),
+        },
+        Err(GONE.to_owned()),
     )
     .await
 }
@@ -799,27 +929,38 @@ fn held_for_saving(locks: &Locks, path: &Path, own: bool, now: u64) -> bool {
     !own && matches!(locks.take(&normalized(path), now), Took::Held(_))
 }
 
-/// Whether saving to `path` would write over the draft's own draft file
-/// changed elsewhere since `stamp` without asking first, by Save and by
-/// Save as alike: the dialog of Save as asks only whether to replace a file,
-/// not that another program or window changed it. Only the draft's own file
-/// is compared, as only its state is known; `overwrite` is the answer to the
-/// question.
+/// What is asked before saving to `path` writes over the draft's own draft
+/// file, by Save and by Save as alike: the dialog of Save as asks only
+/// whether to replace a file, not that another program or window changed it
+/// since `stamp`, nor that it keeps a history that was not taken up
+/// (`unread`). Only the draft's own file is looked at, as only its state is
+/// known; `overwrite` is the answer to either question.
 ///
-/// | The file saved to                          | `overwrite` | Asked first |
-/// | ------------------------------------------- | ----------- | ----------- |
-/// | its own, as it was opened or saved last     | any         | no          |
-/// | its own, changed elsewhere since            | no          | yes         |
-/// | its own, changed elsewhere since            | yes         | no          |
-/// | its own, gone since                         | any         | no          |
-/// | another file, or a draft opened read-only   | any         | no          |
-fn changed_unasked(
+/// | The file saved to                          | `overwrite` | Asked first    |
+/// | ------------------------------------------- | ----------- | -------------- |
+/// | its own, as it was opened or saved last     | any         | nothing        |
+/// | the same, its history not taken up          | no          | loses history  |
+/// | its own, changed elsewhere since            | no          | changed        |
+/// | the same, its history not taken up          | no          | changed: one   |
+/// |                                             |             | question is    |
+/// |                                             |             | enough         |
+/// | any of these                                | yes         | nothing        |
+/// | its own, gone since                         | any         | nothing        |
+/// | another file, or a draft opened read-only   | any         | nothing        |
+fn asks_before_writing(
     path: &Path,
     own: bool,
     stamp: Option<&file::FileStamp>,
+    unread: bool,
     overwrite: bool,
-) -> bool {
-    own && !overwrite && file::changed_since(path, stamp)
+) -> Option<SaveOutcome> {
+    if !own || overwrite {
+        None
+    } else if file::changed_since(path, stamp) {
+        Some(SaveOutcome::ChangedElsewhere)
+    } else {
+        (unread && path.exists()).then_some(SaveOutcome::LosesHistory)
+    }
 }
 
 /// Sets the value of the user at a place of the draft named: the business
@@ -926,8 +1067,8 @@ pub async fn history_suppress(
     .await
 }
 
-/// Takes one step of the history of the draft named back alone, or makes one
-/// taken back so again, with what has to go or come along.
+/// Takes one step of the history of the draft named back alone, with those
+/// that rest on it, or makes one taken back so again, without any other.
 #[tauri::command]
 pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: bool) -> EditOutcome {
     off_the_event_loop(
@@ -937,6 +1078,23 @@ pub async fn history_take_alone(app: AppHandle, draft: u64, step: u64, back: boo
                 DocumentId::from_number(draft),
                 step,
                 back,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Applies a step of the history of the draft named: no longer suppressed, and
+/// before the marker.
+#[tauri::command]
+pub async fn history_apply(app: AppHandle, draft: u64, step: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::apply_in_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
             )
         },
         EDIT_LOST,
@@ -960,7 +1118,8 @@ pub async fn history_delete(app: AppHandle, draft: u64, steps: Vec<u64>) -> Edit
     .await
 }
 
-/// Deletes every step of the history of the draft named.
+/// Deletes every step of the history of the draft named and leaves its values
+/// as they are.
 #[tauri::command]
 pub async fn history_clear(app: AppHandle, draft: u64) -> EditOutcome {
     off_the_event_loop(
@@ -980,6 +1139,7 @@ pub async fn history_reorder(
     step: u64,
     slot: usize,
     before: bool,
+    into: Option<u64>,
 ) -> EditOutcome {
     off_the_event_loop(
         move || {
@@ -989,6 +1149,84 @@ pub async fn history_reorder(
                 step,
                 slot,
                 before,
+                into,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Names a step of the history of the draft named, or takes its name away.
+#[tauri::command]
+pub async fn history_rename(app: AppHandle, draft: u64, step: u64, name: String) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::rename_in_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                step,
+                &name,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Puts steps of the history of the draft named into a new folder.
+#[tauri::command]
+pub async fn history_group(
+    app: AppHandle,
+    draft: u64,
+    steps: Vec<u64>,
+    name: String,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::group_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+                &name,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Names a folder of the history of the draft named.
+#[tauri::command]
+pub async fn history_rename_folder(
+    app: AppHandle,
+    draft: u64,
+    folder: u64,
+    name: String,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::rename_folder(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                folder,
+                &name,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Takes a folder of the history of the draft named away, its steps left.
+#[tauri::command]
+pub async fn history_ungroup(app: AppHandle, draft: u64, folder: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::ungroup_history(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                folder,
             )
         },
         EDIT_LOST,
@@ -1130,13 +1368,32 @@ async fn change_draft(
     .await
 }
 
-/// Checks the file the program was started with, as the profile it suggests.
+/// What opening the file the program was started with led to.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", content = "outcome", rename_all = "camelCase")]
+#[ts(export)]
+pub enum StartOutcome {
+    /// It is a PDF or a draft file, opened as one.
+    Draft(DraftOutcome),
+    /// It is anything else, checked as an e-invoice.
+    Check(CheckOutcome),
+}
+
+/// Opens the file the program was started with: a PDF or a draft file as if
+/// it had been chosen to be opened, anything else as an e-invoice to check.
 /// Answers with nothing if the program was started without a file, or if the
 /// file was asked for before.
 #[tauri::command]
-pub async fn check_start_file(app: AppHandle) -> Option<CheckOutcome> {
+pub async fn open_start_file(app: AppHandle) -> Option<StartOutcome> {
     let file = app.state::<StartFile>().take()?;
-    Some(off_the_event_loop(move || open_check(&app, &file), CHECK_LOST).await)
+    let opened = move || {
+        if drafting::is_drafted(&file) {
+            StartOutcome::Draft(open_draft(&app, Some(&file), Opening::Asking))
+        } else {
+            StartOutcome::Check(open_check(&app, &file))
+        }
+    };
+    Some(off_the_event_loop(opened, StartOutcome::Check(CHECK_LOST)).await)
 }
 
 /// The files opened last, newest first.
@@ -1314,7 +1571,8 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 ///
 /// | The file                                         | Answer               |
 /// | ------------------------------------------------ | -------------------- |
-/// | open in a tab of this window                     | open: that tab       |
+/// | open in a tab of this window, and no e-invoice   | open: that tab       |
+/// | is embedded in it                                |                      |
 /// | a file another window holds a lock on, whatever  | open elsewhere: kept |
 /// | its name, also reached by a link                 | to be asked about,   |
 /// |                                                  | nothing read         |
@@ -1323,19 +1581,35 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// | a draft file another window took at the very     | open elsewhere: let  |
 /// | same moment, once read                           | go again, to be      |
 /// |                                                  | asked about          |
+/// | a PDF an e-invoice is embedded in                | holds an invoice:    |
+/// |                                                  | kept to be asked     |
+/// |                                                  | about, nothing held  |
 /// | any other                                        | read                 |
 fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
     let session = app.state::<DraftSession>();
     // Whether another window holds the file is looked at where it lies once
     // links are followed, as its lock is kept, whatever the file is named:
     // beside a PDF no lock is ever written.
-    let asking =
-        opening == Opening::Asking && path.is_some_and(|path| session.open_at(path).is_none());
+    let open = path.is_some_and(|path| session.open_at(path, DraftSource::Pages).is_some());
+    let asking = opening == Opening::Asking && !open;
     if asking
         && let Some(path) = path
         && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
     {
         return open_elsewhere(app, path, held);
+    }
+    // Asked also while a draft of its printed text is open: another may be
+    // made of the e-invoice, and that way leads to the tab of the first.
+    if opening == Opening::Asking
+        && let Some(path) = path
+        && let Some(ways) = drafting::beside_an_invoice(path)
+    {
+        return DraftOutcome::HoldsInvoice {
+            asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
+            name: name_of(path),
+            invoice_refused: ways.invoice_refused,
+            pages_refused: ways.pages_refused,
+        };
     }
     let read_only = matches!(opening, Opening::Answered { read_only: true });
     let outcome = drafting::draft_file_as(&session, path, read_only);
@@ -1369,10 +1643,7 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
 fn open_elsewhere(app: &AppHandle, path: &Path, held: Option<lock::Lock>) -> DraftOutcome {
     DraftOutcome::OpenElsewhere {
         asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
-        name: path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        name: name_of(path),
         holder: held.map(|lock| LockHolder {
             host: lock.host,
             user: lock.user,
@@ -1382,7 +1653,153 @@ fn open_elsewhere(app: &AppHandle, path: &Path, held: Option<lock::Lock>) -> Dra
     }
 }
 
-/// Whether opening a file asks first where another window holds it.
+/// The name of a file, without its directory.
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Makes the draft chosen of the PDF asked about as `asked`, in which an
+/// e-invoice is embedded, or lets go of it where the user cancelled.
+///
+/// | The request                    | Answer            | Afterwards            |
+/// |--------------------------------|-------------------|-----------------------|
+/// | answered already, or never     | gone              | nothing asked about   |
+/// | made                           |                   |                       |
+/// | cancelled                      | cancelled         | no longer asked about |
+/// | a draft of the e-invoice or of | drafted, or open  | no longer asked about |
+/// | the printed text               |                   |                       |
+/// | the same, refused              | refused           | still asked about: the |
+/// |                                |                   | user may choose again |
+#[tauri::command]
+pub async fn draft_asked(app: AppHandle, asked: u64, answer: HoldsInvoiceDraft) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let opens = app.state::<AskedOpens>();
+            let Some(path) = opens.path_of(asked) else {
+                return DraftOutcome::Gone;
+            };
+            let outcome = match answer {
+                HoldsInvoiceDraft::Cancel => DraftOutcome::Cancelled,
+                HoldsInvoiceDraft::Pages => {
+                    let answered = Opening::Answered { read_only: false };
+                    open_draft(&app, Some(&path), answered)
+                }
+                HoldsInvoiceDraft::Invoice => draft_embedded(&app, &path),
+            };
+            if !matches!(outcome, DraftOutcome::Refused { .. }) {
+                let _answered = opens.take(asked);
+            }
+            outcome
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// Makes a draft of the e-invoice embedded in the PDF at `path`, and notes the
+/// PDF as opened.
+fn draft_embedded(app: &AppHandle, path: &Path) -> DraftOutcome {
+    let outcome = drafting::draft_embedded(&app.state::<DraftSession>(), path);
+    if matches!(outcome, DraftOutcome::Drafted { .. }) {
+        note_opened(app, RecentKind::Pdf, path);
+    }
+    outcome
+}
+
+/// Makes a draft of the e-invoice of the check named: of the document that was
+/// checked, not of the file as it is now. A check that is not held is answered
+/// as gone.
+#[tauri::command]
+pub async fn draft_checked(app: AppHandle, check: u64) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let id = DocumentId::from_number(check);
+            app.state::<CheckSession>().read_from(id).map_or(
+                DraftOutcome::Gone,
+                |(path, document)| {
+                    drafting::draft_invoice(&app.state::<DraftSession>(), &path, &document)
+                },
+            )
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// The values of the e-invoice the draft named was made from that are not in
+/// it; none for one not held, or read from printed pages.
+#[tauri::command]
+pub async fn draft_untaken(app: AppHandle, draft: u64) -> UntakenList {
+    off_the_event_loop(
+        move || {
+            app.state::<DraftSession>()
+                .change(DocumentId::from_number(draft), |held| {
+                    let invoice = held.source.invoice()?;
+                    Some(UntakenList::of(invoice, held))
+                })
+                .flatten()
+                .unwrap_or_default()
+        },
+        UntakenList::default(),
+    )
+    .await
+}
+
+/// Where the e-invoice the draft named was made from states a value read at a
+/// place of it ([`drafting::stated_place`]); none where it states none.
+#[tauri::command]
+pub async fn draft_stated_place(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+    value: usize,
+) -> Option<String> {
+    let place = NamedPlace {
+        term,
+        within: within.into_iter().map(Into::into).collect(),
+    };
+    off_the_event_loop(
+        move || {
+            app.state::<DraftSession>()
+                .change(DocumentId::from_number(draft), |held| {
+                    drafting::stated_place(held, &place, value)
+                })
+                .flatten()
+        },
+        None,
+    )
+    .await
+}
+
+/// Checks the e-invoice embedded in the PDF asked about as `asked`. A request
+/// answered already, or never made, has nothing to check; one refused is still
+/// asked about, as for [`draft_asked`].
+#[tauri::command]
+pub async fn check_asked(app: AppHandle, asked: u64) -> CheckOutcome {
+    off_the_event_loop(
+        move || {
+            let opens = app.state::<AskedOpens>();
+            let Some(path) = opens.path_of(asked) else {
+                return CheckOutcome::Refused {
+                    refusal: Refusal::NothingToCheck,
+                };
+            };
+            let outcome = open_check(&app, &path);
+            if !matches!(outcome, CheckOutcome::Refused { .. }) {
+                let _answered = opens.take(asked);
+            }
+            outcome
+        },
+        CHECK_LOST,
+    )
+    .await
+}
+
+/// Whether opening a file asks first, where another window holds it or an
+/// e-invoice is embedded in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Opening {
     /// Asks: the user opened the file just now.
@@ -1465,6 +1882,144 @@ pub async fn check_invoice_again(app: AppHandle, check: u64, profile: ProfileKin
     .await
 }
 
+/// The XML of the document named, a check or the e-invoice a draft was made from:
+/// the two are numbered as one.
+fn xml_of(app: &AppHandle, document: u64) -> Option<ShownXml> {
+    let id = DocumentId::from_number(document);
+    app.state::<CheckSession>()
+        .xml(id)
+        .or_else(|| app.state::<DraftSession>().xml(id))
+}
+
+/// What `look` makes of the lines of the XML of the document named, off the
+/// event loop; `none` for one that is not held, has none or cannot be cut into
+/// lines.
+async fn look_at_lines<Seen: Send + Clone + 'static>(
+    app: AppHandle,
+    document: u64,
+    none: Seen,
+    look: impl FnOnce(&XmlLines) -> Seen + Send + 'static,
+) -> Seen {
+    let otherwise = none.clone();
+    off_the_event_loop(
+        move || {
+            let xml = xml_of(&app, document);
+            xml.and_then(|xml| xml.lines().ok().map(look))
+                .unwrap_or(none)
+        },
+        otherwise,
+    )
+    .await
+}
+
+/// The XML of the document named, line by line.
+#[tauri::command]
+pub async fn document_xml(app: AppHandle, document: u64) -> XmlOutcome {
+    off_the_event_loop(
+        move || {
+            xml_of(&app, document).map_or(XmlOutcome::Closed, |xml| XmlOutcome::of(xml.lines()))
+        },
+        XmlOutcome::Internal,
+    )
+    .await
+}
+
+/// The size of each page of the PDF the invoice of the check named is embedded
+/// in, read at the first ask; none where they cannot be shown.
+#[tauri::command]
+pub async fn check_pages(app: AppHandle, check: u64) -> Option<Vec<CheckPage>> {
+    off_the_event_loop(
+        move || {
+            app.state::<CheckSession>()
+                .with_pages(DocumentId::from_number(check), |pages| pages.sizes.clone())
+        },
+        None,
+    )
+    .await
+}
+
+/// The line of the XML of the document named a finding is about, by the place it
+/// names; none where it names none the document has.
+#[tauri::command]
+pub async fn document_xml_place(
+    app: AppHandle,
+    document: u64,
+    location: String,
+) -> Option<XmlPlace> {
+    look_at_lines(app, document, None, move |cut| {
+        cut.place(&location).map(XmlPlace::from)
+    })
+    .await
+}
+
+/// Which elements on the way to the places given are one of several of their
+/// name in the XML of the document named.
+#[tauri::command]
+pub async fn document_xml_repeated(
+    app: AppHandle,
+    document: u64,
+    locations: Vec<String>,
+) -> Vec<String> {
+    look_at_lines(app, document, Vec::new(), move |cut| {
+        cut.repeated(locations.iter().map(String::as_str))
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    })
+    .await
+}
+
+/// Where a text stands in the XML of the document named.
+#[tauri::command]
+pub async fn document_xml_search(app: AppHandle, document: u64, asked: String) -> XmlHits {
+    look_at_lines(app, document, XmlHits::default(), move |cut| {
+        lines::hits(cut, &asked)
+    })
+    .await
+}
+
+/// The whole value of a line of the XML of the document named, of which the
+/// interface shows the beginning.
+#[tauri::command]
+pub async fn document_xml_value(app: AppHandle, document: u64, line: usize) -> Option<String> {
+    look_at_lines(app, document, None, move |cut| {
+        cut.lines().get(line).map(|line| cut.value(line).to_owned())
+    })
+    .await
+}
+
+/// The whole tag a line of the XML of the document named begins with, of which the
+/// interface shows the beginning.
+#[tauri::command]
+pub async fn document_xml_tag(app: AppHandle, document: u64, line: usize) -> Option<String> {
+    look_at_lines(app, document, None, move |cut| {
+        cut.lines()
+            .get(line)
+            .map(|line| cut.head(line).into_owned())
+    })
+    .await
+}
+
+/// Puts the text between two places of the XML of the document named on the
+/// clipboard, whole, whatever is folded or shortened in its view. Answers
+/// whether that worked.
+#[tauri::command]
+pub async fn document_xml_copy(
+    app: AppHandle,
+    document: u64,
+    from: XmlPosition,
+    to: XmlPosition,
+) -> bool {
+    let text = look_at_lines(app.clone(), document, None, move |cut| {
+        Some(cut.copied(from.into(), to.into()))
+    })
+    .await;
+    match text {
+        Some(text) => copy_text(app, text).await,
+        None => false,
+    }
+}
+
 /// Lets go of the check named: its tab was closed. A check not held is left
 /// as it is.
 #[tauri::command]
@@ -1502,13 +2057,13 @@ pub async fn release_documents(app: AppHandle) {
 /// `http://page.localhost/...`. The content security policy names both.
 pub const PAGE_SCHEME: &str = "page";
 
-/// Answers the window's request for a drawn page of a draft held.
+/// Answers the window's request for a drawn page of a draft or check held.
 ///
 /// | Request                                         | Answer                  |
 /// |-------------------------------------------------|-------------------------|
-/// | a page of a draft held, a width                 | 200, the page as PNG    |
+/// | a page of a document held, a width              | 200, the page as PNG    |
 /// | a path that names no page (see `request_of`)    | 400                     |
-/// | a draft no longer held, a page beyond the last  | 404                     |
+/// | one no longer held, a page beyond the last      | 404                     |
 /// | a page the interpreter fails on                 | 500: the window shows that the page could not be drawn |
 ///
 /// The page is drawn on a thread of its own, in turn with the others (at most
@@ -1530,15 +2085,21 @@ pub fn answer_page<R: Runtime>(
             asked.map_or_else(
                 || status(StatusCode::BAD_REQUEST),
                 |asked| {
-                    let Some(original) = app.state::<DraftSession>().original(asked.draft) else {
-                        return status(StatusCode::NOT_FOUND);
+                    let draw = |original: &Original| {
+                        let turns = app.state::<DrawingTurns>();
+                        let _turn = turns.wait();
+                        match pages::draw(original, asked.page, asked.width) {
+                            Ok(png) => png_answer(png),
+                            Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
+                            Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                        }
                     };
-                    let turns = app.state::<DrawingTurns>();
-                    let _turn = turns.wait();
-                    match pages::draw(&original, asked.page, asked.width) {
-                        Ok(png) => png_answer(png),
-                        Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
-                        Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                    match app.state::<DraftSession>().original(asked.document) {
+                        Some(original) => draw(&original),
+                        None => app
+                            .state::<CheckSession>()
+                            .with_pages(asked.document, |pages| draw(&pages.original))
+                            .unwrap_or_else(|| status(StatusCode::NOT_FOUND)),
                     }
                 },
             )
@@ -1693,12 +2254,13 @@ mod tests {
     use tauri::http::StatusCode;
 
     use super::{
-        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
-        at_once, at_once_by, changed_unasked, held_for_saving, preview, status,
-        with_draft_extension,
+        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_before_writing,
+        asks_first, at_end, at_once, at_once_by, held_for_saving, preview, status, with_extension,
     };
     use crate::drafting::lock::testing::elsewhere;
     use crate::drafting::lock::{self, Lock, Locks};
+    use crate::drafting::saved;
+    use crate::drafting::view::SaveOutcome;
     use crate::file;
 
     // The table of held_for_saving, row by row.
@@ -1724,32 +2286,33 @@ mod tests {
         Ok(())
     }
 
-    // The table of changed_unasked, row by row.
+    // The table of asks_before_writing, row by row.
     #[test]
     fn the_own_draft_file_changed_elsewhere_is_asked_about_by_save_and_save_as() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("invoice.d2e");
         std::fs::write(&path, b"as saved")?;
         let stamp = file::stamp(&path);
-        assert!(
-            !changed_unasked(&path, true, stamp.as_ref(), false),
-            "as saved"
-        );
+        let asks = |own: bool, unread: bool, overwrite: bool| {
+            asks_before_writing(&path, own, stamp.as_ref(), unread, overwrite)
+        };
+        assert_eq!(asks(true, false, false), None, "as saved");
+        assert_eq!(asks(true, true, false), Some(SaveOutcome::LosesHistory));
+        assert_eq!(asks(true, true, true), None, "loses history, overwrite");
+        assert_eq!(asks(false, true, false), None, "not its own");
         std::fs::write(&path, b"changed by another program")?;
-        assert!(
-            changed_unasked(&path, true, stamp.as_ref(), false),
-            "changed"
-        );
-        assert!(
-            !changed_unasked(&path, true, stamp.as_ref(), true),
-            "overwrite"
-        );
-        assert!(
-            !changed_unasked(&path, false, stamp.as_ref(), false),
-            "not its own"
-        );
+        for unread in [false, true] {
+            assert_eq!(
+                asks(true, unread, false),
+                Some(SaveOutcome::ChangedElsewhere)
+            );
+            assert_eq!(asks(true, unread, true), None, "overwrite");
+            assert_eq!(asks(false, unread, false), None, "not its own");
+        }
         std::fs::remove_file(&path)?;
-        assert!(!changed_unasked(&path, true, stamp.as_ref(), false), "gone");
+        for unread in [false, true] {
+            assert_eq!(asks(true, unread, false), None, "gone");
+        }
         Ok(())
     }
 
@@ -1911,7 +2474,7 @@ mod tests {
 
     #[test]
     fn a_draft_file_keeps_the_name_chosen_and_ends_in_its_extension() {
-        let named = |name: &str| with_draft_extension(PathBuf::from(name));
+        let named = |name: &str| with_extension(PathBuf::from(name), saved::EXTENSION);
         assert_eq!(named("a.d2e"), PathBuf::from("a.d2e"));
         assert_eq!(named("a.D2E"), PathBuf::from("a.D2E"));
         assert_eq!(named("a"), PathBuf::from("a.d2e"));

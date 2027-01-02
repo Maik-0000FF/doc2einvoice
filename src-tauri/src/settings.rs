@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::checking::outcome::SyntaxKind;
 use crate::file;
 
 /// The name of the file the settings are kept in, in the configuration folder.
@@ -123,20 +124,21 @@ pub enum MarkColor {
     Orange,
 }
 
-/// Where the PDF stands beside the form: the form takes the rest of the
-/// draft, on the other side.
+/// Where the second pane stands beside the first: the PDF beside the form of
+/// a draft, the document beside the result of a check. The first takes the
+/// rest, on the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum PdfPlace {
-    /// On the left of the form.
+    /// On the left.
     Left,
     /// On the right: the form is filled in from the left, beside the page.
     #[default]
     Right,
-    /// Above the form.
+    /// Above.
     Top,
-    /// Below the form.
+    /// Below.
     Bottom,
 }
 
@@ -155,6 +157,37 @@ pub enum PaneFolded {
     Pdf,
 }
 
+/// Which of the two panes of a check is folded to a strip, one at most.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CheckFolded {
+    /// Neither: both stand open.
+    #[default]
+    None,
+    /// The result.
+    Result,
+    /// The document that was checked; settings name it by its XML, as they
+    /// did before its PDF was shown there.
+    #[serde(rename = "xml")]
+    Document,
+}
+
+/// What the document beside the result of a check or beside a draft shows, where
+/// the invoice is embedded in a PDF.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CheckView {
+    /// The XML: what was checked, and what the findings lead to.
+    #[default]
+    Xml,
+    /// The pages of the PDF.
+    Pdf,
+    /// Both, to compare them.
+    Both,
+}
+
 /// What Enter does in a field of the form.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -166,6 +199,50 @@ pub enum EnterKey {
     /// It takes the value and moves on to the next field, as programs for
     /// entering data offer.
     MoveOn,
+}
+
+/// Whether the history of a draft is saved in its draft file. Whoever is given
+/// the file can read earlier values in it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryInFile {
+    /// Always, without asking.
+    Always,
+    /// Never: neither in the draft file nor in a backup.
+    Never,
+    /// It is asked each time a draft with a history is saved.
+    #[default]
+    Ask,
+}
+
+impl HistoryInFile {
+    /// Whether a history goes into the draft file; none where that is to be
+    /// asked first.
+    ///
+    /// | Set    | Answered | The draft has a history | Saved with it |
+    /// |--------|----------|-------------------------|---------------|
+    /// | any    | yes, no  | any                     | as answered   |
+    /// | always | nothing  | any                     | yes           |
+    /// | never  | nothing  | any                     | no            |
+    /// | ask    | nothing  | no                      | yes: nothing  |
+    /// |        |          |                         | goes in       |
+    /// | ask    | nothing  | yes                     | to be asked   |
+    #[must_use]
+    pub fn saves(self, answered: Option<bool>, has_history: bool) -> Option<bool> {
+        answered.or(match self {
+            Self::Always => Some(true),
+            Self::Never => Some(false),
+            Self::Ask => (!has_history).then_some(true),
+        })
+    }
+
+    /// Whether a history goes into a backup: that is never asked, and only
+    /// left out where it is never to be saved.
+    #[must_use]
+    pub const fn in_backups(self) -> bool {
+        !matches!(self, Self::Never)
+    }
 }
 
 /// Where a notification stands in the window: one of nine places, three on
@@ -236,6 +313,24 @@ pub struct Settings {
     pub pdf_height_share: u16,
     /// Which pane of a draft is folded to a strip.
     pub pane_folded: PaneFolded,
+    /// Where the document stands beside the result of a check.
+    pub check_place: PdfPlace,
+    /// The share of the document in the width of a check, in thousandths, while
+    /// it stands beside the result.
+    pub check_width_share: u16,
+    /// The same in the height, while it stands above or below.
+    pub check_height_share: u16,
+    /// Which pane of a check is folded.
+    pub check_folded: CheckFolded,
+    /// What the document shows where the invoice is embedded in a PDF.
+    pub check_view: CheckView,
+    /// The same beside the draft made from such an invoice.
+    pub draft_view: CheckView,
+    /// The share of the XML in the width of the document, in thousandths, while
+    /// the pages of the PDF stand beside it, by a check and by a draft.
+    pub check_split_width_share: u16,
+    /// The same in the height, while they stand below it.
+    pub check_split_height_share: u16,
     /// Whether the origin of values read and entered is marked at their
     /// fields and counted. Values calculated or suggested are marked and
     /// counted whatever is chosen here, as they do not stand in the PDF.
@@ -263,6 +358,12 @@ pub struct Settings {
     /// Whether a draft with changes that are not saved is backed up by
     /// itself, to be recovered after the program ended without asking.
     pub auto_backup: bool,
+    /// Whether the history of a draft is saved in its draft file.
+    pub history_in_file: HistoryInFile,
+    /// The syntax an e-invoice was exported in last, offered the next time.
+    pub export_syntax: SyntaxKind,
+    /// Whether the user agreed to what is said before the first export.
+    pub export_notice_agreed: bool,
     /// The width of the settings window, in CSS pixels, as the user dragged
     /// it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
     /// the width of the window.
@@ -292,6 +393,15 @@ impl Default for Settings {
             pdf_width_share: SHARE_WHOLE / 2,
             pdf_height_share: SHARE_WHOLE / 2,
             pane_folded: PaneFolded::default(),
+            check_place: PdfPlace::default(),
+            check_width_share: SHARE_WHOLE / 2,
+            check_height_share: SHARE_WHOLE / 2,
+            check_folded: CheckFolded::default(),
+            check_view: CheckView::default(),
+            // The pages, as beside every other draft.
+            draft_view: CheckView::Pdf,
+            check_split_width_share: SHARE_WHOLE / 2,
+            check_split_height_share: SHARE_WHOLE / 2,
             // Both on: what is hidden, the user chose to hide.
             origins_shown: true,
             differences_shown: true,
@@ -306,6 +416,9 @@ impl Default for Settings {
             notification_seconds: Some(6),
             // On: a crash should cost no more than the last minutes of work.
             auto_backup: true,
+            history_in_file: HistoryInFile::default(),
+            export_syntax: SyntaxKind::default(),
+            export_notice_agreed: false,
             settings_width: SETTINGS_LEAST_WIDTH,
             settings_height: SETTINGS_LEAST_HEIGHT,
         }
@@ -321,6 +434,10 @@ impl Settings {
     pub fn in_range(&self) -> bool {
         ZOOM_STEPS.contains(&self.zoom)
             && self.pdf_width_share <= SHARE_WHOLE
+            && self.check_width_share <= SHARE_WHOLE
+            && self.check_height_share <= SHARE_WHOLE
+            && self.check_split_width_share <= SHARE_WHOLE
+            && self.check_split_height_share <= SHARE_WHOLE
             && self.pdf_height_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
@@ -466,6 +583,14 @@ mod tests {
             pdf_width_share: 550,
             pdf_height_share: 450,
             pane_folded: PaneFolded::Pdf,
+            check_place: PdfPlace::Top,
+            check_width_share: 400,
+            check_height_share: 300,
+            check_folded: CheckFolded::Document,
+            check_view: CheckView::Both,
+            draft_view: CheckView::Xml,
+            check_split_width_share: 600,
+            check_split_height_share: 350,
             origins_shown: false,
             differences_shown: false,
             history_bar_shown: false,
@@ -475,11 +600,36 @@ mod tests {
             notification_place: NotificationPlace::TopLeft,
             notification_seconds: None,
             auto_backup: false,
+            history_in_file: HistoryInFile::Never,
+            export_syntax: SyntaxKind::Cii,
+            export_notice_agreed: true,
             settings_width: 1200,
             settings_height: 800,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
+    }
+
+    // The table of `HistoryInFile::saves`, row by row, and what a backup holds.
+    #[test]
+    fn a_history_is_saved_as_answered_else_as_set() {
+        use HistoryInFile::{Always, Ask, Never};
+        for set in [Always, Never, Ask] {
+            for has_history in [true, false] {
+                assert_eq!(set.saves(Some(true), has_history), Some(true));
+                assert_eq!(set.saves(Some(false), has_history), Some(false));
+            }
+        }
+        for has_history in [true, false] {
+            assert_eq!(Always.saves(None, has_history), Some(true));
+            assert_eq!(Never.saves(None, has_history), Some(false));
+        }
+        assert_eq!(Ask.saves(None, false), Some(true));
+        assert_eq!(Ask.saves(None, true), None);
+        assert_eq!(
+            [Always, Never, Ask].map(HistoryInFile::in_backups),
+            [true, false, true]
+        );
     }
 
     #[test]
@@ -533,8 +683,16 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","checkPlace":"right","checkWidthShare":500,"checkHeightShare":500,"checkFolded":"none","checkView":"xml","draftView":"pdf","checkSplitWidthShare":500,"checkSplitHeightShare":500,"originsShown":true,"differencesShown":true,"historyBarShown":true,"historyPlayShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"historyInFile":"ask","exportSyntax":"ubl","exportNoticeAgreed":false,"settingsWidth":880,"settingsHeight":576}"#
         );
+    }
+
+    #[test]
+    fn a_file_that_names_the_document_by_its_xml_reads_it_as_the_document() {
+        let read = Settings::from_json(br#"{"appearance":"dark","checkFolded":"xml"}"#);
+        assert_eq!(read.check_folded, CheckFolded::Document);
+        assert_eq!(read.check_view, CheckView::Xml);
+        assert_eq!(read.draft_view, CheckView::Pdf);
     }
 
     #[test]
@@ -635,6 +793,14 @@ mod tests {
             pdf_width_share: 600,
             pdf_height_share: 300,
             pane_folded: PaneFolded::Form,
+            check_place: PdfPlace::Left,
+            check_width_share: 700,
+            check_height_share: 200,
+            check_folded: CheckFolded::Result,
+            check_view: CheckView::Pdf,
+            draft_view: CheckView::Both,
+            check_split_width_share: 450,
+            check_split_height_share: 250,
             origins_shown: false,
             differences_shown: false,
             history_bar_shown: false,
@@ -644,6 +810,9 @@ mod tests {
             notification_place: NotificationPlace::TopLeft,
             notification_seconds: None,
             auto_backup: false,
+            history_in_file: HistoryInFile::Never,
+            export_syntax: SyntaxKind::Cii,
+            export_notice_agreed: true,
             settings_width: 1000,
             settings_height: 700,
         };

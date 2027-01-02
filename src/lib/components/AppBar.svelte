@@ -54,6 +54,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './base/Button.svelte';
   import DocumentTab from './base/DocumentTab.svelte';
   import Menu from './base/Menu.svelte';
+  import { isDialogOpen } from './base/overlay.ts';
   import Ribbon from './base/Ribbon.svelte';
   import RoomText from './base/RoomText.svelte';
 
@@ -346,7 +347,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (event.defaultPrevented) {
       return;
     }
-    const dialogOpen = document.querySelector('dialog[open]') !== null;
+    const dialogOpen = isDialogOpen();
     // Undoing: the field typed in takes back its typing itself, a dialog
     // keeps its keys, and else the window has the key, also where nothing is
     // left to undo.

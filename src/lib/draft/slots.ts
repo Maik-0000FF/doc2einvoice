@@ -135,6 +135,34 @@ export function candidatesOf(slot: DraftSlot): readonly DraftEntry[] {
   return slot.entries.length > 1 ? slot.entries : [];
 }
 
+/**
+ * Which of the values read at a place the key and the button of its field lead
+ * to in the e-invoice, by its order among them; none where that states none. Of
+ * several each has a button of its own beside it, and the key leads to the
+ * first.
+ *
+ * | Read at the place                | The key   | The button of the field |
+ * | -------------------------------- | --------- | ----------------------- |
+ * | one value, as it was or changed  | it        | it                      |
+ * | several                          | the first | none                    |
+ * | none, or none the e-invoice      | none      | none                    |
+ * | states                           |           |                         |
+ */
+export function statedValue(slot: DraftSlot): number | undefined {
+  const at = valuesRead(slot).findIndex((entry) => entry.stated);
+  return at < 0 ? undefined : at;
+}
+
+/** Whether the field has the button, and no value one of its own. */
+export function isStatedAlone(slot: DraftSlot): boolean {
+  return valuesRead(slot).length === 1 && statedValue(slot) !== undefined;
+}
+
+/** What was read at a place, in its order: set aside, or as it stands. */
+function valuesRead(slot: DraftSlot): readonly DraftEntry[] {
+  return slot.read ?? slot.entries;
+}
+
 /** A list of schemes, as the core names it: of electronic addresses or of identifiers. */
 export type SchemeList = keyof typeof schemeCodes;
 
@@ -325,7 +353,7 @@ export function valueOriginOf(slot: DraftSlot): OriginKind | undefined {
 }
 
 /** The origins in the order the status bar counts them: as the values come about. */
-export const ORIGIN_ORDER: readonly OriginKind[] = ['rule', 'derived', 'model', 'user'];
+export const ORIGIN_ORDER: readonly OriginKind[] = ['invoice', 'rule', 'derived', 'model', 'user'];
 
 /**
  * The origins that are always named: such a value does not stand in the PDF,
@@ -339,7 +367,8 @@ const ALWAYS_NAMED: readonly OriginKind[] = ['derived', 'model'];
  *
  * | Origin                | Origins shown | Origins hidden |
  * | --------------------- | ------------- | -------------- |
- * | read, entered         | named         | not named      |
+ * | read, entered, stated | named         | not named      |
+ * | by the e-invoice      |               |                |
  * | calculated, suggested | named         | named          |
  */
 export function originNamed(origin: OriginKind, originsShown: boolean): boolean {

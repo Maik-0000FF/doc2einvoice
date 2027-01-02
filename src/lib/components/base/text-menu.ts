@@ -14,6 +14,7 @@ import TextSelect from '@lucide/svelte/icons/text-select';
 
 import type { ActionDefinition, Say } from './actions.ts';
 import { keysOf } from './actions.ts';
+import { LINE_FEED, withLineBreaks } from './fields.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { IconDrawing } from './icon.ts';
 import type { MenuEntry } from './menu.ts';
@@ -49,6 +50,8 @@ export interface FieldText {
   readonly end: number;
   /** The text can be read and selected, not changed. */
   readonly readOnly: boolean;
+  /** The field holds several lines (TextField.svelte), else one. */
+  readonly severalLines: boolean;
 }
 
 /** The text after an edit, the caret or selection, and what it put on the clipboard. */
@@ -109,9 +112,9 @@ function entryOf(edit: TextEdit, disabled: boolean, say: Say, macOS: boolean): M
 }
 
 /**
- * What an edit does to the text of a field. A line break pasted into the
- * field, which holds one line, becomes a space, as a paste of the keys makes
- * it.
+ * What an edit does to the text of a field. A line break pasted into a field
+ * of one line becomes a space, as a paste of the keys makes it; one of several
+ * lines keeps it, written as the field writes its own.
  *
  * | Edit       | Field                  | Text after             | Selection after      | Copied    |
  * | ---------- | ---------------------- | ---------------------- | -------------------- | --------- |
@@ -122,7 +125,10 @@ function entryOf(edit: TextEdit, disabled: boolean, say: Say, macOS: boolean): M
  * | cut, copy  | nothing selected       | unchanged              | unchanged            | nothing   |
  * | paste      | any                    | what was selected      | the caret after what | nothing   |
  * |            |                        | given way to the text  | was pasted           |           |
- * | paste      | text with line breaks  | each break a space     | as above             | nothing   |
+ * | paste      | text with line breaks, | each break a space     | as above             | nothing   |
+ * |            | the field of one line  |                        |                      |           |
+ * | paste      | text with line breaks, | each break a line feed | as above             | nothing   |
+ * |            | of several lines       |                        |                      |           |
  * | selectAll  | any                    | unchanged              | all of it            | nothing   |
  * | cut, paste | read only              | unchanged              | unchanged            | nothing   |
  * | any        | `start` and `end`      | taken as within the    |                      |           |
@@ -152,9 +158,9 @@ export function edited(edit: TextEdit, field: FieldText, pasted = ''): Edited {
       if (readOnly) {
         return unchanged;
       }
-      const line = pasted.replaceAll(/\r\n|\r|\n/gu, ' ');
-      const caret = from + line.length;
-      return { value: value.slice(0, from) + line + value.slice(to), start: caret, end: caret };
+      const text = withLineBreaks(pasted, field.severalLines ? LINE_FEED : ' ');
+      const caret = from + text.length;
+      return { value: value.slice(0, from) + text + value.slice(to), start: caret, end: caret };
     }
     case 'selectAll':
       return { value, start: 0, end: value.length };

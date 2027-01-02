@@ -191,10 +191,6 @@
 // | the layer taken away while drawing      | the pointer followed no more    |
 // | drawn over three pages                  | all of the page between taken   |
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commands } from 'vitest/browser';
@@ -217,6 +213,7 @@ import {
 import {
   DRAGGED_KIND,
   edgeScroll,
+  layerTextRendering,
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
@@ -225,6 +222,11 @@ import {
   WORD_CLASS,
 } from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
+
+// A face the tests add to the page without loading it, so that the layer
+// is drawn while its font is still on the way: any file of a font does.
+import LATE_FONT from '#lib/assets/fonts/ibm-plex-mono/IBMPlexMono-Regular.woff2?url';
+const LATE_FAMILY = 'Late Test Face';
 
 /** A page of the tests, in points. */
 const PAGE = { width: 300, height: 200 };
@@ -345,6 +347,12 @@ afterEach(clear);
 describe('the text laid over a drawn page', () => {
   it('stands each word over its printed box, as wide as printed', async () => {
     const page = await draw(1);
+    // Written as the canvas measures (text-layer.ts); a keyword of CSS is
+    // matched without regard to case.
+    const layer = page.firstElementChild;
+    expect(layer === null ? undefined : getComputedStyle(layer).textRendering.toLowerCase()).toBe(
+      (layerTextRendering() ?? 'auto').toLowerCase(),
+    );
     const placed = boxes(page);
     expect(placed.map((each) => each.text)).toEqual(['Invoice', '4711', 'Total', 'EUR']);
     const printed = TEXT.lines.flatMap((line) => line.words);
@@ -354,6 +362,26 @@ describe('the text laid over a drawn page', () => {
       expect(Math.abs(each.top - (of?.top ?? 0))).toBeLessThan(SUBPIXEL);
       expect(Math.abs(each.width - (of?.width ?? 0))).toBeLessThan(SUBPIXEL);
     });
+  });
+
+  it('measures its words once a font still on the way has arrived', async () => {
+    // Measured before, the words would be stretched by the widths of the
+    // font standing in, and stand off their print once the face arrives.
+    const face = new FontFace(LATE_FAMILY, `url(${LATE_FONT})`);
+    document.fonts.add(face);
+    document.body.style.fontFamily = `'${LATE_FAMILY}', serif`;
+    try {
+      expect(face.status).toBe('unloaded');
+      const page = await draw(1);
+      expect(face.status).toBe('loaded');
+      const printed = TEXT.lines.flatMap((line) => line.words);
+      boxes(page).forEach((each, index) => {
+        expect(Math.abs(each.width - (printed[index]?.width ?? 0))).toBeLessThan(SUBPIXEL);
+      });
+    } finally {
+      document.body.style.removeProperty('font-family');
+      document.fonts.delete(face);
+    }
   });
 
   it('cuts a word off that reaches beyond the page: found on the page, and not beyond it', async () => {

@@ -47,7 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 >
   <!-- The notes keep the order they are said in. -->
   {#each asked?.notes ?? [] as note, index (index)}
-    <Note tone={note.warns ? 'warning' : 'text'}>{note.text}</Note>
+    <Note tone={note.warns ? 'warning' : 'text'} long>{note.text}</Note>
   {/each}
   {#if (asked?.facts.length ?? 0) > 0}
     <FactList facts={asked?.facts ?? []} />

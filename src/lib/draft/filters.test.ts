@@ -25,6 +25,7 @@ function value(page: number | null): DraftEntry {
     scheme: null,
     origin: page === null ? 'user' : 'rule',
     location: page === null ? null : { page, left: 1, top: 2, right: 3, bottom: 4 },
+    stated: false,
   };
 }
 
@@ -41,6 +42,7 @@ function slot(number: number, part: Partial<DraftSlot> = {}): DraftSlot {
     problems: [],
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',

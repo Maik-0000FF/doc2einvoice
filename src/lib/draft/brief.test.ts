@@ -31,12 +31,24 @@ function slot(
     entries:
       text === ''
         ? []
-        : [{ number, term: null, within: [], text, scheme: null, origin: 'rule', location: null }],
+        : [
+            {
+              number,
+              term: null,
+              within: [],
+              text,
+              scheme: null,
+              origin: 'rule',
+              location: null,
+              stated: false,
+            },
+          ],
     read: null,
     added: false,
     problems: [],
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',

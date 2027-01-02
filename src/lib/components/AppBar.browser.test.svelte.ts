@@ -43,11 +43,6 @@
 // | used                                      |                                   |
 // | the arrow keys                            | go over shown controls alone      |
 
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
@@ -110,6 +105,15 @@ function shownButtons(): HTMLElement[][] {
       (button) => seen(button) && button.closest('.ribbon-row__opener') === null,
     ),
   );
+}
+
+/** How many buttons the first group of the first tab holds. */
+const FILE_BUTTONS = RIBBON[0]?.groups[0]?.items.length ?? 0;
+
+/** The button "Add", which opens a list, where its group stands in the row. */
+function addButton(): HTMLElement | undefined {
+  const at = RIBBON[0]?.groups.findIndex((group) => group.items.includes('add')) ?? -1;
+  return shownButtons()[at]?.[0];
 }
 
 /** Opens a list by its button, gives its rows, and closes it again. */
@@ -338,11 +342,11 @@ describe('the ribbon in a narrow window', () => {
 
   it('takes the last button of the fullest group first', async () => {
     let width = WIDE ?? HEIGHT;
-    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+    while (shownButtons()[0]?.length === FILE_BUTTONS && width > NARROW) {
       width -= 20;
       await widen(width);
     }
-    expect(shownButtons().map((group) => group.length)).toEqual([5, 2, 2, 1, 1]);
+    expect(shownButtons().map((group) => group.length)).toEqual([FILE_BUTTONS - 1, 2, 2, 1, 1]);
 
     const name = all('.ribbon-row__name button')[0];
     name?.click();
@@ -384,7 +388,7 @@ describe('the ribbon in a narrow window', () => {
   it('hands the focus of a button that gives way to the name of its group', async () => {
     shownButtons()[0]?.at(-1)?.focus();
     let width = WIDE ?? HEIGHT;
-    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+    while (shownButtons()[0]?.length === FILE_BUTTONS && width > NARROW) {
       width -= 20;
       await widen(width);
     }
@@ -464,7 +468,7 @@ describe('the ribbon in a narrow window', () => {
     press('Insert');
     await tick();
     flushSync();
-    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+    while (shownButtons()[0]?.length === FILE_BUTTONS && width > NARROW) {
       width -= 10;
       await widen(width);
       // Until the row gives way, its end may leave the window and close the
@@ -479,11 +483,11 @@ describe('the ribbon in a narrow window', () => {
     expect(from === undefined ? undefined : seen(from)).toBe(false);
     expect(all('[role="menuitem"]')).toHaveLength(1);
     press('Escape');
-    expect(document.activeElement).toBe(shownButtons().at(-1)?.[0]);
+    expect(document.activeElement).toBe(addButton());
   });
 
   it('wraps the names in a list that stands in the row', () => {
-    shownButtons().at(-1)?.[0]?.click();
+    addButton()?.click();
     flushSync();
     const name = all('.menu__label')[0];
     expect(name === undefined ? undefined : getComputedStyle(name).whiteSpace).toBe('normal');

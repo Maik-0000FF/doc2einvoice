@@ -40,10 +40,11 @@ use doc2einvoice_model::{
     group_chain, repeatable_groups, stands_at, term_by_number,
 };
 
-use super::conversion::invoice_profile;
-use super::demands::{demanded_places_beside, needed_at_least_once};
+use super::demands::{
+    asked_of_the_last, demanded_places_beside, needed_at_least_once, standing_for_all,
+};
 use super::legal::{detected, law_check, legal_places, offered_places};
-use super::numbering::{Meant, Named, placed, set_aside_at};
+use super::numbering::{IdPath, Meant, Named, path_named, placed, set_aside_at};
 use super::session::Held;
 
 /// The most characters a value, the identifier of its scheme or the version
@@ -91,7 +92,7 @@ impl GroupAt {
 
 impl Slot {
     /// Whether an entry stands at this place.
-    fn holds(&self, entry: &Entry) -> bool {
+    pub(super) fn holds(&self, entry: &Entry) -> bool {
         entry.term == self.term && entry.within == self.within
     }
 }
@@ -112,6 +113,14 @@ pub struct NamedGroup {
     pub group: u16,
     /// The occurrences of the repeatable groups, outermost first.
     pub within: Vec<Named>,
+}
+
+impl NamedPlace {
+    /// Its occurrences by their identifiers; one without, by its index.
+    #[must_use]
+    pub fn path(&self) -> IdPath {
+        path_named(&self.within)
+    }
 }
 
 impl From<Slot> for NamedPlace {
@@ -199,6 +208,7 @@ impl From<Misplacement> for EditError {
 /// | set, empty text (the field emptied), values were read     | nothing stands there, what was read set aside; the place added, so it stays shown |
 /// | set, empty text, only typed there before                  | nothing stands there, nothing set aside; the place added |
 /// | set, only spaces                                          | refused: invalid, blank; the draft keeps what stood there |
+/// | set, a control character in the text                      | refused: invalid, forbidden character          |
 /// | set, text in another form (`21.11.2026`)                  | refused: invalid, not a date ([`check_value`]) |
 /// | set, a scheme for a term that has none                    | refused: invalid, scheme not allowed           |
 /// | set, a value given by the profile (BT-24)                 | refused: invalid, given by the profile         |
@@ -269,8 +279,7 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
                     Some(scheme) => entry.formed_after(scheme),
                     None => entry,
                 };
-                check_value(term, &entry, &invoice_profile(held.profile))
-                    .map_err(EditError::Invalid)?;
+                check_value(term, &entry).map_err(EditError::Invalid)?;
                 set_aside(held, slot);
                 held.draft.entries.push(entry);
             }
@@ -325,6 +334,27 @@ pub fn apply_at(held: &mut Held, place: &NamedPlace, change: Change) -> Result<S
     let slot = Slot {
         term: place.term,
         within: placed(held, &place.within, meant)?,
+    };
+    apply(held, &slot, change)?;
+    Ok(slot)
+}
+
+/// Makes a change at a place of an occurrence that is gone, which is brought
+/// back first as a new one, with all that is set aside for it: what a step
+/// does that brought it back and was revised to another value. One that
+/// stands is changed as it is.
+///
+/// # Errors
+///
+/// As [`apply_at`].
+pub fn apply_brought_back(
+    held: &mut Held,
+    place: &NamedPlace,
+    change: Change,
+) -> Result<Slot, EditError> {
+    let slot = Slot {
+        term: place.term,
+        within: placed(held, &place.within, Meant::BroughtBack)?,
     };
     apply(held, &slot, change)?;
     Ok(slot)
@@ -419,6 +449,9 @@ pub struct Standing<'a> {
     /// The places that stand in no occurrence.
     of_invoice: Places<'a>,
     by_occurrence: BTreeMap<Occurrence, Places<'a>>,
+    /// Those of the occurrences that stand for all that look alike to the
+    /// rules ([`standing_for_all`]).
+    alike: Vec<Occurrence>,
 }
 
 /// Places with a value, and places added.
@@ -446,6 +479,7 @@ impl<'a> Standing<'a> {
             held,
             of_invoice: Places::default(),
             by_occurrence: BTreeMap::new(),
+            alike: Vec::new(),
         };
         for entry in &held.draft.entries {
             standing.beside(&entry.within).entries.push(entry);
@@ -453,6 +487,13 @@ impl<'a> Standing<'a> {
         for slot in &held.added {
             standing.beside(&slot.within).added.push(slot);
         }
+        standing.alike = standing_for_all(
+            standing
+                .by_occurrence
+                .iter()
+                .map(|(at, places)| (*at, places.entries.as_slice())),
+            held.profile,
+        );
         standing
     }
 
@@ -506,11 +547,7 @@ impl<'a> Standing<'a> {
     ///
     /// Returns the [`EditError`] that says why it cannot.
     pub fn discardable(&self, target: &GroupAt) -> Result<(), EditError> {
-        if group_by_number(target.group).is_none() {
-            return Err(EditError::Misplaced);
-        }
-        let named = target.within.iter().map(|occurrence| occurrence.group);
-        if !named.eq(repeatable_groups(Some(target.group))) {
+        if !group_stands(target.group, target.within.iter().map(|at| at.group)) {
             return Err(EditError::Misplaced);
         }
         let around = self.around(target);
@@ -551,9 +588,9 @@ impl<'a> Standing<'a> {
     /// Whether a value in a group would be demanded once the group is gone.
     ///
     /// What is demanded within an occurrence is decided by the values in the
-    /// outermost occurrence around it and by those of the invoice itself:
-    /// those of the other lines are left out. A test holds this to the answer
-    /// all values give.
+    /// outermost occurrence around it, by those of the invoice itself, and by
+    /// what other occurrences there are: of those that look alike to the rules
+    /// two stand for all. A test holds this to the answer all values give.
     fn demanded_once_gone(&self, target: &GroupAt) -> bool {
         match target.within.first() {
             None => self.demanded_in(
@@ -562,7 +599,11 @@ impl<'a> Standing<'a> {
             ),
             Some(first) => self.demanded_in(
                 target,
-                std::iter::once(&self.of_invoice).chain(self.by_occurrence.get(first)),
+                std::iter::once(&self.of_invoice).chain(
+                    std::iter::once(first)
+                        .chain(self.alike.iter().filter(|other| *other != first))
+                        .filter_map(|at| self.by_occurrence.get(at)),
+                ),
             ),
         }
     }
@@ -589,9 +630,14 @@ impl<'a> Standing<'a> {
         }
         let there = |slot: &Slot| target.holds(slot.term, &slot.within);
         offered_places().iter().any(there)
-            || demanded_places_beside(&entries, &added, self.held.profile)
-                .iter()
-                .any(there)
+            || asked_of_the_last(
+                demanded_places_beside(&entries, &added, self.held.profile),
+                target.within.first(),
+                &entries,
+                &added,
+            )
+            .iter()
+            .any(there)
             // The law demands nothing within an occurrence.
             || (target.within.is_empty()
                 && legal_places(&entries, &added, law_check(
@@ -635,6 +681,14 @@ pub fn discard(held: &mut Held, target: &GroupAt) -> Result<(), EditError> {
         .retain(|slot| !target.holds(slot.term, &slot.within));
     held.count_change();
     Ok(())
+}
+
+/// Whether a group can stand in the occurrences named by their groups: the
+/// standard knows it, and they are the repeatable groups it stands in, itself
+/// last where it repeats.
+#[must_use]
+pub fn group_stands(group: u16, within: impl Iterator<Item = u16>) -> bool {
+    group_by_number(group).is_some() && within.eq(repeatable_groups(Some(group)))
 }
 
 /// Discards a group ([`discard`]) named by the identifiers of its occurrences,
@@ -1414,6 +1468,44 @@ mod tests {
         assert_eq!(held.draft.entries.len(), 1);
     }
 
+    /// A credit transfer demands an account: one of two can go, the only one
+    /// not.
+    #[test]
+    fn a_credit_transfer_is_discarded_while_another_is_left() {
+        let transfer = |index: usize| at(bg::CREDIT_TRANSFER, index);
+        let mut held = held(vec![
+            users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(0)], "DE1"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(1)], "DE2"),
+        ]);
+        let first = occurrence(&[transfer(0)]);
+        assert_eq!(discard(&mut held.clone(), &first), Ok(()));
+        assert_eq!(discard(&mut held, &occurrence(&[transfer(1)])), Ok(()));
+        assert_eq!(discard(&mut held, &first), Err(EditError::StillDemanded));
+    }
+
+    /// Whichever of two goes first, the other stays, and is no more emptied
+    /// than it is discarded.
+    #[test]
+    fn the_last_credit_transfer_stays_whichever_it_is() {
+        let transfer = |index: usize| at(bg::CREDIT_TRANSFER, index);
+        let mut held = held(vec![
+            users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(0)], "DE1"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(1)], "DE2"),
+        ]);
+        let second = occurrence(&[transfer(1)]);
+        assert_eq!(discard(&mut held, &occurrence(&[transfer(0)])), Ok(()));
+        assert_eq!(
+            discard(&mut held.clone(), &second),
+            Err(EditError::StillDemanded)
+        );
+        // Without the means that demands it, it goes.
+        let means = slot(bt::PAYMENT_MEANS_TYPE_CODE, &[]);
+        let _other = apply(&mut held, &means, set("10"));
+        assert_eq!(discard(&mut held, &second), Ok(()));
+    }
+
     #[test]
     fn a_group_that_is_all_its_line_holds_takes_the_line_with_it() {
         let mut held = held(vec![
@@ -1565,10 +1657,12 @@ mod tests {
         assert_eq!(outcome(&[&country, &date], &delivery, unchecked), Ok(()));
     }
 
-    /// The answer of the values around a group is that of the whole draft.
+    /// The answer for a group is that of the whole draft, also where some of the
+    /// lines and credit transfers that look alike are left out.
     #[test]
-    fn what_stands_in_other_lines_decides_nothing() {
-        let lines: Vec<Entry> = (0..3)
+    fn a_group_is_judged_as_by_the_whole_draft() {
+        const CATEGORIES: [&str; 7] = ["S", "S", "S", "S", "E", "AE", "AE"];
+        let lines: Vec<Entry> = (0..CATEGORIES.len())
             .flat_map(|index| {
                 let line = [at(bg::LINE, index)];
                 let allowance = [at(bg::LINE, index), at(bg::LINE_ALLOWANCE, 0)];
@@ -1578,7 +1672,7 @@ mod tests {
                     users(
                         bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
                         &line,
-                        ["S", "E", "AE"][index],
+                        CATEGORIES[index],
                     ),
                     users(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance, "1"),
                 ]
@@ -1587,16 +1681,25 @@ mod tests {
                 users(bt::SELLER_NAME, &[], "Seller"),
                 users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
             ])
+            .chain((0..4).map(|index| {
+                users(
+                    bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                    &[at(bg::CREDIT_TRANSFER, index)],
+                    "DE1",
+                )
+            }))
             .collect();
         for profile in [Profile::En16931, Profile::XRechnung] {
             let mut held = held(lines.clone());
             held.profile = profile;
             let standing = Standing::of(&held);
+            assert!(standing.alike.len() < standing.by_occurrence.len());
             for group in GROUPS {
-                for index in 0..3 {
+                for index in 0..CATEGORIES.len() {
                     let within: Vec<Occurrence> = repeatable_groups(Some(group.number))
                         .into_iter()
-                        .map(|number| at(number, if number == bg::LINE { index } else { 0 }))
+                        .enumerate()
+                        .map(|(depth, number)| at(number, if depth == 0 { index } else { 0 }))
                         .collect();
                     let target = GroupAt {
                         group: group.number,

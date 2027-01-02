@@ -14,6 +14,8 @@
 //! | `--`                      | the application starts, nothing follows   |
 //! | `invoice.xml`             | the application starts and checks that    |
 //! |                           | file in its window                        |
+//! | `invoice.pdf`, a draft    | the application starts and opens that     |
+//! | file                      | file in its window                        |
 //! | `-- invoice.xml`          | the same                                  |
 //! | `-- --version`, `-- check`| the application starts with a file of     |
 //! |                           | that name: after `--` nothing is an option|
@@ -93,7 +95,8 @@ const FINDINGS_ARGUMENT: &str = "findings";
 /// What a command line asks the program to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invocation {
-    /// Start the application, and check this file at once if one is named.
+    /// Start the application, and open or check this file at once if one is
+    /// named.
     Start(Option<PathBuf>),
     /// Print a text and end without starting the application.
     Print(Output),

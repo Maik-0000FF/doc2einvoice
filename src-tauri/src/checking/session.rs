@@ -7,17 +7,22 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use super::document::Document;
+use super::lines::ShownXml;
+use super::pages::PdfPages;
 use crate::documents::{DocumentId, normalized};
 
 /// A check held: the file it was read from, as [`normalized`] names it, and
-/// the document read.
+/// the document read, cut into lines once its XML is looked at, and the pages
+/// of the PDF it was embedded in once they are.
 #[derive(Debug)]
 struct Kept {
     path: PathBuf,
     document: Arc<Document>,
+    xml: ShownXml,
+    pages: Arc<OnceLock<Option<PdfPages>>>,
 }
 
 /// The checks that are held, each by the identifier of its document.
@@ -62,7 +67,15 @@ impl CheckSession {
         if let Some(open) = open_at(&checks, &path) {
             return Err(open);
         }
-        checks.insert(id, Kept { path, document });
+        checks.insert(
+            id,
+            Kept {
+                path,
+                xml: ShownXml::of(Arc::clone(&document.text)),
+                document,
+                pages: Arc::default(),
+            },
+        );
         Ok(())
     }
 
@@ -72,6 +85,43 @@ impl CheckSession {
         self.checks()
             .get(&id)
             .map(|kept| Arc::clone(&kept.document))
+    }
+
+    /// The file the check named was read from, and its document, if it is held.
+    #[must_use]
+    pub fn read_from(&self, id: DocumentId) -> Option<(PathBuf, Arc<Document>)> {
+        self.checks()
+            .get(&id)
+            .map(|kept| (kept.path.clone(), Arc::clone(&kept.document)))
+    }
+
+    /// The XML of the check named, to be shown; none for one not held.
+    #[must_use]
+    pub fn xml(&self, id: DocumentId) -> Option<ShownXml> {
+        self.checks().get(&id).map(|kept| kept.xml.clone())
+    }
+
+    /// What `look` makes of the pages of the PDF the invoice of the check
+    /// named was embedded in; none for one not held, one of an XML file, and a
+    /// PDF whose pages cannot be shown. They are read at the first look,
+    /// outside the lock as the lines are.
+    pub fn with_pages<Seen>(
+        &self,
+        id: DocumentId,
+        look: impl FnOnce(&PdfPages) -> Seen,
+    ) -> Option<Seen> {
+        let (path, document, pages) = self.checks().get(&id).map(|kept| {
+            (
+                kept.path.clone(),
+                Arc::clone(&kept.document),
+                Arc::clone(&kept.pages),
+            )
+        })?;
+        let pdf = document.pdf.as_ref()?;
+        pages
+            .get_or_init(|| PdfPages::of(path, pdf))
+            .as_ref()
+            .map(look)
     }
 
     /// Lets go of every check held: the window holds none of them any more.
@@ -111,11 +161,14 @@ mod tests {
     use super::CheckSession;
     use crate::checking::document::Document;
     use crate::documents::DocumentId;
+    use crate::drafting::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
 
     fn document(name: &str) -> Arc<Document> {
         Arc::new(Document {
             file_name: name.to_owned(),
-            text: String::new(),
+            text: "".into(),
+            marked: false,
+            pdf: None,
         })
     }
 
@@ -146,6 +199,40 @@ mod tests {
         );
         session.let_go(DocumentId::next());
         assert!(session.document(second).is_some());
+        Ok(())
+    }
+
+    // Pages are had of a PDF alone, a scan included.
+    #[test]
+    fn the_pages_of_the_pdf_are_had_while_the_check_is_held() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let session = CheckSession::default();
+        let of = |name: &str, pdf: Option<Vec<u8>>| -> io::Result<DocumentId> {
+            let path = directory.path().join(name);
+            fs::write(&path, "")?;
+            let id = DocumentId::next();
+            let document = Document {
+                file_name: name.to_owned(),
+                text: "".into(),
+                marked: false,
+                pdf: pdf.map(Arc::new),
+            };
+            assert_eq!(session.hold(id, &path, Arc::new(document)), Ok(()));
+            Ok(id)
+        };
+        let count = |id| session.with_pages(id, |pages| (pages.sizes.len(), pages.text.len()));
+
+        let page = invoice_page("RE-1");
+        let both = of("a.pdf", Some(pdf_of(&[&page, PAGE_WITHOUT_TEXT])))?;
+        assert_eq!(count(both), Some((2, 2)));
+        assert_eq!(
+            count(of("scan.pdf", Some(pdf_of(&[PAGE_WITHOUT_TEXT])))?),
+            Some((1, 1))
+        );
+        assert_eq!(count(of("a.xml", None)?), None);
+        assert_eq!(count(of("broken.pdf", Some(b"%PDF-1.7".to_vec()))?), None);
+        session.let_go(both);
+        assert_eq!(count(both), None);
         Ok(())
     }
 

@@ -29,12 +29,6 @@
 // | a tab scrolled, another shown and this one    | it stands where it was scrolled   |
 // | again                                         | to                                |
 
-import '#lib/styles/fonts.css';
-import '#lib/styles/look.css';
-import '#lib/styles/roles.css';
-import '#lib/styles/base.css';
-import '#lib/styles/states.css';
-
 import type { InvokeArgs } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
@@ -61,19 +55,37 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { InvoiceSourceView } from '#lib/ipc/bindings/InvoiceSourceView.ts';
+import type { UntakenList } from '#lib/ipc/bindings/UntakenList.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
-import { CHECK_INVOICE_COMMAND, CHECK_START_FILE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { CHECK_ASKED_COMMAND, CHECK_INVOICE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { OPEN_START_FILE_COMMAND } from '#lib/ipc/start-file.ts';
+import type { StartOutcome } from '#lib/ipc/bindings/StartOutcome.ts';
 import { CLIPBOARD_TEXT_COMMAND, COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 import { KEEP_SETTINGS_COMMAND } from '#lib/ipc/settings.ts';
 import { CLOSE_ASKED_EVENT, CLOSE_WINDOW_ANYWAY_COMMAND } from '#lib/ipc/close-window.ts';
 import {
   BACKUPS_LEFT_COMMAND,
   CLOSE_DRAFT_COMMAND,
+  DRAFT_ASKED_COMMAND,
+  DRAFT_CHECKED_COMMAND,
+  DRAFT_STATED_PLACE_COMMAND,
+  DRAFT_UNTAKEN_COMMAND,
   DRAFT_INVOICE_COMMAND,
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
-import { ADD_DRAFT_PLACES_COMMAND } from '#lib/ipc/edit-draft.ts';
+import { EXPORT_INVOICE_COMMAND, REVEAL_EXPORT_COMMAND } from '#lib/ipc/export-invoice.ts';
+import type { ExportOutcome } from '#lib/ipc/bindings/ExportOutcome.ts';
+import { ADD_DRAFT_PLACES_COMMAND, SET_DRAFT_VALUE_COMMAND } from '#lib/ipc/edit-draft.ts';
+import {
+  DOCUMENT_XML_COMMAND,
+  DOCUMENT_XML_PLACE_COMMAND,
+  DOCUMENT_XML_REPEATED_COMMAND,
+} from '#lib/ipc/document-xml.ts';
+import type { XmlLineView } from '#lib/ipc/bindings/XmlLineView.ts';
+import type { XmlOutcome } from '#lib/ipc/bindings/XmlOutcome.ts';
+import { CHECK_PAGES_COMMAND } from '#lib/ipc/check-pages.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
@@ -81,6 +93,9 @@ import Page from './+page.svelte';
 // How many turns of the event loop the window is given to take up what the
 // core answered: a reading and the drawing it sets off take a few.
 const SETTLE_ROUNDS = 5;
+
+// How long the core takes to answer a value set, in milliseconds.
+const SET_ANSWER_MS = 100;
 
 // How far down a long check is scrolled, in pixels.
 const SCROLLED_DOWN = 400;
@@ -98,6 +113,7 @@ const SLOT: DraftSlot = {
   problems: [],
   adjustment: null,
   hints: [],
+  pageDifference: null,
   offered: false,
   demandedBy: [],
   removal: 'deletes',
@@ -151,11 +167,14 @@ function draftOf(
     kept: [],
     groupProblems: [],
     pages: [],
-    pagesDrawable: true,
+    pdf: 'drawable',
     unsaved,
-    history: { steps: [], marker: 0, canBack: false, canOn: false },
+    history: { steps: [], marker: 0, folders: [], canBack: false, canOn: false },
     savedName,
     readOnly: false,
+    historyNote: null,
+    embeddedNote: null,
+    madeFromInvoice: null,
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
@@ -168,10 +187,48 @@ function draftOf(
   };
 }
 
+/** The XML of a check: an invoice of so many elements. */
+function xmlOf(count: number): XmlOutcome {
+  const line = (
+    kind: XmlLineView['kind'],
+    end: number,
+    head: string,
+    tail: string,
+  ): XmlLineView => ({
+    kind,
+    depth: kind === 'whole' ? 1 : 0,
+    end,
+    head,
+    headLength: head.length,
+    value: '',
+    valueLength: 0,
+    tail,
+  });
+  return {
+    kind: 'lines',
+    lines: [
+      line('open', count + 1, '<Invoice>', ''),
+      ...Array.from({ length: count }, (_, at) =>
+        line('whole', at + 1, `<Part${String(at)}/>`, ''),
+      ),
+      line('close', count + 1, '', '</Invoice>'),
+    ],
+  };
+}
+
+/** The pages of the PDF an invoice is embedded in, as the core answers them. */
+let pagesOfCheck: { width: number; height: number }[] | null;
+const TWO_PAGES = [
+  { width: 595, height: 842 },
+  { width: 595, height: 842 },
+];
+
 /** A check as the core answers it, with `findings` notes of its schema. */
 function checkOf(fileName: string, findings: number): InvoiceCheck {
   return {
     fileName,
+    embedded: false,
+    draftable: true,
     syntax: 'ubl',
     profile: 'en16931',
     specificationIdentifier: null,
@@ -188,12 +245,20 @@ function checkOf(fileName: string, findings: number): InvoiceCheck {
 
 // What the fake core answers to the next files asked for, in order.
 const toOpen: (DraftOutcome | CheckOutcome)[] = [];
+// What of the e-invoice of a draft is not in it.
+let untaken: UntakenList = { listed: [], more: 0 };
+// Where its e-invoice states a value of a field.
+const STATED_AT = '/Invoice[1]/ID[1]';
 // The drafts it holds, by their identifiers.
 let drafts: Record<number, InvoiceDraft> = {};
+// Whether it asks whether the history is saved, where it is not told.
+let asksHistory = false;
 // What it was asked to do, in order.
 let done: string[];
 // Every command it was given, in order.
 let calls: string[];
+// What the program was started with, as the core opened it.
+let startedWith: StartOutcome | null = null;
 // What the clipboard of the system holds, and what was put on it, in order.
 let clipboard: string | null;
 let copied: string[];
@@ -212,8 +277,35 @@ function core(command: string, payload?: InvokeArgs): unknown {
     case RECENT_FILES_COMMAND:
     case BACKUPS_LEFT_COMMAND:
       return [];
-    case CHECK_START_FILE_COMMAND:
-      return null;
+    case OPEN_START_FILE_COMMAND:
+      return startedWith;
+    case CHECK_PAGES_COMMAND:
+      return pagesOfCheck;
+    case DOCUMENT_XML_COMMAND:
+      return xmlOf(3);
+    case DOCUMENT_XML_REPEATED_COMMAND:
+      return [];
+    case DOCUMENT_XML_PLACE_COMMAND:
+      done.push(`place ${String(args?.['location'])}`);
+      return { line: 2, exact: true };
+    case DRAFT_UNTAKEN_COMMAND:
+      return untaken;
+    case DRAFT_STATED_PLACE_COMMAND:
+      done.push(`stated ${String(args?.['term'])} ${String(args?.['value'])}`);
+      return STATED_AT;
+    case DRAFT_CHECKED_COMMAND:
+      done.push(`${command} ${String(args?.['check'])}`);
+      return toOpen.shift() ?? { kind: 'cancelled' };
+    case CHECK_ASKED_COMMAND:
+    case DRAFT_ASKED_COMMAND: {
+      const answer = args?.['answer'];
+      done.push(
+        `${command} ${String(args?.['asked'])}${typeof answer === 'string' ? ` ${answer}` : ''}`,
+      );
+      return answer === 'cancel'
+        ? { kind: 'cancelled' }
+        : (toOpen.shift() ?? { kind: 'cancelled' });
+    }
     case KEEP_SETTINGS_COMMAND:
       return args?.['settings'];
     case DRAFT_INVOICE_COMMAND:
@@ -228,18 +320,48 @@ function core(command: string, payload?: InvokeArgs): unknown {
       const id = Number(args?.['draft']);
       done.push(`save ${String(id)}`);
       const draft = drafts[id];
+      if (asksHistory && args?.['withHistory'] === null) {
+        return { kind: 'asksHistory' } satisfies SaveOutcome;
+      }
+      if (asksHistory) {
+        done.push(`history ${String(args?.['withHistory'])}`);
+      }
       const outcome: SaveOutcome =
         draft === undefined
           ? { kind: 'closed' }
           : { kind: 'saved', draft: { ...draft, unsaved: false } };
       return outcome;
     }
+    case EXPORT_INVOICE_COMMAND:
+      done.push(
+        `export ${String(args?.['draft'])} at ${String(args?.['revision'])} ${String(args?.['syntax'])}`,
+      );
+      return { kind: 'exported', name: 'first.xml' } satisfies ExportOutcome;
+    case REVEAL_EXPORT_COMMAND:
+      done.push('folder shown');
+      return null;
     case ADD_DRAFT_PLACES_COMMAND: {
       done.push(`add ${JSON.stringify(args?.['places'])}`);
       const draft = drafts[Number(args?.['draft'])];
       const outcome: EditOutcome =
         draft === undefined ? { kind: 'closed' } : { kind: 'changed', draft };
       return outcome;
+    }
+    case SET_DRAFT_VALUE_COMMAND: {
+      const id = Number(args?.['draft']);
+      const draft = drafts[id];
+      if (draft === undefined) {
+        return { kind: 'closed' } satisfies EditOutcome;
+      }
+      const changed = { ...draft, revision: draft.revision + 1, unsaved: true };
+      drafts[id] = changed;
+      // Not at once, as the core judges the draft anew: what is done right
+      // after the typing comes before its answer.
+      return new Promise<EditOutcome>((resolve) => {
+        setTimeout(() => {
+          resolve({ kind: 'changed', draft: changed });
+        }, SET_ANSWER_MS);
+      });
     }
     case CLOSE_DRAFT_COMMAND:
       done.push(`let go ${String(args?.['draft'])}`);
@@ -313,8 +435,14 @@ async function press(text: string): Promise<void> {
 async function openDraft(unfolded = true): Promise<void> {
   await userEvent.keyboard('{Control>}o{/Control}');
   await settled();
-  // The rows of the form start closed; most tests look at the fields.
-  while (unfolded) {
+  if (unfolded) {
+    await unfold();
+  }
+}
+
+/** Opens every row of the form: they start closed, and most tests look at the fields. */
+async function unfold(): Promise<void> {
+  for (;;) {
     const closed = document.querySelector<HTMLElement>(
       '[role="tabpanel"]:not([inert]) [data-row][aria-expanded="false"]',
     );
@@ -388,7 +516,7 @@ describe('the window and its tabs', () => {
     toOpen.push(
       { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
       { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
-      { kind: 'open', id: 1 },
+      { kind: 'open', id: 1, version: 'same' },
     );
     await openDraft();
     await openDraft();
@@ -614,6 +742,146 @@ describe('saving all drafts', () => {
     expect(bar()).not.toContain(savedAllText());
   });
 
+  describe('with their histories', () => {
+    /** Presses the button named of the question that is open. */
+    async function answer(name: string): Promise<void> {
+      const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+        (each) => each.textContent.trim() === name,
+      );
+      if (button === undefined) {
+        throw new Error(`no button "${name}"`);
+      }
+      await userEvent.click(button);
+      await settled();
+    }
+
+    /** Ticks the box named, or takes its tick off. */
+    async function tickBox(name: string): Promise<void> {
+      const label = [...document.querySelectorAll<HTMLElement>('dialog[open] label')].find(
+        (each) => each.textContent.trim() === name,
+      );
+      if (label === undefined) {
+        throw new Error(`no box "${name}"`);
+      }
+      await userEvent.click(label);
+      await settled();
+    }
+
+    /** Saves the drafts opened before each test, so that they have no changes. */
+    async function saveThose(): Promise<void> {
+      await saveAll();
+      await answer(i18n.t('app.save'));
+    }
+
+    beforeEach(async () => {
+      asksHistory = true;
+      toOpen.push(
+        { kind: 'drafted', draft: draftOf(1, 'first.pdf', true, 'first.d2e') },
+        { kind: 'drafted', draft: draftOf(2, 'second.pdf', true, 'second.d2e') },
+      );
+      await openDraft();
+      await openDraft();
+    });
+    afterEach(() => {
+      asksHistory = false;
+      settings.start(DEFAULT_SETTINGS);
+    });
+
+    it('asks once for all of them', async () => {
+      await saveAll();
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.titleSeveral'));
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.textSeveral'));
+      expect(done).toEqual(['save 1']);
+      await tickBox(i18n.t('draft.saveHistory.include'));
+      await answer(i18n.t('app.save'));
+      expect(dialog()).toBeNull();
+      expect(done).toEqual([
+        'save 1',
+        'save 1',
+        'history false',
+        'save 2',
+        'save 2',
+        'history false',
+      ]);
+      expect(settings.kept.historyInFile).toBe('ask');
+    });
+
+    // One without a draft file, one read-only and one without changes are not
+    // saved with the others: the question is of those that are.
+    it('names one draft where only one of those open is saved', async () => {
+      await saveThose();
+      toOpen.push(
+        { kind: 'drafted', draft: draftOf(3, 'third.pdf', true, 'third.d2e') },
+        { kind: 'drafted', draft: draftOf(4, 'fourth.pdf', true) },
+        {
+          kind: 'drafted',
+          draft: { ...draftOf(5, 'fifth.pdf', true, 'fifth.d2e'), readOnly: true },
+        },
+        { kind: 'drafted', draft: draftOf(6, 'sixth.pdf', false, 'sixth.d2e') },
+      );
+      for (let opened = 0; opened < 4; opened += 1) {
+        await openDraft();
+      }
+      await saveAll();
+      expect(dialog()?.textContent).toContain(i18n.t('draft.saveHistory.text'));
+      expect(dialog()?.textContent).not.toContain(i18n.t('draft.saveHistory.titleSeveral'));
+      await answer(i18n.t('app.save'));
+    });
+
+    // What is typed and not sent yet makes a draft one of those saved.
+    it('names several where one is changed only by what is typed', async () => {
+      await saveThose();
+      toOpen.push(
+        { kind: 'drafted', draft: draftOf(3, 'third.pdf', true, 'third.d2e') },
+        {
+          kind: 'drafted',
+          draft: { ...draftOf(4, 'fourth.pdf', false, 'fourth.d2e'), slots: [SLOT] },
+        },
+      );
+      await openDraft();
+      await openDraft();
+      const heading = [
+        ...document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
+      ].find((each) => each.closest('.draft__form-column') !== null && each.checkVisibility());
+      if (document.querySelector('[data-field="1"] input[data-field-value]') === null) {
+        heading?.click();
+        await settled();
+      }
+      const field = document.querySelector<HTMLInputElement>(
+        '[data-field="1"] input[data-field-value]',
+      );
+      if (field === null) {
+        throw new Error('no field to type in');
+      }
+      await userEvent.fill(field, 'RE-2');
+      await saveAll();
+      await expect
+        .poll(() => dialog()?.textContent)
+        .toContain(i18n.t('draft.saveHistory.textSeveral'));
+      await answer(i18n.t('app.save'));
+    });
+
+    it('keeps the answer where it is not to be asked again', async () => {
+      await saveAll();
+      await tickBox(i18n.t('draft.saveHistory.always'));
+      await answer(i18n.t('app.save'));
+      expect(done).toContain('history true');
+      expect(settings.kept.historyInFile).toBe('always');
+    });
+
+    it('saves none where it is cancelled, and says nothing', async () => {
+      await saveAll();
+      await answer(i18n.t('draft.discard.cancel'));
+      expect(done).toEqual(['save 1']);
+      expect(bar()).not.toContain(i18n.t('app.saveAllNothing'));
+      // Asked again the next time, ticked as at first.
+      await saveAll();
+      const boxes = [...document.querySelectorAll('dialog[open] [role="checkbox"]')];
+      expect(boxes.map((box) => box.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+      await answer(i18n.t('draft.discard.cancel'));
+    });
+  });
+
   it('says it for a while, and a second time for the while anew', async () => {
     await openThree();
     // Only the timers of the notice are faked, once the drafts are open; the
@@ -637,11 +905,912 @@ describe('saving all drafts', () => {
   });
 });
 
+describe('the check of an e-invoice', () => {
+  const WIDE = 1200;
+  const SLIM = 480;
+  const tree = (): HTMLElement | null => document.querySelector('[role="tree"]');
+  const place = (): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('td button')].at(1);
+  const seen = (element: Element | null | undefined): boolean =>
+    element?.checkVisibility({ visibilityProperty: true }) === true;
+
+  async function openCheck(width: number): Promise<void> {
+    await page.viewport(width, 800);
+    toOpen.push({ kind: 'checked', id: 2, check: checkOf('march.xml', 2) });
+    await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+    await settled();
+  }
+
+  beforeEach(() => {
+    pagesOfCheck = TWO_PAGES;
+  });
+
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  it('stands beside its XML, and a finding leads there and back', async () => {
+    await openCheck(WIDE);
+    expect(tree()?.textContent).toContain('<Part1/>');
+    // Both panes lie side by side, neither over the other.
+    const panes = [...document.querySelectorAll('.check__pane, .document')].map((each) =>
+      each.getBoundingClientRect(),
+    );
+    expect(panes).toHaveLength(2);
+    expect(panes[0]?.right).toBeLessThanOrEqual(panes[1]?.left ?? 0);
+    place()?.click();
+    await settled();
+    expect(done).toEqual(['place /Invoice[1]']);
+    expect(document.activeElement).toBe(tree());
+    expect(tree()?.querySelector('[aria-selected="true"]')?.textContent).toContain('<Part1/>');
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(place());
+  });
+
+  it('hides its XML by the key that hides the PDF of a draft', async () => {
+    await openCheck(WIDE);
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await settled();
+    expect(tree()).toBeNull();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await settled();
+    expect(seen(tree())).toBe(true);
+  });
+
+  describe('embedded in a PDF', () => {
+    const locale = i18n.locale;
+    afterEach(() => {
+      i18n.locale = locale;
+    });
+
+    const pages = (): HTMLElement | null => document.querySelector('.pdf-view__scroller');
+    const choice = (text: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+        (each) => each.textContent.trim() === text,
+      );
+    const both = (): HTMLElement | undefined => choice(i18n.t('check.document.both'));
+    const chosen = (): string | undefined =>
+      document.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim();
+    const boxOf = (element: Element | null): DOMRect =>
+      element?.getBoundingClientRect() ?? new DOMRect();
+
+    /** A window with room for both views one below the other, and one with none. */
+    const NARROW = 900;
+    const HIGH = 800;
+    const LOW = 420;
+
+    async function openEmbedded(width: number, height = HIGH): Promise<void> {
+      await page.viewport(width, height);
+      const check = { ...checkOf('march.pdf', 2), embedded: true };
+      toOpen.push({ kind: 'checked', id: 2, check });
+      await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+      await settled();
+    }
+    async function press(element: HTMLElement | undefined): Promise<void> {
+      element?.click();
+      await settled();
+    }
+
+    it('begins with its XML, and shows the pages in its place and back', async () => {
+      await openEmbedded(WIDE);
+      expect(chosen()).toBe(i18n.t('xml.title'));
+      expect(pages()).toBeNull();
+      await press(choice(i18n.t('draft.pdf.title')));
+      expect(seen(pages())).toBe(true);
+      expect(seen(tree())).toBe(false);
+      await press(choice(i18n.t('xml.title')));
+      expect(seen(tree())).toBe(true);
+      expect(pages()).toBeNull();
+    });
+
+    it('splits both by the shape of the pane', async () => {
+      // The pane beside the result is higher than wide.
+      await openEmbedded(WIDE);
+      await press(both());
+      expect(boxOf(tree()).bottom).toBeLessThanOrEqual(boxOf(pages()).top);
+      expect(boxOf(tree()).left).toBeCloseTo(boxOf(pages()).left, 0);
+      expect(settings.shown.checkView).toBe('both');
+      // Below the result it is wider than high.
+      settings.show({ checkPlace: 'bottom' });
+      await expect.poll(() => boxOf(tree()).right <= boxOf(pages()).left).toBe(true);
+      expect(boxOf(pages()).right).toBeLessThanOrEqual(WIDE);
+    });
+
+    it('stands both as before within the margin, also once hidden or without room', async () => {
+      const across = (): boolean => boxOf(tree()).right <= boxOf(pages()).left;
+      const view = (): Element | null => document.querySelector('.split-views');
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE, 560);
+      expect(across()).toBe(true);
+      // Now a little wider than high: at first both would stand one below the
+      // other.
+      await page.viewport(WIDE, 740);
+      await expect.poll(() => boxOf(view()).height).toBeGreaterThan(500);
+      const ratio = boxOf(view()).width / boxOf(view()).height;
+      expect(ratio).toBeGreaterThan(1);
+      expect(ratio).toBeLessThan(1.2);
+      await settled();
+      expect(across()).toBe(true);
+      await userEvent.keyboard('{Control>}b{/Control}');
+      await settled();
+      expect(view()).toBeNull();
+      await userEvent.keyboard('{Control>}b{/Control}');
+      await expect.poll(() => seen(pages())).toBe(true);
+      expect(across()).toBe(true);
+      // Without room for both, and with it again.
+      await page.viewport(SLIM, 300);
+      await expect.poll(() => seen(pages())).toBe(false);
+      await page.viewport(WIDE, 740);
+      await expect.poll(() => seen(pages())).toBe(true);
+      expect(across()).toBe(true);
+    });
+
+    it('keeps where the line between both was set, for each way of its own', async () => {
+      settings.show({ checkView: 'both', checkSplitHeightShare: 700, checkSplitWidthShare: 600 });
+      await openEmbedded(WIDE);
+      const line = document.querySelector('.split-views [role="separator"]');
+      expect(boxOf(tree()).height).toBeGreaterThan(boxOf(pages()).height);
+      line?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await settled();
+      expect(settings.shown.checkSplitHeightShare).toBe(DEFAULT_SETTINGS.checkSplitHeightShare);
+      expect(settings.shown.checkSplitWidthShare).toBe(600);
+    });
+
+    it('keeps the choice of both where they do not fit, and says why it waits', async () => {
+      // Room for both only one below the other, and then for neither way.
+      await openEmbedded(NARROW);
+      await press(both());
+      await page.viewport(NARROW, LOW);
+      await expect.poll(() => both()?.getAttribute('aria-disabled')).toBe('true');
+      expect(chosen()).toBe(i18n.t('xml.title'));
+      expect(document.body.textContent).toContain(i18n.t('check.document.bothNoRoom'));
+      await press(both());
+      expect(pages()).toBeNull();
+      await page.viewport(NARROW, HIGH);
+      await expect.poll(chosen).toBe(i18n.t('check.document.both'));
+      expect(seen(pages())).toBe(true);
+    });
+
+    it.each([
+      ['the pages', () => pages()],
+      ['the switch', () => both()],
+      [
+        'the line between',
+        () => document.querySelector<HTMLElement>('.split-views [role="separator"]'),
+      ],
+    ] as const)('keeps the focus in the document where %s had it', async (_, held) => {
+      settings.show({ checkView: 'both' });
+      await openEmbedded(NARROW);
+      held()?.focus();
+      expect(document.activeElement).toBe(held());
+      await page.viewport(NARROW, LOW);
+      await expect.poll(() => both()?.getAttribute('aria-disabled')).toBe('true');
+      await settled();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.closest('.document, .split-views')).not.toBeNull();
+      expect(document.activeElement?.closest('[inert]')).toBeNull();
+    });
+
+    it.each(['en', 'de'] as const)(
+      'has room for its switch at the least width (%s)',
+      async (language) => {
+        i18n.locale = language;
+        settings.show({ checkWidthShare: 100 });
+        await openEmbedded(WIDE);
+        await press(place());
+        const head = document.querySelector('.document .pane-title');
+        const back = document.querySelector(`.document [aria-label="${i18n.t('check.xml.back')}"]`);
+        expect(back).not.toBeNull();
+        expect(boxOf(both() ?? null).right).toBeLessThanOrEqual(boxOf(back).left);
+        expect(head?.scrollWidth).toBeLessThanOrEqual(head?.clientWidth ?? 0);
+      },
+    );
+
+    it('leads a finding to the XML, in place of the pages seen alone', async () => {
+      settings.show({ checkView: 'pdf' });
+      await openEmbedded(WIDE);
+      expect(seen(pages())).toBe(true);
+      await press(place());
+      expect(document.activeElement).toBe(tree());
+      expect(chosen()).toBe(i18n.t('xml.title'));
+      // It was not chosen, so the next check begins as before.
+      expect(settings.shown.checkView).toBe('pdf');
+    });
+
+    it('goes back to the finding from the pages too', async () => {
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE);
+      await press(place());
+      expect(chosen()).toBe(i18n.t('check.document.both'));
+      pages()?.focus();
+      await userEvent.keyboard('{Escape}');
+      await settled();
+      expect(document.activeElement).toBe(place());
+    });
+
+    it('searches the view with the focus, else the XML', async () => {
+      const field = (): string | null | undefined =>
+        document.activeElement?.closest('.pdf-view, .xml-view')?.className.split(' ')[0];
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE);
+      place()?.focus();
+      await userEvent.keyboard('{Control>}f{/Control}');
+      await settled();
+      expect(field()).toBe('xml-view');
+      pages()?.focus();
+      await userEvent.keyboard('{Control>}f{/Control}');
+      await settled();
+      expect(field()).toBe('pdf-view');
+    });
+
+    it('says where the pages cannot be shown, the XML stays', async () => {
+      pagesOfCheck = null;
+      settings.show({ checkView: 'both' });
+      await openEmbedded(WIDE);
+      expect(document.body.textContent).toContain(i18n.t('draft.pdf.undrawable'));
+      expect(seen(tree())).toBe(true);
+    });
+  });
+
+  it('has no choice of views without a PDF', async () => {
+    settings.show({ checkView: 'pdf' });
+    await openCheck(WIDE);
+    expect(document.querySelector('.document [role="radiogroup"]')).toBeNull();
+    expect(seen(tree())).toBe(true);
+  });
+
+  it('changes between the two in a narrow window, there and back', async () => {
+    await openCheck(SLIM);
+    expect(seen(tree())).toBe(false);
+    place()?.click();
+    await settled();
+    expect(seen(tree())).toBe(true);
+    expect(seen(place())).toBe(false);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(seen(place())).toBe(true);
+    expect(document.activeElement).toBe(place());
+  });
+});
+
+describe('a PDF that holds an e-invoice', () => {
+  const holding = (scan = false): DraftOutcome => ({
+    kind: 'holdsInvoice',
+    asked: 7,
+    name: 'march.pdf',
+    invoiceRefused: null,
+    pagesRefused: scan ? { reason: 'noText' } : null,
+  });
+  const press = async (label: string): Promise<void> => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+      (each) => each.textContent.includes(label),
+    );
+    expect(button, label).toBeDefined();
+    button?.click();
+    await settled();
+  };
+
+  /** The draft made of the e-invoice of that PDF, which holds all of it. */
+  const ofInvoice = (id: number): InvoiceDraft => ({
+    ...draftOf(id, 'march.pdf', false),
+    madeFromInvoice: {
+      attachments: [],
+      documentFiles: [],
+      others: 0,
+      specification: null,
+      test: false,
+      groupingLines: [],
+    },
+  });
+
+  it('is checked where the user wants that', async () => {
+    toOpen.push(holding(), {
+      kind: 'checked',
+      id: 2,
+      check: { ...checkOf('march.pdf', 0), embedded: true },
+    });
+    await openDraft();
+    expect(dialog()?.textContent).toContain('march.pdf');
+    await press(i18n.t('app.check'));
+    expect(done).toEqual(['check_asked 7']);
+    expect(dialog()).toBeNull();
+    expect(document.body.textContent).toContain(i18n.t('check.verdict.embedded'));
+  });
+
+  it('becomes a draft where the user wants that, and nothing where it is cancelled', async () => {
+    toOpen.push(holding(), { kind: 'drafted', draft: draftOf(3, 'march.pdf', false) });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(done).toEqual(['draft_asked 7 invoice']);
+    expect(dialog()).toBeNull();
+    toOpen.push(holding());
+    await openDraft();
+    await press(i18n.t('embedded.cancel'));
+    expect(done).toEqual(['draft_asked 7 invoice', 'draft_asked 7 cancel']);
+  });
+
+  it('is asked about on where a way was refused, until another is gone', async () => {
+    toOpen.push(
+      holding(),
+      { kind: 'refused', refusal: { reason: 'invoiceTooLarge' } },
+      { kind: 'drafted', draft: draftOf(3, 'march.pdf', false) },
+    );
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
+      i18n.t('draft.refusal.invoiceTooLarge'),
+    );
+    await press(i18n.t('embedded.pages'));
+    expect(done).toEqual(['draft_asked 7 invoice', 'draft_asked 7 pages']);
+    expect(dialog()).toBeNull();
+  });
+
+  it('becomes a draft from its check, which stays open and says why not', async () => {
+    toOpen.push(
+      holding(),
+      { kind: 'checked', id: 2, check: { ...checkOf('march.pdf', 0), embedded: true } },
+      { kind: 'refused', refusal: { reason: 'invoiceTooLarge' } },
+      { kind: 'drafted', draft: ofInvoice(3) },
+      { kind: 'open', id: 3, version: 'checkEarlier' },
+    );
+    await openDraft();
+    await press(i18n.t('app.check'));
+    const draft = (): HTMLButtonElement | undefined =>
+      [...document.querySelectorAll<HTMLButtonElement>('.result button')].find(
+        (each) => each.textContent.trim() === i18n.t('check.draft'),
+      );
+    draft()?.click();
+    await settled();
+    expect(document.querySelector('.result [role="alert"]')?.textContent).toBe(
+      i18n.t('draft.refusal.invoiceTooLarge'),
+    );
+    draft()?.click();
+    await settled();
+    // The tab of the check gave way with the focus in it.
+    expect(document.activeElement).toBe(document.querySelector('main'));
+    // Of one name, each says what it is.
+    const check = tabNamed(i18n.t('app.tab.check', { name: 'march.pdf' }));
+    tabNamed(i18n.t('app.tab.draftOfInvoice', { name: 'march.pdf' }));
+    check.click();
+    await settled();
+    draft()?.click();
+    await settled();
+    expect(done).toEqual([
+      'check_asked 7',
+      'draft_checked 2',
+      'draft_checked 2',
+      'draft_checked 2',
+    ]);
+    // The note is of the draft shown, and goes with it.
+    const note = i18n.t('draft.version.checkEarlier');
+    expect(document.body.textContent).toContain(note);
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(document.body.textContent).not.toContain(note);
+  });
+
+  it('leaves the focus in the work once its way is gone, asked from the start page', async () => {
+    toOpen.push(holding(), { kind: 'drafted', draft: ofInvoice(3) });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('main'));
+  });
+
+  it('says nothing of what was left out of pages it did not read', async () => {
+    const draft = ofInvoice(3);
+    const notes = { unreadable: 0, offAxis: 12, copied: 0 };
+    draft.pages = [{ width: 595, height: 842, notes }];
+    toOpen.push(holding(), { kind: 'drafted', draft });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+    expect(document.body.textContent).not.toContain(
+      i18n.t('draft.note.offAxis', { page: 1, count: 12 }),
+    );
+  });
+
+  /** Opens the draft of the e-invoice of that PDF, and shows what is beside it. */
+  async function openOriginal(change: Partial<InvoiceDraft> = {}): Promise<void> {
+    toOpen.push(holding(), { kind: 'drafted', draft: { ...ofInvoice(3), ...change } });
+    await openDraft();
+    await press(i18n.t('embedded.invoice'));
+  }
+  const buttonOf = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === label,
+    );
+  const shownTree = (): HTMLElement | null =>
+    document.querySelector('[role="tabpanel"]:not([inert]) .document [role="tree"]');
+
+  it('has its XML beside its draft without a PDF, and no marks to show', async () => {
+    await openOriginal({ pdf: 'none' });
+    expect(shownTree()).not.toBeNull();
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((each) => each.textContent.trim() === i18n.t('app.tabView'))
+      ?.click();
+    await settled();
+    const beside = buttonOf(i18n.t('check.document.title'));
+    expect(beside?.disabled).toBe(false);
+    expect(buttonOf(i18n.t('app.markFill'))?.disabled).toBe(true);
+    expect(buttonOf(i18n.t('app.markFrame'))?.disabled).toBe(true);
+    beside?.click();
+    await settled();
+    expect(shownTree()).toBeNull();
+  });
+
+  it('is searched beside its draft where the pointer is on it, else the form', async () => {
+    const page = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [page], slots: [SLOT] });
+    // The focus is in neither, the pointer on the XML.
+    const tree = shownTree();
+    expect(tree).not.toBeNull();
+    await userEvent.hover(tree ?? document.body);
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    const inOriginal = (): boolean =>
+      document.querySelector('.document')?.contains(document.activeElement) === true;
+    expect(inOriginal()).toBe(true);
+    // The pointer still on the XML, the focus in the form: that is searched.
+    document.querySelector<HTMLElement>('.draft__form button, .draft__form input')?.focus();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    expect(inOriginal()).toBe(false);
+    expect(document.querySelector('.draft__form-column')?.contains(document.activeElement)).toBe(
+      true,
+    );
+  });
+
+  it('cuts its title short before its tools lie over each other', async () => {
+    settings.show({ draftView: 'xml', pdfPlace: 'right', pdfWidthShare: 1 });
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x', missing: null }], more: 0 };
+    const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
+    await openOriginal({ madeFromInvoice: source });
+    buttonOf(i18n.t('draft.source.details'))?.click();
+    await settled();
+    const row = document.querySelector<HTMLElement>('dialog[open] table button');
+    expect(row, 'the place of the row').not.toBeNull();
+    row?.click();
+    await settled();
+    const box = (selector: string): DOMRect | undefined =>
+      document.querySelector(`.document ${selector}`)?.getBoundingClientRect();
+    const [name, views, tools] = [
+      box('.pane-title__name'),
+      box('.pane-title__middle > *'),
+      box('.pane-title__tools'),
+    ];
+    expect(
+      document.querySelector(`[aria-label="${i18n.t('draft.document.back')}"]`),
+    ).not.toBeNull();
+    expect(name?.right ?? Infinity).toBeLessThanOrEqual(views?.left ?? 0);
+    expect(views?.right ?? Infinity).toBeLessThanOrEqual(tools?.left ?? 0);
+  });
+
+  // A field whose value the e-invoice states, one typed by the user, and one in
+  // a row of its own.
+  const statedSlot = (number: number, part: Partial<DraftSlot> = {}): DraftSlot => {
+    const term = { identifier: `BT-${String(number)}`, dataType: 'text' } as const;
+    return {
+      ...SLOT,
+      number,
+      term,
+      entries: [
+        {
+          number,
+          term,
+          within: [],
+          text: `value ${String(number)}`,
+          scheme: null,
+          origin: 'invoice',
+          location: null,
+          stated: true,
+        },
+      ],
+      ...part,
+    };
+  };
+  const SELLER_ROW = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const fieldOf = (number: number): HTMLElement => {
+    const field = [...document.querySelectorAll<HTMLElement>('.draft__form .field')].find(
+      (each) => each.querySelector('.field__identifier')?.textContent === `BT-${String(number)}`,
+    );
+    if (field === undefined) {
+      throw new Error(`no field of BT-${String(number)}`);
+    }
+    return field;
+  };
+  const controlIn = (number: number): HTMLElement =>
+    fieldOf(number).querySelector<HTMLElement>('input, textarea') ?? document.body;
+  const showIn = (number: number): HTMLElement | null =>
+    fieldOf(number).querySelector(
+      `button[aria-label="${i18n.t('check.xml.showPlace', { place: `BT-${String(number)} ${i18n.termName(`BT-${String(number)}`)}` })}"]`,
+    );
+
+  it('is led to from a field by F4, a text typed there taken first, and back', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ slots: [statedSlot(1)] });
+    await unfold();
+    await userEvent.click(controlIn(1));
+    await userEvent.keyboard('7{F4}');
+    await settled();
+    expect(done).toContain('stated 1 0');
+    expect(done).toContain(`place ${STATED_AT}`);
+    expect(calls).toContain(SET_DRAFT_VALUE_COMMAND);
+    expect(document.activeElement).toBe(shownTree());
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+  });
+
+  it('leaves a search of the form as it was on the way back to a field it shows', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ slots: [statedSlot(1)] });
+    await unfold();
+    await userEvent.click(controlIn(1));
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    await userEvent.keyboard(i18n.termName('BT-1'));
+    await settled();
+    const searched = document.activeElement;
+    expect(searched instanceof HTMLInputElement ? searched.value : '').toBe(i18n.termName('BT-1'));
+    showIn(1)?.click();
+    await settled();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+    expect(searched instanceof HTMLInputElement ? searched.value : '').toBe(i18n.termName('BT-1'));
+  });
+
+  it('gives way to the form on the way back in a narrow window', async () => {
+    settings.show({ draftView: 'xml' });
+    // Without room for the form and the XML beside each other.
+    const NARROW = 700;
+    await page.viewport(NARROW, WINDOW_HEIGHT);
+    await openOriginal({ slots: [statedSlot(1)] });
+    await unfold();
+    await userEvent.click(controlIn(1));
+    await userEvent.keyboard('{F4}');
+    await settled();
+    expect(document.activeElement).toBe(shownTree());
+    const shown = (): boolean => controlIn(1).closest('.dock__pane--folded') === null;
+    expect(shown(), 'the form beside the XML').toBe(false);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+    expect(shown()).toBe(true);
+  });
+
+  // A field whose value the second page shows otherwise, near its end or where
+  // it is said.
+  const differing = (top = 700): DraftSlot =>
+    statedSlot(1, {
+      pageDifference: {
+        stated: 'value 1',
+        printed: 'printed 1',
+        location: { page: 1, left: 72, top, right: 160, bottom: top + 12 },
+      },
+    });
+  const SHEET = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+  const showOnPage = (): HTMLElement | null =>
+    fieldOf(1).querySelector(
+      `button[aria-label="${i18n.t('draft.pageDifference.showPlace', { place: `BT-1 ${i18n.termName('BT-1')}` })}"]`,
+    );
+  const noteText = (): string | undefined =>
+    fieldOf(1).querySelector('.field__notes .note--notice')?.textContent.trim();
+  const frame = (): HTMLElement | null =>
+    document.querySelector('[role="tabpanel"]:not([inert]) .document .pdf-view__mark--focused');
+  /** Whether the frame is in sight in the view that has the focus. */
+  const frameSeen = (): boolean => {
+    const mark = frame()?.getBoundingClientRect();
+    const view = document.activeElement;
+    if (mark === undefined || view?.contains(frame()) !== true) {
+      return false;
+    }
+    const sight = view.getBoundingClientRect();
+    return mark.top >= sight.top && mark.bottom <= sight.bottom && mark.height > 0;
+  };
+
+  it.each(['xml', 'pdf', 'both'] as const)(
+    'shows what a page has otherwise, framed there, and leads back (%s first)',
+    async (draftView) => {
+      // The frame is shown though the one of the field in use is not.
+      settings.show({ draftView, markFrameShown: false });
+      await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+      await unfold();
+      expect(noteText()).toBe(
+        i18n.t('draft.pageDifference.onPage', {
+          page: 2,
+          printed: 'printed 1',
+          stated: 'value 1',
+        }),
+      );
+      expect(frame()).toBeNull();
+      showOnPage()?.click();
+      await settled();
+      await expect.poll(frameSeen).toBe(true);
+      expect(settings.shown.draftView, 'the view chosen').toBe(draftView);
+      // Scrolled away and asked for once more, it comes back into sight.
+      document.activeElement?.scrollTo({ top: 0 });
+      await expect.poll(frameSeen).toBe(false);
+      // A window of another size does not bring it back by itself.
+      await page.viewport(WINDOW_WIDTH - 60, WINDOW_HEIGHT);
+      await settled();
+      expect(frameSeen()).toBe(false);
+      showOnPage()?.click();
+      await settled();
+      await expect.poll(frameSeen).toBe(true);
+      await userEvent.keyboard('{Escape}');
+      await settled();
+      expect(fieldOf(1).contains(document.activeElement)).toBe(true);
+      expect(frame()).toBeNull();
+    },
+  );
+
+  it('scrolls to a place near the top of a later page in a view just put up', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [SHEET, SHEET, SHEET], slots: [differing(40)] });
+    await unfold();
+    showOnPage()?.click();
+    await settled();
+    await expect.poll(frameSeen).toBe(true);
+  });
+
+  it('shows the pages where both views were chosen and have no room', async () => {
+    const LOW = 420;
+    settings.show({ draftView: 'both', pdfPlace: 'right', pdfWidthShare: 1 });
+    await page.viewport(1000, LOW);
+    await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    expect(frame()).toBeNull();
+    expect(shownTree()?.closest('[inert]') ?? null, 'the XML alone').toBeNull();
+    showOnPage()?.click();
+    await settled();
+    await expect.poll(frameSeen).toBe(true);
+  });
+
+  it('opens the original where it is hidden to show a place on its pages', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((each) => each.textContent.trim() === i18n.t('app.tabView'))
+      ?.click();
+    await settled();
+    buttonOf(i18n.t('check.document.title'))?.click();
+    await settled();
+    expect(document.querySelector('.document')).toBeNull();
+    showOnPage()?.click();
+    await settled();
+    await expect.poll(frameSeen).toBe(true);
+  });
+
+  it('names the page alone where the pages cannot be shown', async () => {
+    await openOriginal({ pdf: 'undrawable', pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    expect(noteText()).toContain('printed 1');
+    expect(showOnPage()).toBeNull();
+  });
+
+  it('keeps the button beside its text, and lists the field in the status bar', async () => {
+    settings.show({ draftView: 'xml' });
+    await openOriginal({ pages: [SHEET, SHEET], slots: [differing()] });
+    await unfold();
+    const box = (element: Element | null | undefined): DOMRect | undefined =>
+      element?.getBoundingClientRect();
+    const field = box(fieldOf(1));
+    const text = box(fieldOf(1).querySelector('.field__notes .note--notice'));
+    const button = box(showOnPage());
+    expect(button?.left ?? 0).toBeGreaterThanOrEqual(text?.right ?? Infinity);
+    expect(button?.right ?? Infinity).toBeLessThanOrEqual(field?.right ?? 0);
+    expect(button?.top ?? Infinity).toBeLessThan(text?.bottom ?? 0);
+    const label = i18n.t('draft.pageDifference.countOne');
+    expect(buttonOf(label)).toBeDefined();
+    settings.show({ differencesShown: false });
+    await settled();
+    expect(buttonOf(label)).toBeUndefined();
+    expect(noteText()).toBeUndefined();
+  });
+
+  it('is led to by a quiet button that stands level with the others', async () => {
+    settings.show({ draftView: 'xml' });
+    const changed = statedSlot(1);
+    const typed = changed.entries.map((entry) => ({
+      ...entry,
+      origin: 'user' as const,
+      stated: false,
+    }));
+    await openOriginal({
+      slots: [
+        { ...changed, entries: typed, read: changed.entries },
+        statedSlot(2, { entries: typed }),
+      ],
+    });
+    await unfold();
+    const show = showIn(1);
+    const buttons = [...fieldOf(1).querySelectorAll<HTMLElement>('.draft__actions button')];
+    // To look, to bring back, to delete.
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0]).toBe(show);
+    const [first, ...others] = buttons.map((each) => each.getBoundingClientRect());
+    for (const other of others) {
+      expect(other.top).toBeCloseTo(first?.top ?? 0, 0);
+      expect(other.height).toBeCloseTo(first?.height ?? 0, 0);
+    }
+    expect(show === null ? '' : getComputedStyle(show).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(showIn(2)).toBeNull();
+    // Nothing moves as the pointer comes to it.
+    const before = controlIn(1).getBoundingClientRect().width;
+    await userEvent.hover(show ?? document.body);
+    expect(controlIn(1).getBoundingClientRect().width).toBe(before);
+  });
+
+  it('leads back to a field in a row folded meanwhile, and to one a filter hides', async () => {
+    settings.show({ draftView: 'xml' });
+    const inRow = statedSlot(27, { path: [SELLER_ROW] });
+    await openOriginal({ slots: [statedSlot(1, { problems: ['blank'] }), inRow] });
+    const row = (): HTMLElement | null =>
+      [...document.querySelectorAll<HTMLElement>('[data-row]')].find((each) =>
+        each.textContent.includes(i18n.groupName('BG-4')),
+      ) ?? null;
+    const isOpen = (): boolean => row()?.getAttribute('aria-expanded') === 'true';
+    if (!isOpen()) {
+      row()?.click();
+      await settled();
+    }
+    showIn(27)?.click();
+    await settled();
+    row()?.click();
+    await settled();
+    expect(isOpen()).toBe(false);
+    shownTree()?.focus();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(27).contains(document.activeElement)).toBe(true);
+
+    showIn(27)?.click();
+    await settled();
+    await userEvent.keyboard('{Control>}{Shift>}l{/Shift}{/Control}');
+    await settled();
+    [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((each) => each.textContent.includes(i18n.t('draft.filter.problems')))
+      ?.click();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.querySelector('.draft__form')?.textContent).not.toContain('BT-27');
+    shownTree()?.focus();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(fieldOf(27).contains(document.activeElement)).toBe(true);
+  });
+
+  it('has the focus on "Details" once the list led back to by its button is closed', async () => {
+    settings.show({ draftView: 'xml' });
+    untaken = { listed: [{ place: '/Invoice[1]/ID[1]', text: 'x', missing: null }], more: 0 };
+    const source = { ...ofInvoice(3).madeFromInvoice, others: 1 } as InvoiceSourceView;
+    await openOriginal({ madeFromInvoice: source });
+    const details = buttonOf(i18n.t('draft.source.details'));
+    details?.click();
+    await settled();
+    document.querySelector<HTMLElement>('dialog[open] table button')?.click();
+    await settled();
+    document.querySelector<HTMLElement>(`[aria-label="${i18n.t('draft.document.back')}"]`)?.focus();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(dialog()).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(details);
+  });
+
+  it('keeps the view chosen beside a draft, through another tab and for the next one', async () => {
+    settings.show({ draftView: 'pdf' });
+    await openOriginal();
+    expect(shownTree()).toBeNull();
+    [...document.querySelectorAll<HTMLElement>('.document [role="radio"]')]
+      .find((each) => each.textContent.trim() === i18n.t('xml.title'))
+      ?.click();
+    await settled();
+    expect(shownTree()).not.toBeNull();
+    expect(settings.shown.draftView).toBe('xml');
+    toOpen.push({ kind: 'checked', id: 9, check: checkOf('other.xml', 0) });
+    await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+    await settled();
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(shownTree()).not.toBeNull();
+    // The next draft begins with it.
+    toOpen.push({ kind: 'drafted', draft: { ...ofInvoice(4), fileName: 'april.pdf' } });
+    await openDraft();
+    expect(shownTree()).not.toBeNull();
+  });
+
+  it('is asked about as well where the program is started with it', async () => {
+    startedWith = { kind: 'draft', outcome: holding(true) };
+    try {
+      if (component !== undefined) {
+        await unmount(component);
+      }
+      component = mount(Page, { target });
+      await settled();
+      expect(dialog()?.textContent).toContain(i18n.t('embedded.noText'));
+    } finally {
+      startedWith = null;
+    }
+  });
+});
+
+describe('exporting the e-invoice', () => {
+  function there<Kind extends Element>(found: Kind | null | undefined): Kind {
+    if (found === null || found === undefined) {
+      throw new Error('not in the dialog');
+    }
+    return found;
+  }
+  const inDialog = (label: string): HTMLButtonElement =>
+    there(
+      [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+        (each) => each.textContent.trim() === label,
+      ),
+    );
+  const tickBox = (): Element => there(document.querySelector('dialog[open] [role="checkbox"]'));
+  const exportButton = (): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.export'),
+    );
+
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  it('rests until the draft becomes an invoice', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    expect(exportButton()?.getAttribute('aria-disabled') ?? exportButton()?.disabled).toBeTruthy();
+    await userEvent.keyboard('{Control>}e{/Control}');
+    await settled();
+    expect(dialog()).toBeNull();
+  });
+
+  it('goes from the key over the notice to the file, and shows its folder', async () => {
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', true), conversion: 'complete' },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Control>}e{/Control}');
+    await settled();
+    expect(dialog()?.textContent).toContain(i18n.t('export.notice.title'));
+    await userEvent.click(tickBox());
+    await userEvent.click(inDialog(i18n.t('export.notice.continue')));
+    await settled();
+    // Nothing of the dialog reaches out of it.
+    const box = dialog()?.getBoundingClientRect();
+    expect(dialog()?.textContent).toContain(i18n.t('export.title'));
+    for (const part of dialog()?.querySelectorAll('button, [role="radio"], label') ?? []) {
+      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box?.right ?? 0);
+    }
+    await userEvent.click(tickBox());
+    await userEvent.click(inDialog(i18n.t('app.export')));
+    await settled();
+    expect(done).toEqual(['export 1 at 0 ubl']);
+    expect(dialog()).toBeNull();
+    const reveal = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.reveal'),
+    );
+    expect(document.body.textContent).toContain(i18n.t('export.done', { name: 'first.xml' }));
+    reveal?.click();
+    await settled();
+    expect(done).toEqual(['export 1 at 0 ubl', 'folder shown']);
+  });
+});
+
 describe('the window as it starts', () => {
   it('lets go of what the core holds before it opens anything', () => {
     const release = calls.indexOf(RELEASE_DOCUMENTS_COMMAND);
     expect(release).toBeGreaterThanOrEqual(0);
-    expect(release).toBeLessThan(calls.indexOf(CHECK_START_FILE_COMMAND));
+    expect(release).toBeLessThan(calls.indexOf(OPEN_START_FILE_COMMAND));
   });
 });
 
@@ -660,7 +1829,18 @@ describe('the rows of the form', () => {
     entries:
       text === ''
         ? []
-        : [{ number, term: null, within: [], text, scheme: null, origin: 'rule', location: null }],
+        : [
+            {
+              number,
+              term: null,
+              within: [],
+              text,
+              scheme: null,
+              origin: 'rule',
+              location: null,
+              stated: false,
+            },
+          ],
     ...(text === '' ? { problems: ['missing' as const], requirement: 'required' as const } : {}),
   });
   const SLOTS = [
@@ -1885,6 +3065,7 @@ describe('what was read, said below a field', () => {
       scheme: null,
       origin: 'rule',
       location: null,
+      stated: false,
     });
     const heights: number[] = [];
     // Untouched, and emptied or replaced where a value was read.
@@ -1923,6 +3104,7 @@ describe('the menu of an origin in the status bar', () => {
           scheme: null,
           origin: 'rule',
           location: null,
+          stated: false,
         },
       ],
     };
@@ -2019,6 +3201,7 @@ describe('the values read beside a field', () => {
       scheme: null,
       origin,
       location: null,
+      stated: false,
     });
     const changed: DraftSlot = {
       ...SLOT,
@@ -2119,6 +3302,7 @@ describe('a field whose value is missing or wrong', () => {
       scheme: null,
       origin: 'user' as const,
       location: null,
+      stated: false,
     };
     const { field } = await drawn({ ...SLOT, entries: [given], requirement: 'required' });
 
@@ -2134,6 +3318,7 @@ describe('a field whose value is missing or wrong', () => {
       scheme: null,
       origin: 'user' as const,
       location: null,
+      stated: false,
     };
     const { field } = await drawn({ ...SLOT, entries: [typed], problems: ['notADate'] });
 
@@ -2175,7 +3360,7 @@ describe('the view of each tab', () => {
     );
     await openCheck();
     const panel = (): HTMLElement | null =>
-      document.querySelector<HTMLElement>('main [role="tabpanel"]:not([inert])');
+      document.querySelector<HTMLElement>('main [role="tabpanel"]:not([inert]) .check__result');
     const long = panel();
     if (long === null) {
       throw new Error('no panel of the long check');

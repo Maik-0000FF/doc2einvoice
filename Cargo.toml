@@ -36,6 +36,9 @@ hmac = "0.13"
 # The identifier of the computer on macOS, the hardware UUID, which only a call
 # into the system gives.
 machine-uid = "0.6"
+# Unpacks the files embedded in a PDF within limits, which the PDF library
+# does not keep; with the implementation that library uses.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 # The PDF interpreter, pinned exactly: it is young, and where it places a
 # character decides what the reader finds on a page. A new version is taken
 # only together with a new run of the reading tests.

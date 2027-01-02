@@ -61,6 +61,7 @@ export function dutiesOf(subject: string, profile: ProfileKind): DutyView[] {
 export const CONDITION_KEYS: Readonly<Record<string, MessageKey>> = {
   'BR-48': 'draft.duty.when.BR-48',
   'BR-53': 'draft.duty.when.BR-53',
+  'BR-CO-15': 'draft.duty.when.BR-CO-15',
   'BR-61': 'draft.duty.when.BR-61',
   'BR-DE-16': 'draft.duty.when.BR-DE-16',
   'BR-DE-23-a': 'draft.duty.when.BR-DE-23-a',

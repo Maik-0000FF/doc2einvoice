@@ -4,6 +4,7 @@
 //! The one way this crate writes XML: elements with attributes and text,
 //! nested by closures, escaped by the XML library.
 
+use doc2einvoice_model::forbidden_character;
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesStart, BytesText, Event};
 
@@ -36,36 +37,11 @@ pub(crate) fn given(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.trim().is_empty())
 }
 
-/// The characters below the space that XML 1.0 allows: tab, line feed and
-/// carriage return.
-const ALLOWED_CONTROLS: [char; 3] = ['\t', '\n', '\r'];
-
-/// The first character XML 1.0 allows that is no control character.
-const FIRST_PLAIN: char = ' ';
-
-/// The two characters at the end of the first plane that XML 1.0 does not
-/// allow, though they are no control characters.
-const NONCHARACTERS: [char; 2] = ['\u{FFFE}', '\u{FFFF}'];
-
-/// Refuses a text XML 1.0 cannot hold. Escaping does not help: the standard
-/// allows these characters in no form, and a document with one is not XML.
-/// The text is not changed to make it fit; what is written is what was
-/// given, or nothing.
-///
-/// | Text                                   | Result                    |
-/// |----------------------------------------|---------------------------|
-/// | letters, digits, `<`, `&`, any script  | written (escaped where needed) |
-/// | tab, line feed, carriage return        | written                   |
-/// | any other character below the space, as a form feed or a null | refused |
-/// | `U+FFFE`, `U+FFFF`                     | refused                   |
-/// | `U+007F`, `U+0085`, a private-use or an unassigned character | written: the standard allows them |
-/// | empty                                  | written                   |
+/// Refuses a text XML 1.0 cannot hold ([`forbidden_character`]). Escaping does
+/// not help: a document with such a character is not XML. The text is not
+/// changed to make it fit; what is written is what was given, or nothing.
 fn writable(text: &str) -> std::io::Result<()> {
-    let refused = text.chars().find(|character| {
-        (*character < FIRST_PLAIN && !ALLOWED_CONTROLS.contains(character))
-            || NONCHARACTERS.contains(character)
-    });
-    match refused {
+    match forbidden_character(text) {
         None => Ok(()),
         Some(character) => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,

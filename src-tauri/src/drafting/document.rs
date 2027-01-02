@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use doc2einvoice_pdf::{Limits, Page, read_within};
+use doc2einvoice_pdf::{Limits, Page, PdfError, read_within};
 
 use super::view::{DraftRefusal, bytes};
 use crate::file;
@@ -37,6 +37,16 @@ pub struct PdfDocument {
     pub pages: Vec<Page>,
 }
 
+/// The pages of a PDF held in memory, with the text they show, if any: a scan
+/// has pages all the same.
+///
+/// # Errors
+///
+/// Why the PDF was not read, as [`read_within`] says.
+pub fn pages_of(bytes: &[u8]) -> Result<Vec<Page>, PdfError> {
+    read_within(bytes, LIMITS)
+}
+
 /// Reads the PDF at the given path. What a path may lead to is told beside
 /// [`file::read`].
 ///
@@ -61,20 +71,38 @@ pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
     of_bytes(read.file_name, read.bytes)
 }
 
-/// Reads a PDF held in memory, as [`load`] reads one from a file: from a
-/// draft file, which holds the PDF it was read from.
+/// Reads a PDF held in memory, as [`load`] reads one from a file.
 ///
 /// # Errors
 ///
 /// Returns the [`DraftRefusal`] that says why the PDF was not read.
 pub fn of_bytes(file_name: String, bytes: Vec<u8>) -> Result<PdfDocument, DraftRefusal> {
-    let pages = read_within(&bytes, LIMITS)?;
-    if pages.iter().all(|page| page.glyphs.is_empty()) {
+    with_text(shown(file_name, Arc::new(bytes))?)
+}
+
+/// The document, where a page of it shows text to read values from.
+///
+/// # Errors
+///
+/// Refused where none does.
+pub fn with_text(document: PdfDocument) -> Result<PdfDocument, DraftRefusal> {
+    if document.pages.iter().all(|page| page.glyphs.is_empty()) {
         return Err(DraftRefusal::NoText);
     }
+    Ok(document)
+}
+
+/// Reads a PDF held in memory whose pages are only shown, as those beside a
+/// draft made from the e-invoice embedded in it: a scan is one as well.
+///
+/// # Errors
+///
+/// Returns the [`DraftRefusal`] that says why the PDF was not read.
+pub fn shown(file_name: String, bytes: Arc<Vec<u8>>) -> Result<PdfDocument, DraftRefusal> {
+    let pages = pages_of(&bytes)?;
     Ok(PdfDocument {
         file_name,
-        bytes: Arc::new(bytes),
+        bytes,
         pages,
     })
 }

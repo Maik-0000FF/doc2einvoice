@@ -11,17 +11,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use doc2einvoice_model::{Draft, Entry};
+use doc2einvoice_extract::PageDifference;
+use doc2einvoice_model::{Draft, DraftSource, Entry};
 use doc2einvoice_validation::Profile;
 
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
-use super::history::{Content, History};
+use super::history::{Content, History, StepsNow};
 use super::legal::{self, TaxLawChoice};
 use super::numbering::Numbering;
 use super::pages::Original;
+use super::saved_history::HistoryDropped;
+use super::source::Source;
 use super::text::PageText;
 use super::view::DraftPage;
+use crate::checking::embedded::EmbeddedNote;
+use crate::checking::lines::ShownXml;
 use crate::documents::{DocumentId, normalized};
 use crate::file::FileStamp;
 
@@ -32,15 +37,20 @@ pub struct Held {
     pub file_name: String,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
-    /// The PDF as it was read, kept whole, so that a draft is saved with it
-    /// whether its pages can be drawn or not.
-    pub source: Arc<Vec<u8>>,
+    /// What the draft was made from, kept whole, so that it is saved with it
+    /// whether pages of it can be drawn or not.
+    pub source: Source,
     /// The file as it was read, to draw its pages from; none where it was
     /// not kept, as in tests of the draft alone.
     pub original: Option<Arc<Original>>,
     /// The text of each page, to lay over the drawn page in the view; none
     /// where it was not kept, as in tests of the draft alone.
     pub text: Arc<Vec<PageText>>,
+    /// Where the pages show another value than the e-invoice the draft was
+    /// made from stated: of its values as they were read, whatever the user
+    /// changed since. None for a draft read from pages, or where the pages
+    /// cannot be read. It is not saved, but found anew from the two.
+    pub page_differences: Arc<Vec<PageDifference>>,
     /// The values as they stand now: what was found on the pages, with what
     /// the user changed in its place. Only this is made into an invoice.
     pub draft: Draft,
@@ -78,6 +88,22 @@ pub struct Held {
     /// has nothing unsaved. None for a draft taken up from its backup, as
     /// what its file holds is not known.
     pub saved_content: Option<Arc<Content>>,
+    /// How the steps of the history stood then, beside the values: a step
+    /// moved, suppressed or deleted since is not saved either. Where the
+    /// history was too large for the file and left out, they are noted all
+    /// the same: saving again would keep no more of them, and
+    /// [`Held::history_left_out`] says that they are missing. So are they where
+    /// the user chose to leave it out. None where the content is none.
+    pub saved_steps: Option<Arc<StepsNow>>,
+    /// Why the history its draft file keeps was not taken up when it was
+    /// opened: saving over that file loses it, which is asked first. None
+    /// where it was taken up, there was none, or the draft was saved since.
+    pub history_unread: Option<HistoryDropped>,
+    /// Whether its own history was left out when it was saved last, being too
+    /// large for the file.
+    pub history_left_out: bool,
+    /// What of it was too large for its backup, when that was due last.
+    pub backup_lacks: BackupLacks,
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
@@ -87,10 +113,24 @@ pub struct Held {
     /// saved to it last; none where that is not known, as for a draft taken
     /// up from its backup.
     pub saved_stamp: Option<FileStamp>,
+    /// What the PDF embeds in the way of an invoice that is not checked, noted
+    /// when it was read; none for a draft opened from its draft file.
+    pub embedded: Option<EmbeddedNote>,
     /// Whether the draft was opened read-only: another window held its
     /// draft file. It is never saved over that file and holds no lock on
     /// it; saving asks for a new file, and the draft is its own from then.
     pub read_only: bool,
+}
+
+/// What of a draft its backup does not hold, being too large for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackupLacks {
+    /// Nothing.
+    Nothing,
+    /// Its history.
+    History,
+    /// The draft itself: no backup was written of it as it stands.
+    Draft,
 }
 
 impl Held {
@@ -103,12 +143,25 @@ impl Held {
         pages: Vec<DraftPage>,
         draft: Draft,
     ) -> Self {
+        Self::made_from(file_name, Source::Pages(source), pages, draft)
+    }
+
+    /// A draft just made from what is named, not changed yet, written for the
+    /// profile every draft starts with.
+    #[must_use]
+    pub fn made_from(
+        file_name: String,
+        source: Source,
+        pages: Vec<DraftPage>,
+        draft: Draft,
+    ) -> Self {
         let read = Self {
             file_name,
             pages,
             source,
             original: None,
             text: Arc::new(Vec::new()),
+            page_differences: Arc::new(Vec::new()),
             draft,
             read: BTreeMap::new(),
             added: BTreeSet::new(),
@@ -120,9 +173,14 @@ impl Held {
             saved_as: None,
             saved_revision: FIRST_REVISION,
             saved_content: None,
+            saved_steps: None,
+            history_unread: None,
+            history_left_out: false,
+            backup_lacks: BackupLacks::Nothing,
             history: History::default(),
             numbering: Numbering::default(),
             saved_stamp: None,
+            embedded: None,
             read_only: false,
         };
         let mut read = read;
@@ -138,11 +196,18 @@ impl Held {
     pub fn with_nothing_unsaved(mut self) -> Self {
         self.saved_revision = self.revision;
         self.saved_content = Some(Arc::new(Content::of(&self)));
+        self.saved_steps = Some(Arc::new(self.history.steps_now()));
         self
     }
 
     /// Whether the draft has changes that are not saved: it holds something
-    /// else than when it was saved or opened, or, if it never was, read.
+    /// else than when it was saved or opened, or, if it never was, read, or
+    /// its history stands otherwise.
+    ///
+    /// While a step is revised, the view shows the draft with the marker just
+    /// behind it; what is saved is the draft once the revising is left. The
+    /// steps alone tell that: made of the same base, the same steps leave the
+    /// same draft, so none has to be made again to compare what it holds.
     ///
     /// | The draft                                        | Unsaved |
     /// |--------------------------------------------------|---------|
@@ -152,13 +217,35 @@ impl Held {
     /// | changed, undone, and done again                  | yes     |
     /// | changed, saved, and the change undone            | yes     |
     /// | taken up from its backup, whatever it holds      | yes     |
+    /// | a step moved, suppressed or deleted, the values  | yes     |
+    /// | as they were, also one behind the marker         |         |
+    /// | the step moved back                              | no      |
+    /// | the marker moved before steps: the values as     | yes     |
+    /// | they were, the steps behind it go into the file  |         |
+    /// | a step taken up to be revised, nothing changed   | no      |
+    /// | a step revised, its field changed                | yes     |
+    /// | a step revised, its field changed and back again | no      |
+    /// | the same, the step taken up anew in between      | no      |
+    /// | saved while a step is revised: the revising is   | no      |
+    /// | left once the file is written                    |         |
+    /// | saved, the history too large and left out, a     | no      |
+    /// | step revised or not                              |         |
+    /// | saved so, then a change undone                   | yes     |
     #[must_use]
     pub fn unsaved(&self) -> bool {
-        self.revision != self.saved_revision
-            && self
-                .saved_content
+        if self.revision == self.saved_revision {
+            return false;
+        }
+        let steps_differ = self
+            .saved_steps
+            .as_ref()
+            .is_none_or(|saved| !self.history.stands_as(saved));
+        let content_differs = || {
+            self.saved_content
                 .as_ref()
                 .is_none_or(|saved| !saved.same_as(&Content::of(self)))
+        };
+        steps_differ || (!self.history.is_revising() && content_differs())
     }
 
     /// The draft with the text of its pages, kept for the view.
@@ -229,9 +316,13 @@ pub type Standing = (u64, bool);
 #[derive(Debug)]
 struct Kept {
     draft: Arc<Mutex<Held>>,
-    /// The file the user opened the draft from, a PDF or a draft file; none
-    /// for a draft taken up from a backup, whose file the user never chose.
-    opened_from: Option<PathBuf>,
+    /// The XML of the e-invoice the draft was made from, to be shown; none for
+    /// one read from printed pages. It never changes, so that a look at it waits
+    /// for no change of the draft.
+    xml: Option<ShownXml>,
+    /// The file the user opened the draft from; none for a draft taken up from
+    /// a backup, whose file the user never chose.
+    opened_from: Option<OpenedFrom>,
     /// The draft file the draft was saved to or opened from last.
     saved_as: Option<PathBuf>,
     /// The file the draft is being saved to, reserved until it is written
@@ -239,11 +330,44 @@ struct Kept {
     reserved: Option<PathBuf>,
 }
 
+/// The file a draft was opened from.
+#[derive(Debug)]
+struct OpenedFrom {
+    path: PathBuf,
+    /// What of it the draft was made from; none for a draft file, which holds
+    /// one draft whatever that was made from.
+    made_from: Option<DraftSource>,
+}
+
 impl Kept {
     /// Whether the file at `path`, as [`normalized`] names it, is one the
     /// draft stands for or reserved.
     fn is_at(&self, path: &Path) -> bool {
-        [&self.opened_from, &self.saved_as, &self.reserved]
+        self.opened_from
+            .as_ref()
+            .is_some_and(|opened| opened.path == path)
+            || self.is_saved_at(path)
+    }
+
+    /// Whether the draft is the one opened again where that file is opened to
+    /// make a draft of what is named: of a PDF an e-invoice is embedded in
+    /// there may be two, one of its pages and one of the e-invoice.
+    ///
+    /// | The draft held                             | Opened as       | The same |
+    /// |--------------------------------------------|-----------------|----------|
+    /// | made from the pages of the file            | its pages       | yes      |
+    /// | made from the pages of the file            | its e-invoice   | no       |
+    /// | made from the e-invoice of the file        | its pages       | no       |
+    /// | opened from that draft file, saved to it,  | either          | yes      |
+    /// | or being saved to it                       |                 |          |
+    fn stands_for(&self, path: &Path, made_from: DraftSource) -> bool {
+        self.opened_from.as_ref().is_some_and(|opened| {
+            opened.path == path && opened.made_from.is_none_or(|own| own == made_from)
+        }) || self.is_saved_at(path)
+    }
+
+    fn is_saved_at(&self, path: &Path) -> bool {
+        [&self.saved_as, &self.reserved]
             .into_iter()
             .any(|own| own.as_deref() == Some(path))
     }
@@ -273,6 +397,8 @@ pub enum Reserved {
 /// | saved to (the same once links are followed)  | draft held; the file is not read    |
 /// | a draft whose file another draft stands for  | not held: two tabs never hold one   |
 /// | (opened from or saved to)                    | file                                |
+/// | the e-invoice of a PDF whose pages a draft   | the new draft beside that one       |
+/// | is held of, or the other way round           |                                     |
 ///
 /// | Change of a draft                            | Done                                |
 /// |----------------------------------------------|-------------------------------------|
@@ -311,18 +437,26 @@ impl DraftSession {
         let opened_from = opened_from.map(normalized);
         let saved_as = held.saved_as.as_deref().map(normalized);
         let mut drafts = self.drafts();
+        let made_from = held.source.kind();
         let taken = [&opened_from, &saved_as]
             .into_iter()
             .flatten()
-            .find_map(|path| open_at(&drafts, path));
+            .find_map(|path| open_at(&drafts, path, made_from));
         if let Some(open) = taken {
             return Err((open, Box::new(held)));
         }
         drafts.insert(
             id,
             Kept {
+                xml: held
+                    .source
+                    .invoice()
+                    .map(|invoice| ShownXml::of(Arc::clone(&invoice.text))),
                 draft: Arc::new(Mutex::new(held)),
-                opened_from,
+                opened_from: opened_from.map(|path| OpenedFrom {
+                    made_from: (saved_as.as_ref() != Some(&path)).then_some(made_from),
+                    path,
+                }),
                 saved_as,
                 reserved: None,
             },
@@ -330,12 +464,12 @@ impl DraftSession {
         Ok(())
     }
 
-    /// The draft held for the file at `path`, if one was opened from it or
-    /// saved to it last.
+    /// The draft held for the file at `path`, if one was made from what is
+    /// named of it, opened from it or saved to it last.
     #[must_use]
-    pub fn open_at(&self, path: &Path) -> Option<DocumentId> {
+    pub fn open_at(&self, path: &Path, made_from: DraftSource) -> Option<DocumentId> {
         let path = normalized(path);
-        open_at(&self.drafts(), &path)
+        open_at(&self.drafts(), &path, made_from)
     }
 
     /// Reserves the file at `path` for the draft named to be saved to: from
@@ -387,6 +521,7 @@ impl DraftSession {
     ) -> Option<Held> {
         let normalized = normalized(path);
         let content = Arc::new(Content::of(written));
+        let steps = Arc::new(written.history.steps_now());
         {
             let mut drafts = self.drafts();
             let entry = drafts.get_mut(&id)?;
@@ -397,6 +532,7 @@ impl DraftSession {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = written.revision;
             held.saved_content = Some(content);
+            held.saved_steps = Some(steps);
             held.saved_stamp = stamp;
             // Saved to a file of its own: the draft is no longer read-only.
             held.read_only = false;
@@ -449,6 +585,13 @@ impl DraftSession {
     #[must_use]
     pub fn held(&self, id: DocumentId) -> Option<Held> {
         self.change(id, |held| held.clone())
+    }
+
+    /// The XML of the e-invoice the draft named was made from, to be shown; none
+    /// for a draft not held or read from printed pages.
+    #[must_use]
+    pub fn xml(&self, id: DocumentId) -> Option<ShownXml> {
+        self.drafts().get(&id).and_then(|kept| kept.xml.clone())
     }
 
     /// The revision of the draft named and whether it has unsaved changes,
@@ -514,11 +657,15 @@ impl DraftSession {
 }
 
 /// The draft of the table that stands for the file at `path`, as
-/// [`normalized`] names it.
-fn open_at(drafts: &BTreeMap<DocumentId, Kept>, path: &Path) -> Option<DocumentId> {
+/// [`normalized`] names it, where a draft is made from what is named of it.
+fn open_at(
+    drafts: &BTreeMap<DocumentId, Kept>,
+    path: &Path,
+    made_from: DraftSource,
+) -> Option<DocumentId> {
     drafts
         .iter()
-        .find(|(_, entry)| entry.is_at(path))
+        .find(|(_, entry)| entry.stands_for(path, made_from))
         .map(|(id, _)| *id)
 }
 
@@ -530,7 +677,7 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
 
-    use doc2einvoice_model::{Draft, Entry, Origin, bt};
+    use doc2einvoice_model::{Draft, DraftSource, Entry, Origin, bt};
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
@@ -643,7 +790,7 @@ mod tests {
         );
 
         let detour = directory.path().join(".").join("invoice.pdf");
-        assert_eq!(session.open_at(&detour), Some(first));
+        assert_eq!(session.open_at(&detour, DraftSource::Pages), Some(first));
         let second = DocumentId::next();
         assert_eq!(
             session
@@ -665,10 +812,10 @@ mod tests {
         let other = ids[0];
         let id = DocumentId::next();
         assert_eq!(session.hold(id, held("invoice.pdf"), Some(&pdf)), Ok(()));
-        assert_eq!(session.open_at(&saved), None);
+        assert_eq!(session.open_at(&saved, DraftSource::Pages), None);
 
         let _saved = session.saved_to(id, &saved, &held("invoice.pdf"), None);
-        assert_eq!(session.open_at(&saved), Some(id));
+        assert_eq!(session.open_at(&saved, DraftSource::Pages), Some(id));
         // Saving another draft there would leave two tabs for one file.
         assert_eq!(session.reserve(other, &saved), Reserved::Taken(id));
         assert_eq!(session.reserve(id, &saved), Reserved::Yes);
@@ -726,10 +873,10 @@ mod tests {
 
         assert_eq!(session.reserve(first, &new), Reserved::Yes);
         assert_eq!(session.reserve(second, &new), Reserved::Taken(first));
-        assert_eq!(session.open_at(&new), Some(first));
+        assert_eq!(session.open_at(&new, DraftSource::Pages), Some(first));
         // Not written: the file is free again.
         session.release(first);
-        assert_eq!(session.open_at(&new), None);
+        assert_eq!(session.open_at(&new, DraftSource::Pages), None);
         assert_eq!(session.reserve(second, &new), Reserved::Yes);
         // Written: the draft stands for it, and the reservation is gone.
         let _saved = session.saved_to(second, &new, &held("invoice.pdf"), None);
@@ -744,7 +891,10 @@ mod tests {
     #[test]
     fn a_draft_taken_up_from_a_backup_is_at_no_file_of_the_user() {
         let (session, _ids) = holding(&["invoice.pdf"]);
-        assert_eq!(session.open_at(std::path::Path::new("invoice.pdf")), None);
+        assert_eq!(
+            session.open_at(std::path::Path::new("invoice.pdf"), DraftSource::Pages),
+            None
+        );
     }
 
     #[test]

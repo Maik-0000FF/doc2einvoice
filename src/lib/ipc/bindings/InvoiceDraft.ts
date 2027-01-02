@@ -2,9 +2,13 @@
 import type { ConversionKind } from "./ConversionKind";
 import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
+import type { EmbeddedNote } from "./EmbeddedNote";
 import type { GroupPlace } from "./GroupPlace";
 import type { GroupProblem } from "./GroupProblem";
+import type { HistoryNote } from "./HistoryNote";
 import type { HistoryView } from "./HistoryView";
+import type { InvoiceSourceView } from "./InvoiceSourceView";
+import type { PdfKind } from "./PdfKind";
 import type { PlaceAt } from "./PlaceAt";
 import type { ProfileKind } from "./ProfileKind";
 import type { TaxLawView } from "./TaxLawView";
@@ -68,9 +72,9 @@ groupProblems: Array<GroupProblem>,
  */
 pages: Array<DraftPage>, 
 /**
- * Whether the pages can be drawn: the file was read for drawing as well.
+ * Whether there is a PDF beside the draft, and whether its pages are shown.
  */
-pagesDrawable: boolean, 
+pdf: PdfKind, 
 /**
  * Whether the draft has changes that are not saved.
  */
@@ -88,6 +92,21 @@ savedName: string | null,
  * Whether the draft was opened read-only: saving asks for a new file.
  */
 readOnly: boolean, 
+/**
+ * What became of its history in its draft file, where that is not kept
+ * there or was not taken up.
+ */
+historyNote: HistoryNote | null, 
+/**
+ * What the PDF embeds in the way of an invoice that is not checked: the
+ * draft was made of the printed text.
+ */
+embeddedNote: EmbeddedNote | null, 
+/**
+ * The e-invoice the draft was made from, with what the draft does not hold
+ * of it; none for one read from printed pages.
+ */
+madeFromInvoice: InvoiceSourceView | null, 
 /**
  * The tax law of the draft: the one chosen, the country found, which law
  * is checked, and if none is, why: the interface says so, as a draft

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Where each business term and group of EN 16931 stands in the documents
-//! this crate writes: an XPath for a UBL invoice, a Cross Industry Invoice and
-//! a UBL credit note. Several places a reader may meet are joined with `|`.
-//! The prefixes the paths use are [`PREFIXES`].
+//! this crate writes and reads: an XPath for a UBL invoice, a Cross Industry
+//! Invoice and a UBL credit note. Several places a reader may meet are joined
+//! with `|`. The prefixes the paths use are [`PREFIXES`].
 
 use crate::namespaces::{
     CII_AGGREGATE, CII_INVOICE, CII_QUALIFIED, CII_UNQUALIFIED, UBL_AGGREGATE, UBL_BASIC,

@@ -24,6 +24,8 @@
 //! Nothing in a draft is required; what an invoice requires is checked when
 //! it is made from the draft.
 
+use std::sync::Arc;
+
 /// The form a draft writes a date in, as a `chrono` format: `2026-11-21`.
 pub const DATE_FORMAT: &str = "%Y-%m-%d";
 
@@ -40,6 +42,21 @@ pub enum Origin {
     Model,
     /// Typed or confirmed by the user.
     User,
+    /// Stated by an e-invoice the draft was made from.
+    Invoice,
+}
+
+/// What a draft was made from. It settles how its values are meant, those the
+/// user changed as well: beside values of a page, one of the user is read as
+/// the page is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftSource {
+    /// The printed pages of a document. A page may print a value with another
+    /// sign than the standard states it with.
+    Pages,
+    /// An e-invoice. It states each value as the standard has it, so that none
+    /// is ever taken with another sign: one that is wrong is shown as wrong.
+    Invoice,
 }
 
 /// Where on a page a value was found, in points from the top left corner of
@@ -101,13 +118,17 @@ pub struct Entry {
     pub origin: Origin,
     /// Where it was found on a page, if it was.
     pub location: Option<Location>,
+    /// Where the e-invoice it was read from states it, as the findings of a
+    /// check name a place: `/Invoice[1]/InvoiceLine[2]/ID[1]`. It is shared:
+    /// a draft is copied again and again while it is edited.
+    pub stated_at: Option<Arc<str>>,
 }
 
 impl Entry {
     /// A value of a business term of the invoice itself: it stands in no
     /// repeated group, is formed after no scheme and was found at no place of
-    /// a page. What differs is added with the methods below, so that a new
-    /// part of an entry changes only the places that set it.
+    /// a page or of an e-invoice. What differs is added with the methods below,
+    /// so that a new part of an entry changes only the places that set it.
     pub fn new(term: u16, text: impl Into<String>, origin: Origin) -> Self {
         Self {
             term,
@@ -116,6 +137,7 @@ impl Entry {
             scheme: None,
             origin,
             location: None,
+            stated_at: None,
         }
     }
 
@@ -140,6 +162,35 @@ impl Entry {
     pub fn found_at(mut self, location: Option<Location>) -> Self {
         self.location = location;
         self
+    }
+
+    /// The value, stated at the given place of an e-invoice, if it was read
+    /// from one.
+    #[must_use]
+    pub fn stated_at(mut self, place: Option<Arc<str>>) -> Self {
+        self.stated_at = place;
+        self
+    }
+
+    /// Whether both are the same value, wherever an e-invoice states them: that
+    /// place only leads there, and says nothing of the value.
+    #[must_use]
+    pub fn says_same_as(&self, other: &Self) -> bool {
+        let Self {
+            term,
+            within,
+            text,
+            scheme,
+            origin,
+            location,
+            stated_at: _,
+        } = self;
+        *term == other.term
+            && *within == other.within
+            && *text == other.text
+            && *scheme == other.scheme
+            && *origin == other.origin
+            && *location == other.location
     }
 }
 
@@ -179,6 +230,7 @@ mod tests {
                 scheme: None,
                 origin: Origin::User,
                 location: None,
+                stated_at: None,
             }
         );
     }
@@ -224,6 +276,47 @@ mod tests {
             }
         );
         assert_eq!(plain.clone().found_at(None), plain);
+        let stated = plain.clone().stated_at(Some("/Invoice[1]/ID[1]".into()));
+        assert_eq!(
+            stated,
+            Entry {
+                stated_at: Some("/Invoice[1]/ID[1]".into()),
+                ..plain.clone()
+            }
+        );
+        assert_eq!(stated.stated_at(None), plain);
+    }
+
+    #[test]
+    fn a_value_is_the_same_wherever_an_e_invoice_states_it() {
+        let line = Occurrence {
+            group: bg::LINE,
+            index: 0,
+        };
+        let value = Entry::new(bt::ITEM_NAME, "Apfel", Origin::Invoice);
+        let elsewhere = value.clone().stated_at(Some("/Invoice[1]".into()));
+        assert!(value.says_same_as(&elsewhere));
+        let scheme = Scheme {
+            identifier: "0160".to_owned(),
+            version: None,
+        };
+        let place = Location {
+            page: 0,
+            left: 1.0,
+            top: 2.0,
+            right: 3.0,
+            bottom: 4.0,
+        };
+        for other in [
+            Entry::new(bt::ITEM_DESCRIPTION, "Apfel", Origin::Invoice),
+            Entry::new(bt::ITEM_NAME, "Birne", Origin::Invoice),
+            Entry::new(bt::ITEM_NAME, "Apfel", Origin::User),
+            value.clone().in_occurrences(vec![line]),
+            value.clone().formed_after(scheme),
+            value.clone().found_at(Some(place)),
+        ] {
+            assert!(!value.says_same_as(&other), "{other:?}");
+        }
     }
 
     #[test]

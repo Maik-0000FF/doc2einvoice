@@ -33,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import FileList from './base/FileList.svelte';
   import FileRow from './base/FileRow.svelte';
   import Menu from './base/Menu.svelte';
+  import { isDialogOpen } from './base/overlay.ts';
   import type { MenuEntry } from './base/menu.ts';
   import Note from './base/Note.svelte';
   import PageTitle from './base/PageTitle.svelte';
@@ -151,7 +152,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       event.key !== KEY.Escape ||
       event.defaultPrevented ||
       back === undefined ||
-      document.querySelector('dialog[open]') !== null
+      isDialogOpen()
     ) {
       return;
     }

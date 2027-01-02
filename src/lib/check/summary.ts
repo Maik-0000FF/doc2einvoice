@@ -5,9 +5,15 @@
 // profile, a syntax, a severity or a refusal, and how many findings there are.
 // The texts themselves are in the language files.
 
-import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
+import {
+  BYTES_PER_MEBIBYTE,
+  fileRefusalMessage,
+  isFileRefusal,
+  type Message,
+} from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
+import type { PartialProfileKind } from '#lib/ipc/bindings/PartialProfileKind.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
 import type { SeverityKind } from '#lib/ipc/bindings/SeverityKind.ts';
@@ -53,6 +59,12 @@ export function countBySeverity(check: InvoiceCheck): Record<SeverityKind, numbe
   return counts;
 }
 
+/** The names of the profiles that hold less than an invoice, as published. */
+export const PARTIAL_PROFILE_NAMES: Readonly<Record<PartialProfileKind, string>> = {
+  minimum: 'MINIMUM',
+  basicWl: 'BASIC WL',
+};
+
 /** The text that tells the user why a file was not checked. */
 export function refusalMessage(refusal: Refusal): Message {
   if (isFileRefusal(refusal)) {
@@ -67,6 +79,28 @@ export function refusalMessage(refusal: Refusal): Message {
       return { name: 'refusal.tooDeeplyNested', values: { limit: refusal.limit } };
     case 'unsupportedDocument':
       return { name: 'refusal.unsupportedDocument', values: { element: refusal.element } };
+    case 'lessThanInvoice':
+      return {
+        name: 'refusal.lessThanInvoice',
+        values: { profile: PARTIAL_PROFILE_NAMES[refusal.profile] },
+      };
+    case 'zugferd1':
+      return { name: 'refusal.zugferd1' };
+    case 'noEmbeddedInvoice':
+      return { name: 'refusal.noEmbeddedInvoice' };
+    case 'severalInvoices':
+      return { name: 'refusal.severalInvoices' };
+    case 'embeddedDamaged':
+      return { name: 'refusal.embeddedDamaged' };
+    case 'embeddedTooLarge':
+      return {
+        name: 'refusal.embeddedTooLarge',
+        values: { mebibytes: refusal.limitBytes / BYTES_PER_MEBIBYTE },
+      };
+    case 'encryptedPdf':
+      return { name: 'draft.refusal.encrypted' };
+    case 'damagedPdf':
+      return { name: 'draft.refusal.notAPdf' };
     case 'nothingToCheck':
       return { name: 'refusal.nothingToCheck' };
     case 'internal':
