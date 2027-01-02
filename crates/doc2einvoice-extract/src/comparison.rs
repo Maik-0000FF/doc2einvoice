@@ -35,8 +35,11 @@ pub struct PageDifference {
 /// How the values of a business term are compared and looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// The number of a document, whose separators and leading zeros mean
-    /// nothing, but which another sign beside it makes another one.
+    /// The number of a document, as its issuer gave it. Its separators, its
+    /// zeros and its letters, large or small, are part of it: the pages and the
+    /// e-invoice are one invoice, whose numbers are the same in both. Only white
+    /// space and the kind of a dash are not compared, which the setting of a
+    /// page may change.
     Number,
     Date,
     Amount,
@@ -52,11 +55,12 @@ enum Kind {
 /// The business terms compared. Names and addresses are not: they are
 /// written in too many ways. Nor are values that repeat, as those of the
 /// lines: which one of the page belongs to which is not certain.
-const COMPARED: [(u16, Kind); 13] = [
+const COMPARED: [(u16, Kind); 14] = [
     (bt::INVOICE_NUMBER, Kind::Number),
     (bt::INVOICE_ISSUE_DATE, Kind::Date),
     (bt::INVOICE_CURRENCY_CODE, Kind::Currency),
     (bt::PAYMENT_DUE_DATE, Kind::Date),
+    (bt::PURCHASE_ORDER_REFERENCE, Kind::Number),
     (bt::SELLER_VAT_IDENTIFIER, Kind::Identifier),
     (bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Kind::TaxNumber),
     (bt::BUYER_VAT_IDENTIFIER, Kind::Identifier),
@@ -168,10 +172,13 @@ pub fn compared_terms() -> impl Iterator<Item = u16> {
 /// | any                   | nothing          |                          | no   |
 /// | two due dates         | another one      |                          | no: several values |
 /// | `RE-20`               | `RE-19`          | nothing more             | yes  |
-/// | `210111 mit LV`       | `210111`         | nothing more             | no: a part of it, by words |
-/// | `RE2026-0017`         | `RE-2026-0017`   |                          | no: the same without separators |
-/// | `4711`                | `0004711`        |                          | no: the same without leading zeros |
-/// | `20260017`            | `RE-20260017`    | nothing more             | yes: a number of its own |
+/// | `210111 mit LV`       | `210111`         | `210111 mit LV`          | no   |
+/// | `210111 mit LV`       | `210111`         | nothing more             | yes  |
+/// | `RE2026-0017`         | `RE-2026-0017`   | nothing more             | yes  |
+/// | `4711`                | `0004711`        | nothing more             | yes  |
+/// | `RE-17`               | `re-17`          | nothing more             | yes  |
+/// | order `0001023`       | `1023`           | nothing more             | yes  |
+/// | `20260017`            | `RE-20260017`    | nothing more             | yes  |
 /// | a text longer than [`LONGEST`] | any     |                          | no   |
 /// | `RE-2026-1`           | `RE-2026-17`     | nothing more             | yes  |
 /// | 2026-09-16            | 2026-09-18       | `16. September 2026`     | no   |
@@ -236,8 +243,8 @@ fn days_to_pay(invoice: &Draft) -> Option<i64> {
 /// A value in the form it is compared in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Value {
-    /// The letters and digits of each word of the number of a document.
-    Number(Vec<String>),
+    /// The number of a document without white space, its letters as written.
+    Number(String),
     Date(NaiveDate),
     /// An amount without its sign.
     Amount(Decimal),
@@ -269,13 +276,24 @@ impl Value {
         let words = || -> Option<Vec<String>> {
             let words: Vec<String> = text
                 .split_whitespace()
-                .map(|word| folded(word).filter(|sign| sign.is_alphanumeric()).collect())
+                .map(|word| {
+                    folded(word)
+                        .map(|sign| sign.small)
+                        .filter(|sign| sign.is_alphanumeric())
+                        .collect()
+                })
                 .filter(|word: &String| !word.is_empty())
                 .collect();
             (!words.is_empty()).then_some(words)
         };
         match kind {
-            Kind::Number => words().map(Self::Number),
+            Kind::Number => {
+                let number: String = folded(text)
+                    .map(|sign| sign.written)
+                    .filter(|sign| !sign.is_whitespace())
+                    .collect();
+                (!number.is_empty()).then_some(Self::Number(number))
+            }
             Kind::Date => NaiveDate::parse_from_str(text, DATE_FORMAT)
                 .ok()
                 .map(Self::Date),
@@ -289,14 +307,13 @@ impl Value {
         }
     }
 
-    /// Whether the two may stand for the same. Of a document number and an
-    /// account one may be a part of the other, by whole words: an e-invoice
-    /// may state more than the label of a page leads to. Tax numbers of
-    /// another length cannot be compared: the long form holds the short one
-    /// in another order.
+    /// Whether the two may stand for the same. Of two accounts one may be a
+    /// part of the other, by whole words: an e-invoice may state the number of
+    /// the account behind its IBAN. Tax numbers of another length cannot be
+    /// compared: the long form holds the short one in another order.
     fn may_be(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Number(one), Self::Number(two)) | (Self::Account(one), Self::Account(two)) => {
+            (Self::Account(one), Self::Account(two)) => {
                 holds_words(one, two) || holds_words(two, one)
             }
             (Self::TaxNumber(one), Self::TaxNumber(two)) => {
@@ -312,18 +329,14 @@ impl Value {
 ///
 /// | Outer                | Inner      | Held |
 /// |----------------------|------------|------|
-/// | `210111` `mit` `lv`  | `210111`   | yes  |
 /// | `de88` `2008` `4442` | `de882008` | yes  |
-/// | `0004711`            | `4711`     | yes, zeros in front mean nothing |
-/// | `re202617`           | `re20261`  | no   |
+/// | `de88` `2008` `4442` | `de8820`   | no   |
 fn holds_words(outer: &[String], inner: &[String]) -> bool {
     let wanted = inner.concat();
-    let wanted = without_zeros(&wanted);
     (0..outer.len()).any(|first| {
         let mut made = String::new();
         for word in outer.iter().skip(first) {
             made.push_str(word);
-            let made = without_zeros(&made);
             if made.len() >= wanted.len() {
                 return made == wanted;
             }
@@ -332,24 +345,21 @@ fn holds_words(outer: &[String], inner: &[String]) -> bool {
     })
 }
 
-/// A number without the zeros in front of it; of zeros alone the last.
-fn without_zeros(number: &str) -> &str {
-    let trimmed = number.trim_start_matches('0');
-    if trimmed.is_empty() {
-        number
-            .get(number.len().saturating_sub(1)..)
-            .unwrap_or(number)
-    } else {
-        trimmed
-    }
+/// A character as it is compared.
+#[derive(Debug, Clone, Copy)]
+struct Sign {
+    /// As it is written, large or small.
+    written: char,
+    /// In lower case.
+    small: char,
 }
 
-/// The characters of a word as they are compared: ligatures and wide forms
-/// taken apart, in lower case, every dash as a hyphen and every sign printed
-/// for an apostrophe as one. Those are replaced first: taking the accent
-/// apart would leave white space.
-fn folded(word: &str) -> impl Iterator<Item = char> {
-    word.chars()
+/// The characters of a text as they are compared: ligatures and wide forms
+/// taken apart, every dash as a hyphen and every sign printed for an
+/// apostrophe as one. Those are replaced first: taking the accent apart would
+/// leave white space.
+fn folded(text: &str) -> impl Iterator<Item = Sign> {
+    text.chars()
         .map(|sign| {
             if APOSTROPHES.contains(&sign) {
                 APOSTROPHE
@@ -358,15 +368,22 @@ fn folded(word: &str) -> impl Iterator<Item = char> {
             }
         })
         .nfkc()
-        .flat_map(char::to_lowercase)
         .map(|sign| if DASHES.contains(&sign) { HYPHEN } else { sign })
+        .flat_map(|written| {
+            written
+                .to_lowercase()
+                .map(move |small| Sign { written, small })
+        })
 }
 
 /// A character of the pages, and whether it follows the one before it
 /// without white space between.
 #[derive(Debug, Clone, Copy)]
 struct Character {
-    character: char,
+    /// In lower case.
+    small: char,
+    /// As it is printed.
+    written: char,
     joined: bool,
 }
 
@@ -407,11 +424,15 @@ impl Text {
         let mut characters = Vec::new();
         for word in words {
             let mut joined = false;
-            for character in folded(&word.text) {
-                if character.is_whitespace() {
+            for Sign { written, small } in folded(&word.text) {
+                if small.is_whitespace() {
                     joined = false;
                 } else {
-                    characters.push(Character { character, joined });
+                    characters.push(Character {
+                        small,
+                        written,
+                        joined,
+                    });
                     joined = true;
                 }
             }
@@ -424,7 +445,7 @@ impl Text {
     /// in.
     fn prints(&self, value: &Value) -> bool {
         match value {
-            Value::Number(words) => self.prints_number(&words.concat()),
+            Value::Number(number) => self.prints_number(number),
             Value::Date(date) => self.prints_date(*date),
             Value::Amount(amount) => self.prints_amount(*amount),
             Value::Identifier(text) | Value::TaxNumber(text) => self.prints_identifier(text),
@@ -449,7 +470,7 @@ impl Text {
         self.characters
             .get(index)
             .filter(|character| character.joined)
-            .map(|character| character.character)
+            .map(|character| character.small)
     }
 
     /// The character before the one at `index`, where no white space stands
@@ -457,56 +478,41 @@ impl Text {
     fn before(&self, index: usize) -> Option<char> {
         self.joined(index)?;
         let before = self.characters.get(index.checked_sub(1)?)?;
-        Some(before.character)
+        Some(before.small)
     }
 
-    /// The letters and digits of the text, each with its index.
-    fn signs(&self) -> Vec<(usize, char)> {
-        self.characters
-            .iter()
-            .enumerate()
-            .filter(|(_, character)| character.character.is_alphanumeric())
-            .map(|(index, character)| (index, character.character))
-            .collect()
-    }
-
-    /// Whether the letters and digits of the number of a document are printed,
-    /// as a whole, with any separators between them and zeros in front.
+    /// Whether the number of a document is printed, as a whole.
     ///
-    /// | Number    | Page                  | Printed |
-    /// |-----------|-----------------------|---------|
-    /// | `re20261` | `RE-2026-1`, `Nr.:RE-2026-1`, `RE-2026-1.` | yes |
-    /// | `re20261` | `RE2026-1`, `RE - 2026 - 1` | yes |
-    /// | `re20261` | `RE-2026-17`, `RE-2026-1/2`, `RE-2026-1b` | no |
-    /// | `4711`    | `Nr.4711`, `0004711`  | yes     |
-    /// | `4711`    | `RE-4711`, `2026.4711`, `10004711` | no |
+    /// | Number      | Page                  | Printed |
+    /// |-------------|-----------------------|---------|
+    /// | `RE-2026-1` | `RE-2026-1`, `Nr.:RE-2026-1`, `RE-2026-1.` | yes |
+    /// | `RE-2026-1` | `RE - 2026 - 1`       | yes     |
+    /// | `RE-2026-1` | `RE2026-1`, `RE/2026/1`, `re-2026-1` | no |
+    /// | `RE-2026-1` | `RE-2026-17`, `RE-2026-1/2`, `RE-2026-1b` | no |
+    /// | `4711`      | `Nr.4711`             | yes     |
+    /// | `4711`      | `RE-4711`, `2026.4711`, `0004711` | no |
     fn prints_number(&self, number: &str) -> bool {
-        let wanted: Vec<char> = without_zeros(number).chars().collect();
+        let number: Vec<char> = number.chars().collect();
         let goes_on = |joint: char, next: Option<char>| {
             next.is_some_and(|next| {
                 (NUMBER_JOINTS.contains(&joint) && next.is_alphanumeric())
                     || (joint == POINT && next.is_ascii_digit())
             })
         };
-        self.signs().windows(wanted.len()).any(|window| {
-            let (Some((from, _)), Some((last, _))) = (window.first(), window.last()) else {
-                return false;
-            };
-            if !window.iter().map(|(_, sign)| sign).eq(wanted.iter()) {
-                return false;
-            }
-            let mut from = *from;
-            while self.before(from) == Some('0') {
-                from -= 1;
-            }
-            let more_before = self.before(from).is_some_and(|before| {
-                before.is_alphanumeric() || goes_on(before, self.before(from - 1))
-            });
-            let more_after = self.joined(last + 1).is_some_and(|after| {
-                after.is_alphanumeric() || goes_on(after, self.joined(last + 2))
-            });
-            !more_before && !more_after
-        })
+        self.characters
+            .windows(number.len())
+            .enumerate()
+            .filter(|(_, window)| window.iter().map(|sign| &sign.written).eq(&number))
+            .any(|(from, _)| {
+                let to = from + number.len();
+                let more_before = self.before(from).is_some_and(|before| {
+                    before.is_alphanumeric() || goes_on(before, self.before(from - 1))
+                });
+                let more_after = self.joined(to).is_some_and(|after| {
+                    after.is_alphanumeric() || goes_on(after, self.joined(to + 1))
+                });
+                !more_before && !more_after
+            })
     }
 
     /// Whether the letters and digits of an identifier are printed, with any
@@ -522,7 +528,14 @@ impl Text {
         let both_digits = |one: Option<char>, two: Option<&char>| {
             one.is_some_and(|one| one.is_ascii_digit()) && two.is_some_and(char::is_ascii_digit)
         };
-        self.signs().windows(wanted.len()).any(|window| {
+        let signs: Vec<(usize, char)> = self
+            .characters
+            .iter()
+            .enumerate()
+            .filter(|(_, character)| character.small.is_alphanumeric())
+            .map(|(index, character)| (index, character.small))
+            .collect();
+        signs.windows(wanted.len()).any(|window| {
             let (Some((from, _)), Some((last, _))) = (window.first(), window.last()) else {
                 return false;
             };
@@ -551,7 +564,7 @@ impl Text {
         let as_sign = |form: &str| {
             let mut signs = form.chars();
             let sign = signs.next().filter(|_| signs.next().is_none());
-            sign.is_some_and(|sign| self.characters.iter().any(|each| each.character == sign))
+            sign.is_some_and(|sign| self.characters.iter().any(|each| each.small == sign))
         };
         as_word(code)
             || CURRENCY_FORMS
@@ -761,18 +774,18 @@ impl Text {
 /// The digits and letters of a text that stand together, each run apart.
 fn tokens_of(characters: &[Character]) -> Vec<Token> {
     let mut tokens: Vec<Token> = Vec::new();
-    for (index, Character { character, joined }) in characters.iter().copied().enumerate() {
-        let digits = character.is_ascii_digit();
-        if !digits && !character.is_alphabetic() {
+    for (index, Character { small, joined, .. }) in characters.iter().copied().enumerate() {
+        let digits = small.is_ascii_digit();
+        if !digits && !small.is_alphabetic() {
             continue;
         }
         match tokens.last_mut() {
             Some(last) if joined && last.to == index && last.digits == digits => {
-                last.text.push(character);
+                last.text.push(small);
                 last.to = index + 1;
             }
             _ => tokens.push(Token {
-                text: character.to_string(),
+                text: small.to_string(),
                 digits,
                 from: index,
                 to: index + 1,
@@ -850,26 +863,32 @@ mod tests {
                     "Nr.:RE-2026-1",
                     "RE-2026-1.",
                     "RE - 2026 - 1",
-                    "re\u{2011}2026\u{2011}1",
+                    "RE\u{2011}2026\u{2011}1",
                     "(RE-2026-1)",
-                    "RE2026-1",
-                    "RE/2026.1",
                 ],
                 true,
             ),
             (
                 Kind::Number,
                 "RE-2026-1",
-                &["RE-2026-17", "RE-2026-1/2", "RE-2026-1b", "RE-2026"],
+                &[
+                    "RE-2026-17",
+                    "RE-2026-1/2",
+                    "RE-2026-1b",
+                    "RE-2026",
+                    "RE2026-1",
+                    "re-2026-1",
+                    "RE/2026/1",
+                ],
                 false,
             ),
-            (Kind::Number, "4711", &["Nr.4711", "4711", "0004711"], true),
-            (Kind::Number, "0004711", &["4711", "04711"], true),
-            (Kind::Number, "000", &["0"], true),
+            (Kind::Number, "4711", &["Nr.4711", "4711"], true),
+            (Kind::Number, "0004711", &["0004711"], true),
+            (Kind::Number, "0004711", &["4711", "04711"], false),
             (
                 Kind::Number,
                 "4711",
-                &["RE-4711", "2026.4711", "14711", "10004711", "RE-0004711"],
+                &["RE-4711", "2026.4711", "14711", "0004711", "RE-0004711"],
                 false,
             ),
         ]);
@@ -1089,13 +1108,24 @@ mod tests {
             &[
                 ("RE-20", "RE-19", "RE-19", true),
                 ("RE-20", "RE-20", "", false),
-                ("RE-20", "re-20", "", false),
-                ("210111 mit LV", "210111", "210111", false),
+                ("RE-20", "re-20", "re-20", true),
+                ("RE-20", "re-20", "re-20 RE-20", false),
+                ("RE-20", "RE \u{2212} 20", "", false),
+                ("210111 mit LV", "210111", "210111 mit LV", false),
+                ("210111 mit LV", "210111", "210111", true),
+                ("0004711", "0004711", "", false),
                 ("RE-2026-1", "RE-2026-17", "RE-2026-17", true),
-                ("RE2026-0017", "RE-2026-0017", "RE-2026-0017", false),
-                ("20260017", "2026/0017", "2026/0017", false),
-                ("4711", "0004711", "0004711", false),
+                ("RE2026-0017", "RE-2026-0017", "RE-2026-0017", true),
+                ("20260017", "2026/0017", "2026/0017", true),
+                ("4711", "0004711", "0004711", true),
                 ("20260017", "RE-20260017", "RE-20260017", true),
+            ],
+        );
+        all_told(
+            bt::PURCHASE_ORDER_REFERENCE,
+            &[
+                ("0001023", "1023", "1023", true),
+                ("2013-47", "2018-47", "2013-47 2018-47", false),
             ],
         );
         all_told(
