@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 use lopdf::{Dictionary, Document, Object};
 
 use crate::content;
+use crate::profile;
 use crate::text::{at, dictionary_at, dictionary_of, entries};
+use crate::walk::{each_dictionary, each_dictionary_mut};
 
 /// Why a PDF cannot become a PDF/A-3 as it is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,6 +55,17 @@ pub enum Feature {
     Picture,
     /// Colours changed for a device.
     Transfer,
+    /// Layers without a name, that are not all listed, or that change by
+    /// themselves, as from the screen to the print.
+    Layers,
+    /// The description of colours is damaged, or is of other colours than it is
+    /// said to be.
+    Profile,
+    /// An instruction or a way to draw that PDF does not know.
+    Instruction,
+    /// It asks for more than a reader of PDF/A does, as pages made while it is
+    /// shown.
+    Reader,
     /// A font that does not say which of its shapes stands for which character.
     FontMap,
     /// It is written in version 2 of PDF.
@@ -73,6 +86,8 @@ const ACTIONS: [&[u8]; 11] = [
     b"Trans",
     b"GoTo3DView",
 ];
+/// Actions by a name that are allowed: to go to another page.
+const NAMED_ACTIONS: [&[u8]; 4] = [b"NextPage", b"PrevPage", b"FirstPage", b"LastPage"];
 /// The keys an action stands under.
 const ACTION_KEYS: [&[u8]; 3] = [b"A", b"OpenAction", b"Next"];
 
@@ -85,6 +100,33 @@ const WITHOUT_APPEARANCE: [&[u8]; 2] = [b"Popup", LINK];
 /// none of the others.
 const PRINTED: i64 = 1 << 2;
 const NOT_SEEN: i64 = 1 | 1 << 1 | 1 << 5 | 1 << 8;
+
+/// How colours may be mixed with what is below them, and brought to a device.
+const BLEND_MODES: [&[u8]; 17] = [
+    b"Normal",
+    b"Compatible",
+    b"Multiply",
+    b"Screen",
+    b"Overlay",
+    b"Darken",
+    b"Lighten",
+    b"ColorDodge",
+    b"ColorBurn",
+    b"HardLight",
+    b"SoftLight",
+    b"Difference",
+    b"Exclusion",
+    b"Hue",
+    b"Saturation",
+    b"Color",
+    b"Luminosity",
+];
+pub const INTENTS: [&[u8]; 4] = [
+    b"RelativeColorimetric",
+    b"AbsoluteColorimetric",
+    b"Perceptual",
+    b"Saturation",
+];
 
 const PACKINGS: [&[u8]; 2] = [b"LZWDecode", b"Crypt"];
 /// How packings are called within a page.
@@ -134,7 +176,12 @@ pub fn obstacles(document: &Document) -> BTreeSet<Obstacle> {
     }
     for page in document.get_pages().values() {
         match document.get_dictionary(*page) {
-            Ok(page) => of_notes(document, page, &mut found),
+            Ok(page) => {
+                if page.has(b"PresSteps") {
+                    found.insert(Obstacle::Feature(Feature::Reader));
+                }
+                of_notes(document, page, &mut found);
+            }
             Err(_) => {
                 found.insert(Obstacle::Unreadable);
             }
@@ -162,10 +209,30 @@ fn of_catalog(document: &Document, catalog: &Dictionary, found: &mut BTreeSet<Ob
             found.insert(Obstacle::Form);
         }
     }
-    let scripts =
-        dictionary_at(document, catalog, b"Names").is_some_and(|names| names.has(b"JavaScript"));
-    if scripts {
+    let names = dictionary_at(document, catalog, b"Names");
+    if names.is_some_and(|names| names.has(b"JavaScript")) {
         found.insert(Obstacle::Active);
+    }
+    let made_while_shown = at(document, catalog, b"NeedsRendering")
+        .is_some_and(|made| matches!(made, Object::Boolean(true)));
+    if made_while_shown
+        || catalog.has(b"Requirements")
+        || names.is_some_and(|names| names.has(b"AlternatePresentations"))
+    {
+        found.insert(Obstacle::Feature(Feature::Reader));
+    }
+    if let Some(layers) = dictionary_at(document, catalog, b"OCProperties") {
+        of_layers(document, layers, found);
+    }
+    for intent in output_intents(document) {
+        if intent.has(b"DestOutputProfileRef") {
+            found.insert(Obstacle::Feature(Feature::External));
+        }
+        if let Ok(profile) = intent.get(b"DestOutputProfile")
+            && !profile::fits(document, profile)
+        {
+            found.insert(Obstacle::Feature(Feature::Profile));
+        }
     }
 }
 
@@ -180,19 +247,106 @@ fn of_dictionary(document: &Document, dictionary: &Dictionary, found: &mut BTree
                     .dereference(action)
                     .ok()
                     .and_then(|(_, action)| action.as_dict().ok())
-                    .and_then(|action| at(document, action, b"S"))
-                    .and_then(|kind| kind.as_name().ok())
-                    .is_some_and(|kind| ACTIONS.contains(&kind))
+                    .is_some_and(|action| is_forbidden(document, action))
             })
         })
     });
     if acts || dictionary.has(b"AA") {
         found.insert(Obstacle::Active);
     }
-    let default_transfer = at(document, dictionary, b"TR2")
+    if dictionary.has_type(b"ExtGState") {
+        of_state(document, dictionary, found);
+    }
+}
+
+fn is_forbidden(document: &Document, action: &Dictionary) -> bool {
+    let name = |key: &[u8]| at(document, action, key).and_then(|value| value.as_name().ok());
+    name(b"S").is_some_and(|kind| {
+        ACTIONS.contains(&kind)
+            || (kind == b"Named" && name(b"N").is_none_or(|name| !NAMED_ACTIONS.contains(&name)))
+    })
+}
+
+/// The ways to draw a state of the instructions may ask for.
+fn of_state(document: &Document, state: &Dictionary, found: &mut BTreeSet<Obstacle>) {
+    let default_transfer = at(document, state, b"TR2")
         .is_none_or(|transfer| transfer.as_name().is_ok_and(|name| name == b"Default"));
-    if dictionary.has_type(b"ExtGState") && (dictionary.has(b"TR") || !default_transfer) {
+    if state.has(b"TR") || state.has(b"HTP") || !default_transfer {
         found.insert(Obstacle::Feature(Feature::Transfer));
+    }
+    let mixed = state.get(b"BM").map(|modes| entries(document, modes));
+    let known_mix = mixed.unwrap_or_default().into_iter().all(|mode| {
+        document
+            .dereference(mode)
+            .ok()
+            .and_then(|(_, mode)| mode.as_name().ok())
+            .is_some_and(|mode| BLEND_MODES.contains(&mode))
+    });
+    let intent = at(document, state, b"RI").and_then(|intent| intent.as_name().ok());
+    if !known_mix || intent.is_some_and(|intent| !INTENTS.contains(&intent)) {
+        found.insert(Obstacle::Feature(Feature::Instruction));
+    }
+}
+
+/// The layers of a file: each way to show them has a name of its own, lists all
+/// of them where it lists any, and none changes by itself.
+fn of_layers(document: &Document, layers: &Dictionary, found: &mut BTreeSet<Obstacle>) {
+    let references = |object: &Object| {
+        let mut all = BTreeSet::new();
+        references_in(document, object, 0, &mut all);
+        all
+    };
+    let all = layers.get(b"OCGs").map(references).unwrap_or_default();
+    let mut ways = layers
+        .get(b"Configs")
+        .map(|ways| entries(document, ways))
+        .unwrap_or_default();
+    ways.extend(layers.get(b"D").ok());
+    let mut names = BTreeSet::new();
+    let fit = ways.into_iter().all(|way| {
+        let way = document
+            .dereference(way)
+            .ok()
+            .and_then(|(_, way)| dictionary_of(way));
+        way.is_some_and(|way| {
+            let name = at(document, way, b"Name").and_then(|name| name.as_str().ok());
+            let listed = way.get(b"Order").map(references);
+            name.is_some_and(|name| !name.is_empty() && names.insert(name))
+                && !way.has(b"AS")
+                && listed.is_ok_and(|listed| all.is_subset(&listed)) | !way.has(b"Order")
+        })
+    });
+    if !fit {
+        found.insert(Obstacle::Feature(Feature::Layers));
+    }
+}
+
+/// How deep a list of layers is followed.
+const DEEPEST: usize = 32;
+
+/// What a list refers to, and the lists within it: a layer is a dictionary.
+fn references_in(
+    document: &Document,
+    object: &Object,
+    depth: usize,
+    found: &mut BTreeSet<lopdf::ObjectId>,
+) {
+    if depth > DEEPEST {
+        return;
+    }
+    match object {
+        Object::Array(parts) => {
+            for part in parts {
+                references_in(document, part, depth + 1, found);
+            }
+        }
+        Object::Reference(id) => match document.get_object(*id) {
+            Ok(list @ Object::Array(_)) => references_in(document, list, depth + 1, found),
+            _ => {
+                found.insert(*id);
+            }
+        },
+        _ => {}
     }
 }
 
@@ -217,6 +371,9 @@ fn of_stream(document: &Document, stream: &Dictionary, found: &mut BTreeSet<Obst
     if kind == Some(b"Image") {
         let smoothed = at(document, stream, b"Interpolate")
             .is_some_and(|smoothed| matches!(smoothed, Object::Boolean(true)));
+        if name(b"Intent").is_some_and(|intent| !INTENTS.contains(&intent)) {
+            found.insert(Obstacle::Feature(Feature::Instruction));
+        }
         if smoothed || stream.has(b"Alternates") || stream.has(b"OPI") {
             found.insert(Obstacle::Feature(Feature::Picture));
         }
@@ -255,8 +412,11 @@ fn of_notes(document: &Document, page: &Dictionary, found: &mut BTreeSet<Obstacl
             || (kind == LINK
                 && flags.unwrap_or(0) & NOT_SEEN == 0
                 && draws_nothing(document, note));
+        // It looks the same whether it is pointed at or pressed.
+        let one_look = dictionary_at(document, note, b"AP")
+            .is_none_or(|looks| looks.iter().all(|(key, _)| key == b"N"));
         let drawn = WITHOUT_APPEARANCE.contains(&kind) || note.has(b"AP");
-        if PLAYING.contains(&kind) || !drawn || (kind != b"Popup" && !shown) {
+        if PLAYING.contains(&kind) || !drawn || !one_look || (kind != b"Popup" && !shown) {
             found.insert(Obstacle::Annotation);
         }
     }
@@ -295,42 +455,6 @@ pub fn complete_links(document: &mut Document) -> bool {
         });
     }
     found
-}
-
-fn each_dictionary_mut(object: &mut Object, seen: &mut impl FnMut(&mut Dictionary)) {
-    match object {
-        Object::Array(parts) => {
-            for part in parts {
-                each_dictionary_mut(part, seen);
-            }
-        }
-        Object::Dictionary(dictionary) => {
-            seen(dictionary);
-            for (_, value) in dictionary.iter_mut() {
-                each_dictionary_mut(value, seen);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Calls `seen` for a dictionary and every one within it, that of a stream
-/// included; what is referred to stands for itself. How deep they stand in each
-/// other the library bounds as it reads them.
-fn each_dictionary(object: &Object, seen: &mut impl FnMut(&Dictionary)) {
-    match object {
-        Object::Array(parts) => parts.iter().for_each(|part| each_dictionary(part, seen)),
-        Object::Dictionary(dictionary) => within(dictionary, seen),
-        Object::Stream(stream) => within(&stream.dict, seen),
-        _ => {}
-    }
-}
-
-fn within(dictionary: &Dictionary, seen: &mut impl FnMut(&Dictionary)) {
-    seen(dictionary);
-    for (_, value) in dictionary {
-        each_dictionary(value, seen);
-    }
 }
 
 /// The output intents of a file: each a dictionary.

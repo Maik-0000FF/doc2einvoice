@@ -16,7 +16,7 @@ use hayro::hayro_syntax::page::Page as DrawnPage;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 
-use crate::EInvoice;
+use crate::{EInvoice, attach, load};
 
 /// How large the pages are drawn to be compared: twice their size, which shows
 /// every stroke of a print. A page that would have more pixels is drawn smaller.
@@ -77,7 +77,11 @@ fn has_the_invoice(after: &[u8], invoice: EInvoice<'_>) -> Result<(), Mismatch> 
         .filter(|file| file.name == invoice.level.file_name());
     let first = named.next();
     let same = first.is_some_and(|file| file.content.as_deref() == Ok(invoice.xml));
-    (same && named.next().is_none())
+    // Nor does it hold another anywhere else, such as at a page.
+    let count = load::load(after)
+        .map(|mut document| attach::count_invoices(&mut document))
+        .map_err(|_| Mismatch::Unreadable)?;
+    (same && named.next().is_none() && count == 1)
         .then_some(())
         .ok_or(Mismatch::EInvoice)
 }

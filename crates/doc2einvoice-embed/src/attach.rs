@@ -3,22 +3,16 @@
 
 //! The files embedded in a PDF: those that stay, and the e-invoice.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 
 use chrono::NaiveDateTime;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 
 use crate::obstacles::Obstacle;
-use crate::text::{
-    at, decoded, dictionary_at, dictionary_of, encoded, entries, pdf_date, resolved,
-};
+use crate::text::{at, decoded, dictionary_at, dictionary_of, encoded, pdf_date};
+use crate::walk::{each_array_mut, each_dictionary};
 use crate::{Change, EInvoice};
-
-/// How deep the tree that names the files is followed, and how many of its
-/// nodes are looked at.
-const DEEPEST: usize = 16;
-const MOST_NODES: usize = 4096;
 
 /// How the e-invoice relates to the pages: both say the same, each in its way.
 /// It is the only relation allowed in Germany, and one allowed in France.
@@ -74,8 +68,9 @@ const ALLOWED: [(&str, &str); 14] = [
 /// The files a PDF embeds, by what becomes of them.
 pub struct EmbeddedFiles {
     /// Those that stay: their names, the kind each is, and what specifies them.
-    kept: Vec<(String, &'static str, Object)>,
-    replaced: Vec<String>,
+    kept: Vec<(String, &'static str, ObjectId)>,
+    /// The e-invoices, which do not stay.
+    replaced: Vec<(String, ObjectId)>,
     refused: Vec<String>,
 }
 
@@ -84,21 +79,65 @@ impl EmbeddedFiles {
         self.refused.iter().cloned().map(Obstacle::Attachment)
     }
 
-    /// The e-invoices that do not stay.
+    /// The e-invoices that do not stay, as changes of the file.
     pub fn replaced(&self) -> Vec<Change> {
         self.replaced
             .iter()
-            .cloned()
-            .map(Change::EInvoiceReplaced)
+            .map(|(name, _)| Change::EInvoiceReplaced(name.clone()))
             .collect()
     }
 }
 
-/// The files a PDF names as embedded in it, each once.
+/// Gives each specification of a file that stands within another object a
+/// number of its own, so that all of them are found and named alike.
+pub fn number_specifications(document: &mut Document) {
+    let mut numbered = Vec::new();
+    let mut last = document.max_id;
+    for object in document.objects.values_mut() {
+        match object {
+            Object::Dictionary(dictionary) => lift_from(dictionary, &mut last, &mut numbered),
+            Object::Stream(stream) => lift_from(&mut stream.dict, &mut last, &mut numbered),
+            other => lift(other, &mut last, &mut numbered),
+        }
+    }
+    document.max_id = last;
+    document.objects.extend(numbered);
+}
+
+fn lift_from(dictionary: &mut Dictionary, last: &mut u32, numbered: &mut Vec<(ObjectId, Object)>) {
+    for (_, value) in dictionary.iter_mut() {
+        lift(value, last, numbered);
+    }
+}
+
+fn lift(object: &mut Object, last: &mut u32, numbered: &mut Vec<(ObjectId, Object)>) {
+    match object {
+        Object::Array(parts) => parts.iter_mut().for_each(|part| lift(part, last, numbered)),
+        Object::Dictionary(dictionary) => {
+            lift_from(dictionary, last, numbered);
+            if specifies(dictionary) {
+                *last += 1;
+                let id = (*last, 0);
+                numbered.push((id, std::mem::replace(object, Object::Reference(id))));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether a dictionary specifies a file that is embedded.
+fn specifies(dictionary: &Dictionary) -> bool {
+    dictionary.has(b"EF")
+}
+
+/// Every file embedded in a PDF, wherever it is named: in the list of the
+/// document, at a page, at a part of one, or at a note. Each specification has a
+/// number of its own ([`number_specifications`]).
 ///
 /// | File                                             | Becomes     |
 /// |--------------------------------------------------|-------------|
 /// | named as an e-invoice, or that begins as one     | replaced    |
+/// | the same at a note, which shows that it is there | an obstacle |
 /// | of a kind of `ALLOWED`                           | kept        |
 /// | of any other, or without content                 | an obstacle |
 pub fn embedded_files(document: &Document) -> EmbeddedFiles {
@@ -107,19 +146,21 @@ pub fn embedded_files(document: &Document) -> EmbeddedFiles {
         replaced: Vec::new(),
         refused: Vec::new(),
     };
-    let mut seen = BTreeSet::new();
-    for object in specifications(document) {
-        let (id, specification) = resolved(document, object);
-        if id.is_some_and(|id| !seen.insert(id)) {
-            continue;
-        }
-        let Some(specification) = specification.and_then(dictionary_of) else {
+    for (id, object) in &document.objects {
+        let Object::Dictionary(specification) = object else {
             continue;
         };
+        if !specifies(specification) {
+            continue;
+        }
         let name = name_of(document, specification);
         let content = content_of(document, specification);
         if is_invoice(&name, content) {
-            files.replaced.push(name);
+            if is_shown(document, *id) {
+                files.refused.push(name);
+            } else {
+                files.replaced.push((name, *id));
+            }
             continue;
         }
         let end = name.rsplit_once('.').map(|(_, end)| end.to_lowercase());
@@ -127,55 +168,36 @@ pub fn embedded_files(document: &Document) -> EmbeddedFiles {
             .iter()
             .find(|(allowed, _)| end.as_deref() == Some(*allowed));
         match kind {
-            Some((_, kind)) if content.is_some() => {
-                files.kept.push((name, kind, object.clone()));
-            }
+            Some((_, kind)) if content.is_some() => files.kept.push((name, kind, *id)),
             _ => files.refused.push(name),
         }
     }
     files
 }
 
-/// What specifies the files: the tree of their names, and the list of those
-/// that belong to the document.
-fn specifications(document: &Document) -> Vec<&Object> {
-    let Ok(catalog) = document.catalog() else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    let mut nodes = 0;
-    if let Some(tree) = dictionary_at(document, catalog, b"Names")
-        .and_then(|names| dictionary_at(document, names, b"EmbeddedFiles"))
-    {
-        named(document, tree, 0, &mut nodes, &mut found);
+/// Whether a note or anything else but a list refers to a file: taking it away
+/// would leave that without what it stands for.
+fn is_shown(document: &Document, file: ObjectId) -> bool {
+    let mut shown = false;
+    for object in document.objects.values() {
+        each_dictionary(object, &mut |dictionary| {
+            shown |= dictionary
+                .iter()
+                .any(|(_, value)| value.as_reference().is_ok_and(|id| id == file));
+        });
     }
-    if let Ok(associated) = catalog.get(b"AF") {
-        found.extend(entries(document, associated));
-    }
-    found
+    shown
 }
 
-fn named<'a>(
-    document: &'a Document,
-    node: &'a Dictionary,
-    depth: usize,
-    nodes: &mut usize,
-    found: &mut Vec<&'a Object>,
-) {
-    *nodes += 1;
-    if depth > DEEPEST || *nodes > MOST_NODES {
-        return;
-    }
-    if let Some(Object::Array(names)) = at(document, node, b"Names") {
-        found.extend(names.iter().skip(1).step_by(2));
-    }
-    if let Ok(below) = node.get(b"Kids") {
-        for below in entries(document, below) {
-            if let Some(below) = resolved(document, below).1.and_then(dictionary_of) {
-                named(document, below, depth + 1, nodes, found);
-            }
-        }
-    }
+/// How many e-invoices a PDF embeds, wherever they are named.
+pub fn count_invoices(document: &mut Document) -> usize {
+    number_specifications(document);
+    let files = embedded_files(document);
+    let refused = files
+        .refused
+        .iter()
+        .filter(|name| INVOICE_NAMES.contains(&name.to_lowercase().as_str()));
+    files.replaced.len() + refused.count()
 }
 
 fn name_of(document: &Document, specification: &Dictionary) -> String {
@@ -232,30 +254,38 @@ impl Write for Head {
 }
 
 /// Embeds the e-invoice beside the files that stay, which are given what
-/// PDF/A-3 asks for where they lack it. None where the PDF has no catalog.
+/// PDF/A-3 asks for where they lack it, and takes the old ones out of every
+/// list. None where the PDF has no catalog.
 pub fn attach(
     document: &mut Document,
     files: EmbeddedFiles,
     invoice: EInvoice<'_>,
     now: NaiveDateTime,
 ) -> Option<()> {
-    let mut names: Vec<(Vec<u8>, ObjectId)> = Vec::new();
-    for (name, kind, object) in files.kept {
-        let id = match object {
-            Object::Reference(id) => id,
-            direct => document.add_object(direct),
-        };
-        complete(document, id, &name, kind, now);
-        names.push((key_of(&name)?, id));
+    let gone: BTreeSet<ObjectId> = files.replaced.iter().map(|(_, id)| *id).collect();
+    for object in document.objects.values_mut() {
+        each_array_mut(object, &mut |parts| {
+            parts.retain(|part| part.as_reference().map_or(true, |id| !gone.contains(&id)));
+        });
     }
+    let mut named: BTreeMap<Vec<u8>, ObjectId> = BTreeMap::new();
     let id = e_invoice(document, invoice, now);
-    names.push((key_of(invoice.level.file_name())?, id));
-    // A tree of names is in order, and a name stands in it once.
-    names.sort();
-    names.dedup_by(|one, other| one.0 == other.0);
+    named.insert(key_of(invoice.level.file_name())?, id);
+    for (name, kind, id) in files.kept {
+        complete(document, id, &name, kind, now);
+        // A key stands once in the list; two files may have one name.
+        let mut key = key_of(&name)?;
+        let mut count = 1;
+        while named.contains_key(&key) {
+            count += 1;
+            key = key_of(&format!("{name} ({count})"))?;
+        }
+        named.insert(key, id);
+    }
 
-    let listed: Vec<Object> = names.iter().map(|(_, id)| Object::Reference(*id)).collect();
-    let tree: Vec<Object> = names
+    let listed: Vec<Object> = named.values().map(|id| Object::Reference(*id)).collect();
+    // A tree of names is in order.
+    let tree: Vec<Object> = named
         .into_iter()
         .flat_map(|(name, id)| {
             [

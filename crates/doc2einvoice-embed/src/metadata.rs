@@ -10,7 +10,8 @@ use quick_xml::escape::escape;
 
 use crate::obstacles::{output_intents, profile_of_file};
 use crate::text::{at, decoded, xmp_date};
-use crate::{Level, srgb_intent};
+use crate::xmp::Xmp;
+use crate::{Change, Level, Mark, srgb_intent};
 
 /// The program that made the file, as the metadata name it.
 const PRODUCER: &str = concat!("doc2einvoice ", env!("CARGO_PKG_VERSION"));
@@ -37,9 +38,14 @@ const SCHEMA_DESCRIPTION: [(&str, &str); 4] = [
 ];
 const DOCUMENT_TYPE: &str = "INVOICE";
 
-/// Writes what the file says of itself. None where the PDF has no catalog.
-pub fn describe(document: &mut Document, level: Level, now: NaiveDateTime) -> Option<()> {
-    let said = Said::of(document);
+/// Writes what the file says of itself, with what the old one `said`. None where
+/// the PDF has no catalog.
+pub fn describe(
+    document: &mut Document,
+    said: &Said,
+    level: Level,
+    now: NaiveDateTime,
+) -> Option<()> {
     let mut stream = Stream::new(
         dictionary! { "Type" => "Metadata", "Subtype" => "XML" },
         said.xmp(level, now).into_bytes(),
@@ -108,41 +114,75 @@ fn srgb_intent_or(document: &mut Document, profile: Option<Object>) -> Object {
     })
 }
 
-/// What the old file said of itself.
+/// What the old file said of itself: in its list of such things (`Info`), and
+/// where that says nothing, in its metadata. The files made here have the
+/// metadata alone.
 #[derive(Default)]
-struct Said {
+pub struct Said {
     title: Option<String>,
-    author: Option<String>,
+    authors: Vec<String>,
     subject: Option<String>,
     keywords: Option<String>,
     creator: Option<String>,
     created: Option<NaiveDateTime>,
+    marks: Vec<Mark>,
 }
 
+/// The most of the metadata that is read, unpacked.
+const LARGEST_METADATA: usize = 16 * 1024 * 1024;
+
 impl Said {
-    fn of(document: &Document) -> Self {
-        let Some(info) = document
+    pub fn of(document: &Document) -> Self {
+        let info = document
             .trailer
             .get_deref(b"Info", document)
             .ok()
-            .and_then(|info| info.as_dict().ok())
-        else {
-            return Self::default();
-        };
-        let text = |key: &[u8]| text_at(document, info, key);
+            .and_then(|info| info.as_dict().ok());
+        let text = |key: &[u8]| text_at(document, info?, key);
+        let metadata = document
+            .catalog()
+            .ok()
+            .and_then(|catalog| at(document, catalog, b"Metadata")?.as_stream().ok())
+            .and_then(|metadata| {
+                if metadata.dict.has(b"Filter") {
+                    metadata
+                        .decompressed_content_with_limit(LARGEST_METADATA)
+                        .ok()
+                } else {
+                    Some(metadata.content.clone())
+                }
+            })
+            .filter(|metadata| metadata.len() <= LARGEST_METADATA)
+            .map(|metadata| Xmp::read(&metadata))
+            .unwrap_or_default();
+        let marks = [
+            (metadata.pdf_ua, Mark::PdfUa),
+            (metadata.level_a, Mark::PdfALevelA),
+        ];
         Self {
-            title: text(b"Title"),
-            author: text(b"Author"),
-            subject: text(b"Subject"),
-            keywords: text(b"Keywords"),
-            creator: text(b"Creator"),
-            created: text(b"CreationDate").and_then(|date| moment(&date)),
+            title: text(b"Title").or(metadata.title),
+            authors: text(b"Author").map_or(metadata.authors, |author| vec![author]),
+            subject: text(b"Subject").or(metadata.subject),
+            keywords: text(b"Keywords").or(metadata.keywords),
+            creator: text(b"Creator").or(metadata.creator),
+            created: text(b"CreationDate")
+                .and_then(|date| moment(&date))
+                .or(metadata.created),
+            marks: marks
+                .into_iter()
+                .filter_map(|(has, mark)| has.then_some(mark))
+                .collect(),
         }
+    }
+
+    /// The marks the file had and the new one does not.
+    pub fn marks(&self) -> impl Iterator<Item = Change> {
+        self.marks.iter().copied().map(Change::MarkLeftOut)
     }
 
     fn xmp(&self, level: Level, now: NaiveDateTime) -> String {
         let alternative = |tag: &str, text: &Option<String>| {
-            listed(tag, "Alt", r#" xml:lang="x-default""#, text.as_deref())
+            listed(tag, "Alt", r#" xml:lang="x-default""#, text.as_slice())
         };
         let plain = |tag: &str, text: Option<&str>| {
             text.map_or_else(String::new, |text| {
@@ -169,7 +209,7 @@ impl Said {
                 &[
                     plain("dc:format", Some("application/pdf")),
                     alternative("dc:title", &self.title),
-                    listed("dc:creator", "Seq", "", self.author.as_deref()),
+                    listed("dc:creator", "Seq", "", &self.authors),
                     alternative("dc:description", &self.subject),
                 ],
             ),
@@ -211,14 +251,17 @@ fn described(namespace: &str, lines: &[String]) -> String {
     )
 }
 
-/// A text in a list of its own, as the schema of some texts asks for.
-fn listed(tag: &str, list: &str, attribute: &str, text: Option<&str>) -> String {
-    text.map_or_else(String::new, |text| {
-        format!(
-            "   <{tag}><rdf:{list}><rdf:li{attribute}>{}</rdf:li></rdf:{list}></{tag}>\n",
-            escape(text)
-        )
-    })
+/// Texts in a list of their own, as the schema of some asks for.
+fn listed(tag: &str, list: &str, attribute: &str, texts: &[String]) -> String {
+    if texts.is_empty() {
+        return String::new();
+    }
+    let entries: Vec<String> = texts
+        .iter()
+        .map(|text| format!("<rdf:li{attribute}>{}</rdf:li>", escape(text.as_str())))
+        .collect();
+    let entries = entries.concat();
+    format!("   <{tag}><rdf:{list}>{entries}</rdf:{list}></{tag}>\n")
 }
 
 fn schema() -> String {

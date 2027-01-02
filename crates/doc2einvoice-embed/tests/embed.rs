@@ -4,7 +4,9 @@
 //! Embedding an e-invoice in small PDFs, one for each thing that matters.
 
 use chrono::NaiveDateTime;
-use doc2einvoice_embed::{Change, EInvoice, EmbedError, Feature, Hybrid, Level, Obstacle, embed};
+use doc2einvoice_embed::{
+    Change, EInvoice, EmbedError, Feature, Hybrid, Level, Mark, Obstacle, embed,
+};
 use doc2einvoice_pdf::{AttachmentLimits, PdfError, xml_attachments};
 use lopdf::{Document, Object, dictionary};
 
@@ -143,6 +145,56 @@ fn the_title_of_a_pdf_stays() {
         assert!(said.contains(text), "{text} in {said}");
     }
     assert!(!opened(&hybrid.bytes).trailer.has(b"Info"));
+}
+
+/// A file made here, given another e-invoice, still says what it said.
+#[test]
+fn what_a_pdf_says_of_itself_outlasts_a_second_time() {
+    let mut document = opened(&pdf(SQUARE));
+    let info = document.add_object(dictionary! {
+        "Title" => Object::string_literal("T"),
+        "Author" => Object::string_literal("A"),
+        "Subject" => Object::string_literal("S"),
+        "Keywords" => Object::string_literal("K"),
+        "Creator" => Object::string_literal("C"),
+        "CreationDate" => Object::string_literal("D:20260916103000Z"),
+    });
+    document.trailer.set("Info", info);
+    let mut bytes = Vec::new();
+    assert!(document.save_to(&mut bytes).is_ok());
+    let first = made(&bytes);
+    let second = made(&first.bytes);
+    assert_eq!(metadata(&first.bytes), metadata(&second.bytes));
+    assert!(metadata(&second.bytes).contains("<rdf:li xml:lang=\"x-default\">T</rdf:li>"));
+}
+
+/// What the new file cannot promise any more is told.
+#[test]
+fn a_mark_that_is_lost_is_told() {
+    let marked = |mark: &str| {
+        let xmp = format!(
+            "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
+             xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" \
+             xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\">\
+             <rdf:Description {mark}/></rdf:RDF>"
+        );
+        let entry = format!("/Metadata {FIRST_EXTRA_OBJECT} 0 R");
+        made(&pdf_with_catalog(
+            SQUARE,
+            &entry,
+            vec![stream(&xmp).into_bytes()],
+        ))
+        .changes
+    };
+    assert_eq!(
+        marked("pdfuaid:part=\"1\""),
+        [Change::MarkLeftOut(Mark::PdfUa)]
+    );
+    assert_eq!(
+        marked("pdfaid:part=\"3\" pdfaid:conformance=\"A\""),
+        [Change::MarkLeftOut(Mark::PdfALevelA)]
+    );
+    assert_eq!(marked("pdfaid:part=\"3\" pdfaid:conformance=\"U\""), []);
 }
 
 /// Whatever it is called, the e-invoice a PDF has is gone from the new file, its
@@ -341,6 +393,113 @@ fn notes_in_the_way_are_named() {
 }
 
 #[test]
+fn layers_in_the_way_are_named() {
+    let layers = |ways: &str| {
+        let layer = "<< /Type /OCG /Name (A) >>".to_owned().into_bytes();
+        let (one, other) = (FIRST_EXTRA_OBJECT, FIRST_EXTRA_OBJECT + 1);
+        let entries = format!("/OCProperties << /OCGs [{one} 0 R {other} 0 R] {ways} >>");
+        pdf_with_catalog(SQUARE, &entries, vec![layer.clone(), layer])
+    };
+    let unfit = || vec![Obstacle::Feature(Feature::Layers)];
+    all_follow(vec![
+        ("layers", layers("/D << /Name (D) >>"), vec![]),
+        (
+            "all of them listed",
+            layers("/D << /Name (D) /Order [6 0 R [7 0 R]] >>"),
+            vec![],
+        ),
+        (
+            "one not listed",
+            layers("/D << /Name (D) /Order [6 0 R] >>"),
+            unfit(),
+        ),
+        ("without a name", layers("/D << >>"), unfit()),
+        (
+            "two ways of one name",
+            layers("/D << /Name (D) >> /Configs [<< /Name (D) >>]"),
+            unfit(),
+        ),
+        (
+            "changing by themselves",
+            layers("/D << /Name (D) /AS [<< /Event /Print >>] >>"),
+            unfit(),
+        ),
+    ]);
+}
+
+#[test]
+fn instructions_and_profiles_in_the_way_are_named() {
+    let feature = |feature| vec![Obstacle::Feature(feature)];
+    let by_profile = |profile: Vec<u8>| {
+        let intent = format!(
+            "/OutputIntents [<< /S /GTS_PDFA1 /DestOutputProfile {FIRST_EXTRA_OBJECT} 0 R >>]"
+        );
+        pdf_with_catalog(SQUARE, &intent, vec![profile])
+    };
+    let note = "/Annots [<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /F 4 \
+                /AP << /N 6 0 R /D 6 0 R >> >>]";
+    let look = "<< /Subtype /Form /BBox [0 0 9 9] /Length 0 >>\nstream\n\nendstream";
+    all_follow(vec![
+        (
+            "an unknown instruction",
+            pdf("0 0 9 9 xyz"),
+            feature(Feature::Instruction),
+        ),
+        (
+            "an unknown way to bring colours to a device",
+            pdf("/Best ri"),
+            feature(Feature::Instruction),
+        ),
+        ("a known one", pdf("/Perceptual ri"), vec![]),
+        (
+            "an unknown way to mix colours",
+            with_object("<< /Type /ExtGState /BM /Glow >>"),
+            feature(Feature::Instruction),
+        ),
+        (
+            "a known one of mixing",
+            with_object("<< /Type /ExtGState /BM [/Multiply] >>"),
+            vec![],
+        ),
+        (
+            "a damaged profile",
+            by_profile(b"<< /N 3 /Length 1 >>\nstream\nx\nendstream".to_vec()),
+            feature(Feature::Profile),
+        ),
+        (
+            "printed as it opens",
+            with_catalog("/OpenAction << /S /Named /N /Print >>"),
+            vec![Obstacle::Active],
+        ),
+        (
+            "opened at its end",
+            with_catalog("/OpenAction << /S /Named /N /LastPage >>"),
+            vec![],
+        ),
+        (
+            "a note of two looks",
+            pdf_with_page(SQUARE, note, &[look.to_owned()]),
+            vec![Obstacle::Annotation],
+        ),
+        (
+            "made while it is shown",
+            with_catalog("/NeedsRendering true"),
+            feature(Feature::Reader),
+        ),
+        (
+            "asking for more of a reader",
+            with_catalog("/Requirements [<< /S /EnableJavaScripts >>]"),
+            feature(Feature::Reader),
+        ),
+        (
+            "a page shown in steps",
+            pdf_with_page(SQUARE, "/PresSteps << >>", &[]),
+            feature(Feature::Reader),
+        ),
+    ]);
+}
+
+#[test]
 fn what_else_is_not_allowed_is_named() {
     let with_stream =
         |entries: &str| with_object(&format!("<< {entries} /Length 0 >>\nstream\n\nendstream"));
@@ -372,6 +531,73 @@ fn what_else_is_not_allowed_is_named() {
             feature(Feature::Transfer),
         ),
     ]);
+}
+
+/// Two files of one name are both kept, under their name.
+#[test]
+fn files_of_one_name_are_all_kept() {
+    let hybrid = made(&pdf_embedding(&[
+        embedding("a.csv", &packed_stream(b"one", 0)),
+        embedding("a.csv", &packed_stream(b"two", 0)),
+        embedding("a.csv", &packed_stream(b"three", 0)),
+    ]));
+    let document = opened(&hybrid.bytes);
+    let held = |wanted: &[u8]| {
+        let mut objects = document.objects.values();
+        objects.any(|object| {
+            object
+                .as_stream()
+                .is_ok_and(|stream| stream.content == wanted)
+        })
+    };
+    assert!(held(b"one") && held(b"two") && held(b"three"));
+    let list = document
+        .catalog()
+        .and_then(|catalog| catalog.get(b"AF"))
+        .and_then(Object::as_array)
+        .map(Vec::len);
+    assert_eq!(list.ok(), Some(4));
+}
+
+/// An e-invoice that is not in the list of the document goes as well, and one a
+/// note shows is named: without it, the note would stand for nothing.
+#[test]
+fn an_e_invoice_is_found_wherever_it_is() {
+    let old = "<rsm:CrossIndustryInvoice>old</rsm:CrossIndustryInvoice>";
+    let file = FIRST_EXTRA_OBJECT;
+    let specification = format!(
+        "<< /Type /Filespec /F (old.xml) /EF << /F {} 0 R >> >>",
+        file + 1
+    );
+    let extra = [specification.clone(), stream(old)];
+    let referred = pdf_with_page(SQUARE, &format!("/AF [{file} 0 R]"), &extra);
+    let within = pdf_with_page(SQUARE, &format!("/AF [{specification}]"), &extra);
+    for pdf in [referred, within] {
+        let hybrid = made(&pdf);
+        assert_eq!(
+            hybrid.changes,
+            [Change::EInvoiceReplaced("old.xml".to_owned())]
+        );
+        let held = opened(&hybrid.bytes).objects.values().any(|object| {
+            object
+                .as_stream()
+                .is_ok_and(|stream| stream.content == old.as_bytes())
+        });
+        assert!(!held);
+    }
+    for shown in [format!("{file} 0 R"), specification] {
+        let note = format!(
+            "/Annots [<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 9 9] /F 4 \
+             /AP << /N {} 0 R >> /FS {shown} >>]",
+            file + 2
+        );
+        let look = "<< /Subtype /Form /BBox [0 0 9 9] /Length 0 >>\nstream\n\nendstream";
+        let extra = [extra[0].clone(), extra[1].clone(), look.to_owned()];
+        assert_eq!(
+            obstacles(&pdf_with_page(SQUARE, &note, &extra)),
+            [Obstacle::Attachment("old.xml".to_owned())]
+        );
+    }
 }
 
 /// A link is said to be printed where that changes nothing of the print.
@@ -419,7 +645,16 @@ fn colours_are_held_against_the_profile_of_the_file() {
         "/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Press) \
          /DestOutputProfile {FIRST_EXTRA_OBJECT} 0 R >>]"
     );
-    let profile = b"<< /N 4 /Length 1 >>\nstream\nx\nendstream".to_vec();
+    // The head of a profile of a press, as far as it is looked at.
+    let mut head = vec![b' '; 128];
+    for (at, part) in [(0, [0, 0, 0, 128]), (8, [2, 0, 0, 0]), (12, *b"prtr")] {
+        head[at..at + 4].copy_from_slice(&part);
+    }
+    head[16..20].copy_from_slice(b"CMYK");
+    head[36..40].copy_from_slice(b"acsp");
+    let mut profile = b"<< /N 4 /Length 128 >>\nstream\n".to_vec();
+    profile.extend(head);
+    profile.extend(b"\nendstream");
     let drawn = |content: &str| pdf_with_catalog(content, &intent, vec![profile.clone()]);
     let hybrid = made(&drawn("1 0 0 0 k 0 0 9 9 re f"));
     let document = opened(&hybrid.bytes);

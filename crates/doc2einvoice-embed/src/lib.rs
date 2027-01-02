@@ -15,7 +15,7 @@
 //! - `load`: the objects of the file, within limits.
 //! - `obstacles`, `content`: what stands in the way of a PDF/A-3.
 //! - `attach`: the files embedded, those that stay and the e-invoice.
-//! - `metadata`: what the file says of itself.
+//! - `metadata`, `xmp`, `profile`: what the file says of itself and its colours.
 //! - `verify`: the new file read again and held against the old one.
 //!
 //! The new file is written anew, not as an addition to the old one: an addition
@@ -30,8 +30,11 @@ mod content;
 mod load;
 mod metadata;
 mod obstacles;
+mod profile;
 mod text;
 mod verify;
+mod walk;
+mod xmp;
 
 // The files of the tests are written by the module that writes those the reader
 // is tested with: what a small PDF looks like is said once.
@@ -45,6 +48,8 @@ use chrono::NaiveDateTime;
 use doc2einvoice_pdf::{Limits, PdfError};
 use lopdf::{Document, Object, StringFormat, dictionary};
 use sha2::{Digest, Sha256};
+
+use metadata::Said;
 
 pub use obstacles::{Feature, Obstacle};
 pub use verify::Mismatch;
@@ -125,8 +130,19 @@ pub enum Change {
     /// Links that draw nothing are said to belong to the print, as PDF/A asks of
     /// every link.
     LinksCompleted,
+    /// A mark the file had is left out: what it promises is not checked here.
+    MarkLeftOut(Mark),
     /// An e-invoice that was embedded is left out, by its name.
     EInvoiceReplaced(String),
+}
+
+/// A mark of a file that anyone can have read out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Mark {
+    /// PDF/UA.
+    PdfUa,
+    /// PDF/A of the level A.
+    PdfALevelA,
 }
 
 /// Why no file was made.
@@ -174,6 +190,9 @@ fn embedded(pdf: &[u8], invoice: EInvoice<'_>, now: NaiveDateTime) -> Result<Hyb
     // Read as every PDF of the program is: what that refuses is refused here.
     let pages = doc2einvoice_pdf::read_within(pdf, Limits::DEFAULT)?;
     let mut document = load::load(pdf)?;
+    // What nothing refers to is not written, and is no obstacle.
+    document.prune_objects();
+    attach::number_specifications(&mut document);
     let mut found = obstacles::obstacles(&document);
     let files = attach::embedded_files(&document);
     found.extend(files.obstacles());
@@ -188,8 +207,10 @@ fn embedded(pdf: &[u8], invoice: EInvoice<'_>, now: NaiveDateTime) -> Result<Hyb
     if obstacles::complete_links(&mut document) {
         changes.push(Change::LinksCompleted);
     }
+    let said = Said::of(&document);
+    changes.extend(said.marks());
     attach::attach(&mut document, files, invoice, now).ok_or(EmbedError::Failed)?;
-    metadata::describe(&mut document, invoice.level, now).ok_or(EmbedError::Failed)?;
+    metadata::describe(&mut document, &said, invoice.level, now).ok_or(EmbedError::Failed)?;
     identify(&mut document, pdf, invoice.xml);
     PDF_VERSION.clone_into(&mut document.version);
     // What nothing refers to any more goes, such as an e-invoice replaced.

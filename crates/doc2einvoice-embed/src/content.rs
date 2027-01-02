@@ -13,7 +13,8 @@ use std::collections::BTreeSet;
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
-use crate::obstacles::{Feature, Obstacle, is_packed_otherwise};
+use crate::obstacles::{Feature, INTENTS, Obstacle, is_packed_otherwise};
+use crate::profile;
 use crate::text::{at, decoded, dictionary_at, dictionary_of, entries, resolved};
 
 const MEBIBYTE: usize = 1024 * 1024;
@@ -24,6 +25,14 @@ const DEEPEST: usize = 32;
 
 /// The way text is drawn that leaves nothing to be seen.
 const INVISIBLE: i64 = 3;
+
+/// The instructions that decide nothing here; any not named is unknown to PDF.
+const OTHER_INSTRUCTIONS: [&str; 58] = [
+    "b", "B", "b*", "B*", "BDC", "BMC", "BT", "c", "cm", "d", "d0", "d1", "DP", "EMC", "ET", "f",
+    "F", "f*", "G", "g", "h", "i", "j", "J", "l", "m", "M", "MP", "n", "re", "ri", "s", "S", "sc",
+    "SC", "T*", "Tc", "Td", "TD", "Tj", "TJ", "TL", "Tm", "Ts", "Tw", "Tz", "v", "w", "W", "W*",
+    "y", "'", "\"", "BI", "ID", "EI", "q", "Q",
+];
 
 /// How many colours a screen and a press have.
 const SCREEN: i64 = 3;
@@ -262,10 +271,16 @@ impl<'a> Scan<'a> {
                         .and_then(|mode| mode.as_i64().ok())
                         .is_some_and(|mode| mode == INVISIBLE);
                 }
+                "ri" if name.is_none_or(|name| !INTENTS.contains(&name)) => {
+                    self.found.insert(Obstacle::Feature(Feature::Instruction));
+                }
                 "Tj" | "TJ" | "'" | "\"" if !now.invisible => {
                     if let Some(font) = now.font {
                         self.font(font, resources, depth);
                     }
+                }
+                other if !OTHER_INSTRUCTIONS.contains(&other) => {
+                    self.found.insert(Obstacle::Feature(Feature::Instruction));
                 }
                 _ => {}
             }
@@ -373,12 +388,23 @@ impl<'a> Scan<'a> {
         }
     }
 
+    /// A description of colours, looked at once.
+    fn profile(&mut self, profile: Option<&Object>) {
+        let seen = profile
+            .and_then(|profile| profile.as_reference().ok())
+            .is_some_and(|id| !self.seen.insert(id));
+        if !seen && !profile.is_some_and(|profile| profile::fits(self.document, profile)) {
+            self.found.insert(Obstacle::Feature(Feature::Profile));
+        }
+    }
+
     /// The colours a space comes down to.
     ///
     /// | Space                                 | Looked at                     |
     /// |---------------------------------------|-------------------------------|
     /// | of a device                           | whether a profile describes it |
-    /// | by a profile or a light of its own    | nothing: it is described      |
+    /// | by a profile                          | whether that is one           |
+    /// | by a light of its own                 | nothing: it is described      |
     /// | a list of colours, or a pattern       | the space they are in         |
     /// | named inks                            | the space they are shown in   |
     /// |                                       | without them                  |
@@ -395,6 +421,10 @@ impl<'a> Scan<'a> {
                     Some(b"Indexed" | b"I" | b"Pattern") => parts.get(1),
                     Some(b"Separation" | b"DeviceN") => parts.get(2),
                     Some(b"DeviceCMYK" | b"DeviceRGB") => parts.first(),
+                    Some(b"ICCBased") => {
+                        self.profile(parts.get(1));
+                        None
+                    }
                     _ => None,
                 };
                 if let Some(under) = under {
