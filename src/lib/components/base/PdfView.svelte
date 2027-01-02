@@ -841,22 +841,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // scrolls: the same row answered anew after a change does not.
   let shownKey: string | undefined = before?.key;
 
+  // Whether its place is still to come into sight: a view just put up has its
+  // pages without a height at first, and cannot scroll yet.
+  let placeDue = false;
+
   // Scrolls the first framed place into sight when another row takes the
   // focus, once the pages have a size.
   $effect(() => {
     const key = focusedKey;
     const at = scale;
-    if (key === shownKey || at === 0 || scroller === undefined) {
+    if (at === 0 || scroller === undefined || (key === shownKey && !placeDue)) {
       return;
     }
-    shownKey = key;
-    untrack(reportStand);
-    const first = untrack(() => focused[0]);
-    const page = first === undefined ? undefined : untrack(() => boxes()[first.page]);
-    if (first === undefined || page === undefined) {
+    if (key !== shownKey) {
+      shownKey = key;
+      untrack(reportStand);
+    }
+    untrack(showPlace);
+    if (placeDue) {
+      void tick().then(() => {
+        if (placeDue && key === shownKey) {
+          showPlace();
+        }
+      });
+    }
+  });
+
+  function showPlace(): void {
+    const first = focused[0];
+    const page = first === undefined ? undefined : boxes()[first.page];
+    if (first === undefined || page === undefined || scroller === undefined) {
+      placeDue = false;
       return;
     }
-    const target = scrollToShow(markBox(first, at, page), {
+    const box = markBox(first, scale, page);
+    const target = scrollToShow(box, {
       left: scroller.scrollLeft,
       top: scroller.scrollTop,
       width: scroller.clientWidth,
@@ -865,7 +884,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (target !== undefined) {
       scroller.scrollTo({ ...target, behavior: 'instant' });
     }
-  });
+    // Its page has no height yet, or the pages do not reach down to it.
+    placeDue = page.height === 0 || scroller.scrollHeight < box.top + box.height;
+  }
 
   // Reports the page shown once the view has rested on it for the pause it
   // waits before drawing anew.

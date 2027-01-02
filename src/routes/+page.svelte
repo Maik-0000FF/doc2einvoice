@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/summary.ts';
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import FileDiff from '@lucide/svelte/icons/file-diff';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { type MenuEntry, mapEntries } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
@@ -1464,6 +1465,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
               size="small"
               hint={i18n.t('app.hintsHint')}
               entries={status.hints.entries}
+              onchoose={(target: ProblemTarget) => {
+                void shownDraft()?.showProblem(target);
+              }}
+            />
+          {/if}
+          <!-- The values the pages show otherwise come last: an invoice is to
+               agree with itself first. -->
+          {#if status.pageDifferences !== undefined}
+            <Menu
+              label={status.pageDifferences.label}
+              icon={FileDiff}
+              size="small"
+              hint={i18n.t('app.pageDifferencesHint')}
+              entries={status.pageDifferences.entries}
               onchoose={(target: ProblemTarget) => {
                 void shownDraft()?.showProblem(target);
               }}

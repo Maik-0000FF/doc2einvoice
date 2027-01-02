@@ -764,6 +764,21 @@ impl Asked {
     }
 }
 
+/// Notes at each place whose value the pages show otherwise than the e-invoice
+/// that they do, as long as the value of the e-invoice stands.
+fn add_page_differences(slots: &mut BTreeMap<Slot, DraftSlot>, held: &Held) {
+    for difference in held.page_differences.iter() {
+        // Found by its value, as the account it stood in may have moved.
+        let standing = held.draft.entries.iter().find(|entry| {
+            entry.term == difference.stated.term && difference.still_stated_by(&entry.text)
+        });
+        if let Some(entry) = standing {
+            slot_at(slots, entry.term, &entry.within).page_difference =
+                Some(PageDifferenceView::of(entry, &difference.printed));
+        }
+    }
+}
+
 impl InvoiceDraft {
     /// The view of a draft held, with what the conversion made of it.
     ///
@@ -808,6 +823,7 @@ impl InvoiceDraft {
                 .hints
                 .push(HintView::of(difference));
         }
+        add_page_differences(&mut slots, held);
         let mut group_problems = Vec::new();
         match judged.converted() {
             Converted::Invoice(conversion) => {
@@ -1365,6 +1381,9 @@ pub struct DraftSlot {
     /// recalculation found it: hints, which never keep the draft from
     /// becoming an invoice.
     pub hints: Vec<HintView>,
+    /// What the pages show otherwise than the e-invoice the draft was made
+    /// from, as long as its value stands here: a hint as well.
+    pub page_difference: Option<PageDifferenceView>,
     /// Whether the form offers the place whatever stands there: a field of
     /// the address of the seller or of the buyer. Set by the core alone; an
     /// offered place that nothing demands is no problem while it is empty.
@@ -1438,6 +1457,7 @@ impl DraftSlot {
             problems: Vec::new(),
             adjustment: None,
             hints: Vec::new(),
+            page_difference: None,
             offered: false,
             demanded_by: Vec::new(),
             removal: RemovalKind::Deletes,
@@ -1705,6 +1725,29 @@ impl HintView {
             calculation: CalculationView::of(difference.calculation),
             calculated: difference.calculated.to_string(),
             written: difference.written.to_string(),
+        }
+    }
+}
+
+/// A value of an e-invoice that the pages it is embedded in show otherwise.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PageDifferenceView {
+    /// The value of the e-invoice, as the draft holds it.
+    pub stated: String,
+    /// What was read on the page.
+    pub printed: String,
+    /// Where it stands there, if that is known.
+    pub location: Option<PageLocation>,
+}
+
+impl PageDifferenceView {
+    fn of(stated: &Entry, printed: &Entry) -> Self {
+        Self {
+            stated: stated.text.clone(),
+            printed: printed.text.clone(),
+            location: printed.location.as_ref().map(PageLocation::of),
         }
     }
 }

@@ -128,8 +128,21 @@ Beside the form stands the original document: the XML of the e-invoice and, wher
 is embedded in a PDF, the pages of that as well, to be shown as **XML**, **PDF** or
 **Both**, as beside the result of a check. The pages come first where they can be
 shown; what is chosen is kept for the next draft. The original stays as it was
-read: changes of the draft do not show there. No marks show on the pages, as the
-values were not read there.
+read: changes of the draft do not show there. The values of the fields are not
+marked on the pages, as they were not read there.
+
+Where the e-invoice is embedded in a PDF, some of its values are compared with what
+is read on the pages: the numbers of the invoice and of the order, the dates of the
+invoice, of the delivery and of the payment, the currency, the VAT and tax
+identifiers, the account, and the totals. Where the pages show another value, a note
+at the field says so, and its button frames the place on the page; Escape there, or
+**Back to the field**, leads back. The status bar counts these notes and lists their
+fields. Nothing is changed by itself, and the export is not held up. A note goes once
+its value is changed.
+
+That no note shows does not mean that the pages and the e-invoice agree: names,
+addresses and lines are not compared, a value may not be found on a page, and a scan
+is not read.
 
 A field whose value the e-invoice states has a button that shows it in the XML, and
 so does F4 in the field. A field that was changed or emptied leads to what was read
@@ -163,9 +176,10 @@ Each field shows:
 - what keeps its value from going into an invoice, if anything does.
 
 Where a value came from, and the notes on amounts that differ when they are
-recalculated, can be hidden in the **View** tab or in the settings. Values
-calculated or suggested stay marked all the same, as they do not stand in the
-PDF, and so does everything that keeps the draft from becoming an invoice.
+recalculated and on values the pages of a PDF show otherwise than its e-invoice,
+can be hidden in the **View** tab or in the settings. Values calculated or
+suggested stay marked all the same, as they do not stand in the PDF, and so does
+everything that keeps the draft from becoming an invoice.
 
 Where several different values were read for one field, they are listed below
 it, and one of them is taken over by its button.
@@ -303,7 +317,8 @@ export a notice says what the program does not answer for; it is agreed to once.
 1. Choose the format, UBL or CII. The choice is kept for the next export.
 2. Look at what the dialog names: what is missing of the e-invoice the draft was
    created from, values that were calculated or suggested, amounts with a changed
-   sign, and amounts that differ from what their parts make.
+   sign, amounts that differ from what their parts make, and values the PDF shows
+   otherwise than its e-invoice.
 3. Confirm that all values were compared with the original. This is asked at
    every export.
 4. Choose **Export**, then a name for the file.

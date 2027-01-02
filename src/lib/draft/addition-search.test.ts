@@ -84,6 +84,7 @@ function slot(number: number, path: readonly GroupStep[]): DraftSlot {
     problems: [],
     adjustment: null,
     hints: [],
+    pageDifference: null,
     offered: false,
     demandedBy: [],
     removal: 'deletes',

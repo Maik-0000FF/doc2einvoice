@@ -23,6 +23,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                          | both again once they fit      |
   // | the owner leads to the XML (`showXml`)   | the XML in place of the PDF,  |
   // |                                          | not told; both stay           |
+  // | it leads to the pages (`focusPages`)     | the PDF in place of the XML,  |
+  // |                                          | not told, also where both are |
+  // |                                          | chosen without room for them  |
+  // | it marks a place on the pages            | framed, scrolled to           |
   // | searched (`openSearch`)                  | the view with the focus, or   |
   // |                                          | the only one; else that under |
   // |                                          | the pointer where the owner   |
@@ -68,7 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { pixelsOf, type SplitAxis } from './base/split.ts';
   import SplitViews from './base/SplitViews.svelte';
   import XmlView from './base/XmlView.svelte';
-  import type { WayBack } from './document-lead.svelte.ts';
+  import type { ShownMark, WayBack } from './document-lead.svelte.ts';
 
   let {
     id,
@@ -76,6 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     embedded,
     xml,
     missed,
+    marked,
     initialView,
     onview,
     onxml,
@@ -97,6 +102,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     xml: XmlOutcome | undefined;
     /** How far the XML has the place looked at last, where it does not have it. */
     missed: 'around' | 'none' | undefined;
+    /** The place framed on the pages, scrolled to as it comes. */
+    marked?: ShownMark | undefined;
     /** What is shown at first. */
     initialView: CheckView;
     /** The user chose what is shown. */
@@ -254,6 +261,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await tick();
   }
 
+  /**
+   * Puts the focus on the pages, shown in place of the XML where that is seen
+   * alone, or on the button that leads back where they cannot be shown.
+   */
+  export async function focusPages(): Promise<void> {
+    single = 'pdf';
+    if (chosen === 'xml') {
+      chosen = 'pdf';
+    }
+    await readPages();
+    await tick();
+    (pdfView ?? backButton)?.focus();
+  }
+
   /** Leads to a line of the XML, with the focus on it or left where it is. */
   export async function reveal(line: number, focused: boolean): Promise<void> {
     await showXml();
@@ -402,6 +423,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         source={(page: number, pixels: number) => pageImageUrl(id, page, pixels)}
         text={(page: number) => pageText(id, page)}
         {say}
+        focused={marked === undefined ? [] : [marked.place]}
+        focusedKey={marked?.key}
         {stood}
         onstand={(stand: ViewStand) => {
           stood = stand;

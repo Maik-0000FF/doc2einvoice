@@ -135,10 +135,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     countByTone,
     countMessages,
     type DraftHint,
+    type DraftPageDifference,
     type DraftHints,
     type DraftProblem,
     type DraftStatus,
     hintsOf,
+    pageDifferencesOf,
     PROBLEM_SOURCE_KEYS,
     PROBLEM_SOURCES,
     type ProblemSource,
@@ -153,6 +155,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     adjustmentMessage,
     conversionMessage,
     hintCountMessage,
+    pageDifferenceCountMessage,
+    pageDifferenceMessage,
     hintText,
     type HintWords,
     representativeMessage,
@@ -263,6 +267,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import CodeXml from '@lucide/svelte/icons/code-xml';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import FileDiff from '@lucide/svelte/icons/file-diff';
+  import FileSearch from '@lucide/svelte/icons/file-search';
   import Funnel from '@lucide/svelte/icons/funnel';
   import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
   import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
@@ -646,12 +652,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return {
       kind: 'item',
       id: each.target,
-      label: i18n.t('draft.recalculated.short', {
+      label: i18n.t('draft.difference.short', {
         field: fieldNameOf(each.slot),
-        calculated: hintWords.amount(each.hint.calculated),
+        found: hintWords.amount(each.hint.calculated),
         written: hintWords.amount(each.hint.written),
       }),
       icon: Calculator,
+      disabled: false,
+    };
+  }
+
+  // The values the pages show otherwise than the e-invoice, as a menu of its
+  // own after the hints: none while the user hides the differences.
+  const pageDifferences = $derived(settings.shown.differencesShown ? pageDifferencesOf(draft) : []);
+  const pageDifferenceList: DraftHints | undefined = $derived(
+    pageDifferences.length === 0
+      ? undefined
+      : {
+          label: messageText(pageDifferenceCountMessage(pageDifferences.length)),
+          entries: pageDifferences.map(pageDifferenceItem),
+        },
+  );
+
+  function pageDifferenceItem({
+    target,
+    slot,
+    difference,
+  }: DraftPageDifference): MenuItem<ProblemTarget> {
+    const { show } = formOf(slot);
+    return {
+      kind: 'item',
+      id: target,
+      label: i18n.t('draft.difference.short', {
+        field: fieldNameOf(slot),
+        found: show(difference.printed),
+        written: show(difference.stated),
+      }),
+      icon: FileDiff,
       disabled: false,
     };
   }
@@ -895,16 +932,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return listWay;
   }
 
-  /** Leads from a field to where the e-invoice states a value read there. */
-  function showInXml(slot: DraftSlot, value: number): void {
+  /** The way back to a field that is left for the e-invoice. */
+  function toField(slot: DraftSlot): WayBack {
     const key = keyOf(slot);
     const position = fieldPosition(formPane, key);
-    const place = { draft: draftId, term: slot.number, within: occurrencesOf(slot) };
-    void lead.show(draftStatedPlace(place, value), {
+    return {
       label: 'draft.document.backToField',
       hint: 'draft.document.backToFieldHint',
       go: () => void returnToField(key, position),
-    });
+    };
+  }
+
+  /** Leads from a field to where the e-invoice states a value read there. */
+  function showInXml(slot: DraftSlot, value: number): void {
+    const place = { draft: draftId, term: slot.number, within: occurrencesOf(slot) };
+    void lead.show(draftStatedPlace(place, value), toField(slot));
   }
 
   // Gives the focus back to a field that was left for the e-invoice, which stood
@@ -2597,6 +2639,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             text: messageText(conversionMessage(draft)),
             problems: problemLists,
             hints: hintList,
+            pageDifferences: pageDifferenceList,
             origins: originCounts(draft)
               .filter(({ origin }) => originNamed(origin, settings.shown.originsShown))
               .map(({ origin, count }) => ({
@@ -3702,9 +3745,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#each slot.hints as hint, index (index)}
       <Note tone="notice">{hintText(hint, hintWords)}</Note>
     {/each}
+    {@render pageDifferenceNote(slot)}
   {/if}
   {#if changeProblem !== undefined}
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
+  {/if}
+{/snippet}
+<!-- What the pages show otherwise than the e-invoice, with the button that leads
+     to it there, where the pages can be shown and the place is known. -->
+{#snippet pageDifferenceNote(slot: DraftSlot)}
+  {@const difference = slot.pageDifference}
+  {#if difference !== null}
+    {@const place = difference.location}
+    <div class="draft__noted">
+      <Note tone="notice" inline>
+        {messageText(
+          pageDifferenceMessage(difference, draft?.pages.length ?? 0, formOf(slot).show),
+        )}
+      </Note>
+      {#if place !== null && draft?.pdf === 'drawable'}
+        <Button
+          size="small"
+          emphasis="quiet"
+          icon={FileSearch}
+          hint={i18n.t('draft.hint.showOnPage')}
+          label={i18n.t('draft.pageDifference.showPlace', { place: termOf(slot) })}
+          onclick={() => {
+            void lead.showOnPage(place, toField(slot));
+          }}
+        />
+      {/if}
+    </div>
   {/if}
 {/snippet}
 {#snippet readValues(slot: DraftSlot)}
@@ -4032,6 +4103,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           embedded={draft.pdf !== 'none'}
           xml={lead.xml}
           missed={lead.missed}
+          marked={lead.marked}
           initialView={draft.pdf === 'undrawable' ? 'xml' : settings.shown.draftView}
           onview={(draftView: CheckView) => {
             keepArrangement({ draftView });
@@ -4415,11 +4487,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .draft__candidate,
+  .draft__noted,
   .draft__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--icon-button-gap);
+  }
+
+  /* The note takes the room there is, its button stays beside it. */
+  .draft__noted {
+    flex-wrap: nowrap;
+    align-items: center;
   }
 
   /* A value read keeps its line breaks. */

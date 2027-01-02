@@ -14,6 +14,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { HintView } from '#lib/ipc/bindings/HintView.ts';
+import type { PageDifferenceView } from '#lib/ipc/bindings/PageDifferenceView.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -143,11 +144,27 @@ export function hintsOf(draft: InvoiceDraft | undefined): DraftHint[] {
   );
 }
 
+/** A value of a draft that the pages show otherwise, with the field it stands at. */
+export interface DraftPageDifference {
+  readonly target: Extract<ProblemTarget, { kind: 'field' }>;
+  readonly difference: PageDifferenceView;
+  readonly slot: DraftSlot;
+}
+
+/** The values the pages show otherwise than the e-invoice, in the order of the form. */
+export function pageDifferencesOf(draft: InvoiceDraft | undefined): DraftPageDifference[] {
+  return (draft?.slots ?? []).flatMap((slot) =>
+    slot.pageDifference === null
+      ? []
+      : [{ target: { kind: 'field', key: keyOf(slot) }, difference: slot.pageDifference, slot }],
+  );
+}
+
 /**
  * What the status bar says of a draft: the state of the invoice in words,
  * and its problems, a list for each source that asks for any, in the order
- * of `PROBLEM_SOURCES`; after them its hints, where it has any, and how
- * many of its values came from where.
+ * of `PROBLEM_SOURCES`; after them its hints and what its pages show
+ * otherwise, where there is any, and how many of its values came from where.
  */
 export interface DraftStatus {
   /**
@@ -163,6 +180,8 @@ export interface DraftStatus {
   readonly text: string;
   readonly problems: readonly SourceProblems[];
   readonly hints: DraftHints | undefined;
+  /** The values the pages show otherwise than the e-invoice, listed as the hints are. */
+  readonly pageDifferences: DraftHints | undefined;
   /** How many of them are values still lacking, and how many are wrong. */
   readonly missing: number;
   readonly errors: number;

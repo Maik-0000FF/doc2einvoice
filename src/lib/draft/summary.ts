@@ -34,6 +34,7 @@ import type { AdjustmentReasonKind } from '#lib/ipc/bindings/AdjustmentReasonKin
 import type { AdjustmentView } from '#lib/ipc/bindings/AdjustmentView.ts';
 import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
 import type { HintView } from '#lib/ipc/bindings/HintView.ts';
+import type { PageDifferenceView } from '#lib/ipc/bindings/PageDifferenceView.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { HistoryNote } from '#lib/ipc/bindings/HistoryNote.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -354,6 +355,38 @@ export function hintText(hint: HintView, words: HintWords): string {
       written: words.amount(hint.written),
     },
   });
+}
+
+/**
+ * What a field says of a value the pages show otherwise than the e-invoice:
+ * that it was read so, as the reading may be wrong. `show` writes a value as the
+ * field does.
+ *
+ * | The PDF has     | Place known | Named           |
+ * | --------------- | ----------- | --------------- |
+ * | one page        | or not      | the PDF         |
+ * | several pages   | yes         | the page by its number |
+ * | several pages   | no          | the PDF         |
+ */
+export function pageDifferenceMessage(
+  difference: PageDifferenceView,
+  pages: number,
+  show: (text: string) => string,
+): Message {
+  const values = { printed: show(difference.printed), stated: show(difference.stated) };
+  return pages > 1 && difference.location !== null
+    ? {
+        name: 'draft.pageDifference.onPage',
+        values: { ...values, page: difference.location.page + 1 },
+      }
+    : { name: 'draft.pageDifference.text', values };
+}
+
+/** How many values the pages show otherwise than the e-invoice, as the status bar says it. */
+export function pageDifferenceCountMessage(count: number): Message {
+  return count === 1
+    ? { name: 'draft.pageDifference.countOne' }
+    : { name: 'draft.pageDifference.count', values: { count } };
 }
 
 /** How many amounts of a draft differ from what their parts make, as the status bar says it. */
