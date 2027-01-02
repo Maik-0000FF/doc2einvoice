@@ -128,8 +128,8 @@ Beside the form stands the original document: the XML of the e-invoice and, wher
 is embedded in a PDF, the pages of that as well, to be shown as **XML**, **PDF** or
 **Both**, as beside the result of a check. The pages come first where they can be
 shown; what is chosen is kept for the next draft. The original stays as it was
-read: changes of the draft do not show there. No marks show on the pages, as the
-values were not read there.
+read: changes of the draft do not show there. The values of the fields are not
+marked on the pages, as they were not read there.
 
 Where the e-invoice is embedded in a PDF, some of its values are compared with what
 is read on the pages: the numbers of the invoice and of the order, the dates of the
@@ -177,9 +177,9 @@ Each field shows:
 
 Where a value came from, and the notes on amounts that differ when they are
 recalculated and on values the pages of a PDF show otherwise than its e-invoice,
-can be hidden in the **View** tab or in the settings. Values
-calculated or suggested stay marked all the same, as they do not stand in the
-PDF, and so does everything that keeps the draft from becoming an invoice.
+can be hidden in the **View** tab or in the settings. Values calculated or
+suggested stay marked all the same, as they do not stand in the PDF, and so does
+everything that keeps the draft from becoming an invoice.
 
 Where several different values were read for one field, they are listed below
 it, and one of them is taken over by its button.
