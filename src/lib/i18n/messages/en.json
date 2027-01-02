@@ -624,7 +624,7 @@
   "draft.adjustment.creditNoteSign": "The invoice states this value with the other sign, as a credit note does; the page prints {written}.",
   "draft.adjustment.signByTotals": "The invoice states this value with the other sign, because only then do the totals add up; the page prints {written}.",
   "draft.recalculated.text": "Recalculated: {formula} = {calculated}. The field says {written}. Check the values.",
-  "draft.recalculated.textNothingPaid": "Recalculated: {formula} = {calculated}. The field says {written}. The draft states no paid amount. Check the values.",
+  "draft.recalculated.textNothingPaid": "Recalculated: {formula} = {calculated}. The field says {written}. No paid amount was deducted. Check the values.",
   "draft.recalculated.percent": "{value}%",
   "draft.recalculated.lineNetSum": "sum of the line net amounts",
   "draft.recalculated.allowanceSum": "sum of the allowances",
