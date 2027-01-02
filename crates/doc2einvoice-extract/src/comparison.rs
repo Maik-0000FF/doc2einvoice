@@ -13,15 +13,20 @@
 //! doubt: a difference missed is better than one told of a right invoice.
 //!
 //! Only the text the layout of a page holds is looked through. Text set
-//! upright or at an angle is not in it, nor is text within a picture: a value
-//! told as another may stand there all the same. Nor does no difference told
-//! mean that the pages show the same.
+//! vertically or at an angle is not in it, nor is text within a picture: a
+//! value told as another may stand there all the same. Nor does no difference
+//! told mean that the pages show the same.
+
+use std::ops::RangeInclusive;
 
 use chrono::{Datelike, NaiveDate};
 use doc2einvoice_model::{DATE_FORMAT, Draft, Entry, bt};
 use doc2einvoice_pdf::PageLayout;
 use rust_decimal::{Decimal, RoundingStrategy};
 use unicode_normalization::UnicodeNormalization;
+
+use crate::labels::{CLOSING_BRACKET, OPENING_BRACKET};
+use crate::values::{DAY_DIGITS, GROUP_DIGITS, PERCENT, SEPARATORS, SHORT_YEAR};
 
 /// A value of an e-invoice that its pages show otherwise.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,21 +95,18 @@ const POINT: char = '.';
 /// while an e-invoice may hold any: the work grows with both.
 const LONGEST: usize = 200;
 
-/// What marks the decimals of an amount.
-const DECIMAL_MARKS: [char; 2] = ['.', ','];
-/// What groups its thousands beside these marks and white space.
+/// How many signs the long form of a German tax number has, which is the same
+/// in every state, and how many its short ones, as the states print them.
+const LONG_TAX_NUMBER: usize = 13;
+const SHORT_TAX_NUMBERS: RangeInclusive<usize> = 10..=11;
+
+/// What groups the thousands of an amount beside its separators and white space.
 const APOSTROPHE: char = '\'';
 /// The signs printed for it: the quotation marks, the accents and the prime.
 const APOSTROPHES: [char; 5] = ['\u{2018}', '\u{2019}', '\u{b4}', '`', '\u{2032}'];
 /// How many decimals an amount of an invoice is printed with.
 const AMOUNT_DECIMALS: u32 = 2;
-/// How many digits a group of thousands has.
-const GROUP_DIGITS: usize = 3;
 
-/// How many digits a day or a month is printed with at most.
-const DAY_DIGITS: usize = 2;
-/// How many digits the short form of a year has.
-const SHORT_YEAR_DIGITS: usize = 2;
 /// What a year is divided by for its short form.
 const CENTURY: i32 = 100;
 /// The longest word that may stand between the parts of a date, as in
@@ -131,8 +133,13 @@ const MONTHS: [&[&str]; 12] = [
 /// What the word for days has in it, in the same languages and in lower case,
 /// as in `30 Kalendertage` or `30-tägig`.
 const DAY_WORDS: [&str; 8] = ["tag", "täg", "day", "jour", "giorn", "día", "dia", "dag"];
-/// What stands before a number of days that is given without that word.
-const NET: &str = "net";
+/// The same of the word for weeks.
+const WEEK_WORDS: [&str; 7] = [
+    "woche", "wöch", "week", "weken", "semaine", "settiman", "semana",
+];
+const DAYS_OF_A_WEEK: i64 = 7;
+/// What stands before a number of days that is given without a word behind it.
+const NET: [&str; 2] = ["net", "netto"];
 
 /// How else than by its code a currency is printed, in lower case. A sign
 /// several currencies share counts for each of them.
@@ -191,6 +198,7 @@ pub fn compared_terms() -> impl Iterator<Item = u16> {
 /// | 218.48                | -218.48          |                          | no: the sign is not compared |
 /// | `20111340209`         | `201/113/40209`  |                          | no: the same without separators |
 /// | `2181508150`          | `9181081508150`  |                          | no: a long form beside a short one |
+/// | `2011134020`          | `201/113/40209`  | nothing more             | yes: a digit is missing |
 /// | `DE88 … 00 / 4442`    | `DE88…00`        |                          | no: a part of it, by words |
 /// | an IBAN that is wrong | another one      | the wrong one            | no   |
 /// | `EUR`                 | `USD`            | `€`                      | no   |
@@ -309,15 +317,19 @@ impl Value {
 
     /// Whether the two may stand for the same. Of two accounts one may be a
     /// part of the other, by whole words: an e-invoice may state the number of
-    /// the account behind its IBAN. Tax numbers of another length cannot be
-    /// compared: the long form holds the short one in another order.
+    /// the account behind its IBAN. A tax number in its long form cannot be
+    /// compared with a short one, which it holds in another order.
     fn may_be(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Account(one), Self::Account(two)) => {
                 holds_words(one, two) || holds_words(two, one)
             }
             (Self::TaxNumber(one), Self::TaxNumber(two)) => {
-                one == two || one.chars().count() != two.chars().count()
+                let (one_signs, two_signs) = (one.chars().count(), two.chars().count());
+                let forms = |long: usize, short: usize| {
+                    long == LONG_TAX_NUMBER && SHORT_TAX_NUMBERS.contains(&short)
+                };
+                one == two || forms(one_signs, two_signs) || forms(two_signs, one_signs)
             }
             _ => self == other,
         }
@@ -602,7 +614,7 @@ impl Text {
     /// | 500       | `500,10`, `1.500`, `2.500,00`, `500.000` | no     |
     /// | 1234      | `12 34`                                 | no      |
     /// | 0         | `0`, `0,00`                             | yes     |
-    /// | 0         | `8:00`, `0000`, `10,00`, `A0`           | no      |
+    /// | 0         | `8:00`, `0000`, `10,00`, `A0`, `+49 (0) 89`, `0 %`, `0,00 %` | no |
     /// | 1234.567  | `1.234,57`, `1.234,567`                 | yes     |
     /// | 1234.567  | `1.234,56`                              | no      |
     /// | 0.5       | `0,50`                                  | yes     |
@@ -651,7 +663,8 @@ impl Text {
     }
 
     /// Whether zero is printed as an amount: a single zero, with or without
-    /// decimals. Zeros stand in many other numbers.
+    /// decimals. Zeros stand in many other numbers, as in a percentage or, in
+    /// brackets, in a telephone number.
     fn prints_zero(&self) -> bool {
         self.tokens.iter().enumerate().any(|(index, token)| {
             let goes_on_before = index
@@ -663,35 +676,64 @@ impl Text {
                     .before(token.from)
                     .is_none_or(|before| !before.is_alphanumeric())
                 && self.has_decimals(index, "")
+                && !self.is_bracketed(token)
+                && !self.is_percentage(index)
         })
     }
 
-    /// Whether a number of days is printed, as a term of payment gives it.
+    fn is_bracketed(&self, token: &Token) -> bool {
+        self.before(token.from) == Some(OPENING_BRACKET)
+            && self.joined(token.to) == Some(CLOSING_BRACKET)
+    }
+
+    /// Whether the number that begins with the token at `index` is followed by
+    /// a percent sign, its decimals between them.
+    fn is_percentage(&self, index: usize) -> bool {
+        let last = if self.is_marked(index) {
+            index + 1
+        } else {
+            index
+        };
+        self.token(last)
+            .and_then(|token| self.characters.get(token.to))
+            .is_some_and(|after| after.small == PERCENT)
+    }
+
+    /// Whether a number of days is printed, as a term of payment gives it, in
+    /// days or in whole weeks. Months are not looked for: how many days one has
+    /// is not certain.
     ///
     /// | Days | Page                                            | Printed |
     /// |------|-------------------------------------------------|---------|
-    /// | 30   | `30 Tage netto`, `30 Kalendertagen`, `30-tägig`, `within 30 days`, `net 30` | yes |
-    /// | 30   | `30,00 €`, `14 Tage`, `30 Stück`                | no      |
+    /// | 30   | `30 Tage netto`, `30 Kalendertagen`, `30-tägig`, `within 30 days` | yes |
+    /// | 30   | `net 30`, `netto 30`                            | yes     |
+    /// | 28   | `4 Wochen`, `within 4 weeks`                    | yes     |
+    /// | 30   | `30,00 €`, `netto 30,00 €`, `14 Tage`, `30 Stück`, `4 Wochen` | no |
     fn prints_days(&self, days: i64) -> bool {
+        let word = |at: Option<usize>| {
+            at.and_then(|at| self.token(at))
+                .filter(|token| !token.digits)
+                .map_or("", |token| token.text.as_str())
+        };
+        let of = |index: usize, words: &[&str]| {
+            let after = word(Some(index + 1));
+            words.iter().any(|each| after.contains(each))
+        };
+        let weeks = (days % DAYS_OF_A_WEEK == 0).then(|| (days / DAYS_OF_A_WEEK).to_string());
         let days = days.to_string();
         (0..self.tokens.len()).any(|index| {
-            let word = |at: Option<usize>| {
-                at.and_then(|at| self.token(at))
-                    .filter(|token| !token.digits)
-                    .map_or("", |token| token.text.as_str())
-            };
-            self.digits(index) == Some(&days)
-                && (DAY_WORDS
-                    .iter()
-                    .any(|day| word(Some(index + 1)).contains(day))
-                    || word(index.checked_sub(1)) == NET)
+            let number = self.digits(index);
+            let in_days = number == Some(&days)
+                && (of(index, &DAY_WORDS)
+                    || (NET.contains(&word(index.checked_sub(1))) && !self.is_marked(index)));
+            in_days || (weeks.is_some() && number == weeks.as_deref() && of(index, &WEEK_WORDS))
         })
     }
 
     /// Whether a mark of numbers joins the token at `index` with the next one.
     fn is_marked(&self, index: usize) -> bool {
         matches!(self.between(index), Between::Mark(mark)
-            if DECIMAL_MARKS.contains(&mark) || mark == APOSTROPHE)
+            if SEPARATORS.contains(&mark) || mark == APOSTROPHE)
     }
 
     /// Whether the number whose whole part ends with the token at `index` has
@@ -701,7 +743,7 @@ impl Text {
             return decimals.is_empty();
         };
         let marks_decimals =
-            matches!(self.between(index), Between::Mark(mark) if DECIMAL_MARKS.contains(&mark));
+            matches!(self.between(index), Between::Mark(mark) if SEPARATORS.contains(&mark));
         // Three zeros group thousands rather than being decimals.
         let groups = decimals.is_empty() && next.len() == GROUP_DIGITS;
         let goes_on = self.digits(index + 2).is_some() && self.is_marked(index + 1);
@@ -737,7 +779,7 @@ impl Text {
         let is_year = |index: usize| {
             self.digits(index).is_some_and(|digits| {
                 digits == format!("{year:04}")
-                    || (digits.len() == SHORT_YEAR_DIGITS
+                    || (digits.len() == SHORT_YEAR
                         && digits == format!("{:02}", year.rem_euclid(CENTURY)))
             })
         };
@@ -991,13 +1033,23 @@ mod tests {
             (
                 Kind::Amount,
                 "0.00",
-                &["0,00", "0", "0.00 €", "-0,00"],
+                &["0,00", "0", "0.00 €", "-0,00", "0 % 0,00 €"],
                 true,
             ),
             (
                 Kind::Amount,
                 "0.00",
-                &["8:00 Uhr", "DE12 0000 0000", "10,00", "A0", "0,01"],
+                &[
+                    "8:00 Uhr",
+                    "DE12 0000 0000",
+                    "10,00",
+                    "A0",
+                    "0,01",
+                    "+49 (0) 89",
+                    "0 %",
+                    "0%",
+                    "0,00 %",
+                ],
                 false,
             ),
             (Kind::Amount, "1234.567", &["1.234,57", "1.234,567"], true),
@@ -1134,6 +1186,8 @@ mod tests {
                 ("20111340209", "201/113/40209", "", false),
                 ("2181508150", "9181081508150", "", false),
                 ("20111340209", "201/113/40208", "201/113/40208", true),
+                ("2011134020", "201/113/40209", "201/113/40209", true),
+                ("201113402090", "201/113/40209", "201/113/40209", true),
             ],
         );
         all_told(
@@ -1211,11 +1265,29 @@ mod tests {
             "30-tägig",
             "within 30 days",
             "net 30",
+            "netto 30",
         ] {
             assert!(!told(days), "{days}");
         }
-        for other in ["bis 26.09.2026", "30,00 €", "14 Tage", "30 Stück"] {
+        for other in [
+            "bis 26.09.2026",
+            "30,00 €",
+            "netto 30,00 €",
+            "14 Tage",
+            "30 Stück",
+            "4 Wochen",
+        ] {
             assert!(told(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn days_printed_as_weeks_are_found() {
+        let text = |text: &str| Text::of(&[page(&[text])]);
+        for weeks in ["in 4 Wochen", "within 4 weeks", "4-wöchig"] {
+            assert!(text(weeks).prints_days(28), "{weeks}");
+            assert!(!text(weeks).prints_days(30), "{weeks}");
+            assert!(!text(weeks).prints_days(21), "{weeks}");
         }
     }
 

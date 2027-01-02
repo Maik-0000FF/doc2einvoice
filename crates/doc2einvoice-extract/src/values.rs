@@ -106,11 +106,11 @@ const SENTENCE_END: char = '.';
 const CENTURY: i32 = 2000;
 
 /// How many digits a year is printed with.
-const SHORT_YEAR: usize = 2;
+pub const SHORT_YEAR: usize = 2;
 const LONG_YEAR: usize = 4;
 
 /// How many digits a day or month is printed with at most.
-const DAY_DIGITS: usize = 2;
+pub const DAY_DIGITS: usize = 2;
 
 /// The highest number of a month; a day above it cannot be a month.
 const MONTHS: u32 = 12;
@@ -119,10 +119,10 @@ const MONTHS: u32 = 12;
 const MINUS_SIGNS: [char; 2] = ['-', '\u{2212}'];
 
 /// The separators of a printed number.
-const SEPARATORS: [char; 2] = ['.', ','];
+pub const SEPARATORS: [char; 2] = ['.', ','];
 
 /// How many digits a group of thousands has.
-const GROUP_DIGITS: usize = 3;
+pub const GROUP_DIGITS: usize = 3;
 
 /// Currency marks that name exactly one currency.
 const CURRENCY_SYMBOLS: [(&str, &str); 2] = [("€", "EUR"), ("£", "GBP")];
@@ -154,7 +154,7 @@ const TAX_NUMBER_DIGITS: RangeInclusive<usize> = 10..=13;
 const TAX_NUMBER_SEPARATOR: char = '/';
 
 /// The sign of a rate, as in `19 %` or `19%`.
-const PERCENT: char = '%';
+pub const PERCENT: char = '%';
 
 /// How many words after a label a number marker may stand, not counting
 /// words in brackets.
