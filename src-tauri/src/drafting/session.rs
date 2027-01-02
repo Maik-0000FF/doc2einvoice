@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use doc2einvoice_extract::PageDifference;
 use doc2einvoice_model::{Draft, DraftSource, Entry};
 use doc2einvoice_validation::Profile;
 
@@ -45,6 +46,11 @@ pub struct Held {
     /// The text of each page, to lay over the drawn page in the view; none
     /// where it was not kept, as in tests of the draft alone.
     pub text: Arc<Vec<PageText>>,
+    /// Where the pages show another value than the e-invoice the draft was
+    /// made from stated: of its values as they were read, whatever the user
+    /// changed since. None for a draft read from pages, or where the pages
+    /// cannot be read. It is not saved, but found anew from the two.
+    pub page_differences: Arc<Vec<PageDifference>>,
     /// The values as they stand now: what was found on the pages, with what
     /// the user changed in its place. Only this is made into an invoice.
     pub draft: Draft,
@@ -155,6 +161,7 @@ impl Held {
             source,
             original: None,
             text: Arc::new(Vec::new()),
+            page_differences: Arc::new(Vec::new()),
             draft,
             read: BTreeMap::new(),
             added: BTreeSet::new(),

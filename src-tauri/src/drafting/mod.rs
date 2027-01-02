@@ -49,6 +49,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use doc2einvoice_extract::{PageDifference, compare, extract};
 use doc2einvoice_model::{Draft, DraftSource, Origin};
 use doc2einvoice_pdf::{HEAD_BYTES, PageLayout};
 use doc2einvoice_syntax::{count_values, read_invoice};
@@ -274,7 +275,9 @@ fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
         read.specification,
         read.untaken,
     )));
-    let mut held = beside_its_pages(path, document.file_name.clone(), source, read.draft);
+    let (mut held, layouts) =
+        beside_its_pages(path, document.file_name.clone(), source, read.draft);
+    held.page_differences = Arc::new(differing(&layouts, &held.draft));
     held.profile = profile;
     let held = held.with_nothing_unsaved();
     if saved::can_be_saved(&saved_of(&held, false)) {
@@ -286,19 +289,54 @@ fn made_of(path: &Path, document: &Document) -> Result<Held, DraftRefusal> {
 
 /// A draft made from an e-invoice, with the pages of the PDF it was embedded
 /// in, where there is one and its pages can be read: they are only shown, and
-/// the draft stands without them.
-fn beside_its_pages(path: &Path, file_name: String, source: Source, draft: Draft) -> Held {
+/// the draft stands without them. How the text of these pages is laid out is
+/// given as well, nothing where there are none.
+fn beside_its_pages(
+    path: &Path,
+    file_name: String,
+    source: Source,
+    draft: Draft,
+) -> (Held, Vec<PageLayout>) {
     let shown = source.pdf().and_then(|pdf| {
         let document = document::shown(file_name.clone(), Arc::clone(pdf)).ok()?;
         let layouts = layouts_of(&document).ok()?;
         Some((document, layouts))
     });
     let Some((document, layouts)) = shown else {
-        return Held::made_from(file_name, source, Vec::new(), draft);
+        let held = Held::made_from(file_name, source, Vec::new(), draft);
+        return (held, Vec::new());
     };
     let held = Held::made_from(file_name, source, pages_of(&document, &layouts), draft)
         .with_text(layouts.iter().map(PageText::of).collect());
-    with_drawn_pages(held, path, document.bytes)
+    (with_drawn_pages(held, path, document.bytes), layouts)
+}
+
+/// Where the pages show another value than the e-invoice embedded beside them
+/// stated, `stated` being its draft as it was read. A failure of the reading
+/// leaves the draft without the comparison.
+///
+/// | The pages                      | Given                            |
+/// |--------------------------------|----------------------------------|
+/// | read                           | as [`compare`] tells             |
+/// | none, or a scan without text   | nothing                          |
+/// | their reading stops the thread | nothing                          |
+fn differing(layouts: &[PageLayout], stated: &Draft) -> Vec<PageDifference> {
+    if layouts.is_empty() {
+        return Vec::new();
+    }
+    guarded(|| compare(layouts, &extract(layouts), stated)).unwrap_or_default()
+}
+
+/// The same for a draft opened from its file, which the user may have
+/// changed: the e-invoice kept with it is read again for what it stated.
+fn differing_from_source(layouts: &[PageLayout], source: &Source) -> Vec<PageDifference> {
+    let Some(invoice) = source.invoice().filter(|_| !layouts.is_empty()) else {
+        return Vec::new();
+    };
+    match guarded(|| read_invoice(&invoice.text, Origin::Invoice)) {
+        Ok(Ok(read)) => differing(layouts, &read.draft),
+        Ok(Err(_)) | Err(_) => Vec::new(),
+    }
 }
 
 /// The draft with the file its pages are drawn from, where they can be.
@@ -719,7 +757,7 @@ fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
     };
     let document = document::of_bytes(read.file_name, read.bytes)?;
     let layouts = layouts_of(&document)?;
-    let draft = guarded(|| doc2einvoice_extract::extract(&layouts))?;
+    let draft = guarded(|| extract(&layouts))?;
     let pages = pages_of(&document, &layouts);
     let mut read = Held::read_from(
         document.file_name,
@@ -823,7 +861,11 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
             .with_text(layouts.iter().map(PageText::of).collect());
             with_drawn_pages(held, path, document.bytes)
         }
-        Source::Invoice(_) => beside_its_pages(path, file_name, source, draft),
+        Source::Invoice(_) => {
+            let (mut held, layouts) = beside_its_pages(path, file_name, source, draft);
+            held.page_differences = Arc::new(differing_from_source(&layouts, &held.source));
+            held
+        }
     };
     let pages = held.pages.len();
     // The values of an e-invoice stand on no page.
@@ -2669,6 +2711,54 @@ mod tests {
             } else {
                 assert!(outcome == refused, "{name}");
             }
+        }
+        Ok(())
+    }
+
+    /// What the pages show otherwise is found when the draft is made and, from
+    /// what the e-invoice stated, when it is opened again changed.
+    #[test]
+    fn pages_that_show_another_number_are_told_beside_the_draft() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let told_of = |session: &DraftSession, id| {
+            let Some(held) = session.held(id) else {
+                unreachable!("not held")
+            };
+            let stated = held.draft.values_of(bt::INVOICE_NUMBER).next();
+            let stated = stated.map(|entry| entry.text.clone()).unwrap_or_default();
+            let told: Vec<_> = held
+                .page_differences
+                .iter()
+                .filter(|each| each.stated.term == bt::INVOICE_NUMBER)
+                .map(|each| (each.stated.text.clone(), each.printed.text.clone()))
+                .collect();
+            (stated, told)
+        };
+        let xml = corpus(CII)?;
+        let draft_of = |session: &DraftSession, page: &str| -> io::Result<_> {
+            let pdf = pdf_showing(page, &[("factur-x.xml", &xml)]);
+            let path = written(&directory, "invoice.pdf", &pdf)?;
+            Ok(id_of(drafted_from(session, &path)))
+        };
+        let session = DraftSession::default();
+        let id = draft_of(&session, &invoice_page("RE-1"))?;
+        let (stated, told) = told_of(&session, id);
+        assert_eq!(told, [(stated.clone(), "RE-1".to_owned())]);
+
+        // Changed by the user, saved and opened again.
+        let changed = change_value(&session, id, &number(), set("RE-1"));
+        assert!(
+            matches!(changed, EditOutcome::Changed { .. }),
+            "{changed:?}"
+        );
+        let again = saved_and_opened(&session, id, &directory.path().join("draft.d2e"));
+        assert_eq!(told_of(&session, again), ("RE-1".to_owned(), told));
+
+        // Pages that show the same, and a page without text.
+        for page in [&invoice_page(&stated), PAGE_WITHOUT_TEXT] {
+            let session = DraftSession::default();
+            let id = draft_of(&session, page)?;
+            assert_eq!(told_of(&session, id), (stated.clone(), Vec::new()));
         }
         Ok(())
     }

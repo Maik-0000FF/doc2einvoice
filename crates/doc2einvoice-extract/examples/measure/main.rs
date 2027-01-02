@@ -6,7 +6,7 @@
 //! the values the XML holds the draft found, and how many it got wrong.
 //!
 //! ```text
-//! cargo run --example measure -- [--differences] <folder>...
+//! cargo run --example measure -- [--differences] [--recalculate] [--pages] <folder>...
 //! ```
 //!
 //! With `--differences`, the report also lists each place at which the draft
@@ -18,6 +18,10 @@
 //! extraction made, where the hints are only counted, a hint there pointing
 //! at a value read wrongly.
 //!
+//! With `--pages`, each e-invoice is compared with its pages as the program
+//! does it. Every difference told is listed, to be looked at on its page, and
+//! how many values made wrong on purpose are told.
+//!
 //! Every PDF below the folders is read; links to folders are not followed.
 //! The report goes to standard output as Markdown; the invoices themselves
 //! stay where they are. A folder that cannot be read ends the measurement
@@ -26,6 +30,7 @@
 mod compare;
 mod embedded;
 mod expected;
+mod pages;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -46,6 +51,8 @@ use expected::Place;
 const DIFFERENCES: &str = "--differences";
 /// The option that recalculates the amounts of both drafts.
 const RECALCULATE: &str = "--recalculate";
+/// The option that compares each e-invoice with its pages.
+const PAGES: &str = "--pages";
 
 /// The extension of the files read.
 const PDF_EXTENSION: &str = "pdf";
@@ -103,7 +110,7 @@ struct Hints {
 }
 
 enum Measured {
-    Values(BTreeMap<u16, Count>, Vec<Difference>, Hints),
+    Values(BTreeMap<u16, Count>, Vec<Difference>, Hints, pages::Told),
     WithoutInvoice,
     Unreadable,
 }
@@ -112,13 +119,14 @@ fn main() -> ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let listed = arguments.iter().any(|argument| argument == DIFFERENCES);
     let recalculated = arguments.iter().any(|argument| argument == RECALCULATE);
+    let compared = arguments.iter().any(|argument| argument == PAGES);
     let folders: Vec<PathBuf> = arguments
         .into_iter()
-        .filter(|argument| argument != DIFFERENCES && argument != RECALCULATE)
+        .filter(|argument| argument != DIFFERENCES && argument != RECALCULATE && argument != PAGES)
         .map(PathBuf::from)
         .collect();
     if folders.is_empty() {
-        eprintln!("usage: measure [{DIFFERENCES}] [{RECALCULATE}] <folder>...");
+        eprintln!("usage: measure [{DIFFERENCES}] [{RECALCULATE}] [{PAGES}] <folder>...");
         return ExitCode::FAILURE;
     }
     let mut paths = Vec::new();
@@ -136,9 +144,11 @@ fn main() -> ExitCode {
     let mut counts: BTreeMap<u16, Count> = BTreeMap::new();
     let mut differences: Vec<(PathBuf, Difference)> = Vec::new();
     let mut hints: Vec<(PathBuf, Hints)> = Vec::new();
+    let mut told: Vec<(PathBuf, pages::Told)> = Vec::new();
     for path in paths {
-        match measure(&path, validator.as_mut()) {
-            Measured::Values(found, differing, recalculation) => {
+        match measure(&path, validator.as_mut(), compared) {
+            Measured::Values(found, differing, recalculation, of_pages) => {
+                told.push((path.clone(), of_pages));
                 hints.push((path.clone(), recalculation));
                 files.measured += 1;
                 for (term, count) in found {
@@ -160,6 +170,9 @@ fn main() -> ExitCode {
     }
     if recalculated {
         print!("{}", recalculation(&hints));
+    }
+    if compared {
+        print!("{}", pages::report(&told));
     }
     ExitCode::SUCCESS
 }
@@ -196,7 +209,7 @@ fn is_pdf(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case(PDF_EXTENSION))
 }
 
-fn measure(path: &Path, validator: Option<&mut Validator>) -> Measured {
+fn measure(path: &Path, validator: Option<&mut Validator>, compared: bool) -> Measured {
     let Ok(bytes) = std::fs::read(path) else {
         return Measured::Unreadable;
     };
@@ -226,7 +239,12 @@ fn measure(path: &Path, validator: Option<&mut Validator>) -> Measured {
     } else {
         Hints::default()
     };
-    Measured::Values(counts, differing, hints)
+    let told = if compared {
+        pages::told(&layouts, &draft, &read.draft)
+    } else {
+        pages::Told::default()
+    };
+    Measured::Values(counts, differing, hints, told)
 }
 
 /// The hints of the recalculation of a draft. The measurement converts
