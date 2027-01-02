@@ -362,10 +362,17 @@ export function hintFormula(calculation: CalculationView, words: HintWords): str
   }
 }
 
-/** What a field says of an amount that differs from what its parts make. */
+/**
+ * What a field says of an amount that differs from what its parts make. Of the
+ * amount due it says that nothing is paid, as is reckoned with then: a paid
+ * amount missing is the likely cause, and the amount due itself right.
+ */
 export function hintText(hint: HintView, words: HintWords): string {
   return words.say({
-    name: 'draft.recalculated.text',
+    name:
+      hint.calculation.kind === 'amountDue'
+        ? 'draft.recalculated.textNothingPaid'
+        : 'draft.recalculated.text',
     values: {
       formula: hintFormula(hint.calculation, words),
       calculated: words.amount(hint.calculated),

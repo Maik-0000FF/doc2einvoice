@@ -954,6 +954,19 @@ describe('hintFormula', () => {
     );
   });
 
+  it('says of the amount due that nothing is paid', () => {
+    const text = hintText(
+      {
+        calculation: { kind: 'amountDue', withVat: '671.15', rounding: '0' },
+        calculated: '671.15',
+        written: '470.15',
+      },
+      words,
+    );
+    expect(text).toContain('draft.recalculated.textNothingPaid');
+    expect(text).toContain('a470.15');
+  });
+
   it('counts one difference apart from more', () => {
     expect(hintCountMessage(1)).toEqual({ name: 'draft.recalculated.countOne' });
     expect(hintCountMessage(3)).toEqual({ name: 'draft.recalculated.count', values: { count: 3 } });
