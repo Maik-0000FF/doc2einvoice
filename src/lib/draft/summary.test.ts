@@ -906,6 +906,31 @@ describe('hintFormula', () => {
     ],
     ['a sum', { kind: 'lineNetSum' }, 'draft.recalculated.lineNetSum{}'],
     [
+      'the total without VAT',
+      { kind: 'totalWithoutVat', lines: '100.00', charges: '5.00' },
+      'a100.00 + a5.00',
+    ],
+    [
+      'the same without charges',
+      { kind: 'totalWithoutVat', lines: '100.00', charges: '0' },
+      'draft.recalculated.lineNetSum{}',
+    ],
+    [
+      'the amount due',
+      { kind: 'amountDue', withVat: '119.00', rounding: '0.01' },
+      'a119.00 + a0.01',
+    ],
+    [
+      'the same rounded down',
+      { kind: 'amountDue', withVat: '119.00', rounding: '-0.01' },
+      'a119.00 − a0.01',
+    ],
+    [
+      'the same without a rounding',
+      { kind: 'amountDue', withVat: '119.00', rounding: '0' },
+      'draft.recalculated.totalWithVat{}',
+    ],
+    [
       'a taxable amount gathered by rate',
       { kind: 'taxableAmount', category: 'S', rate: '19' },
       `draft.recalculated.taxableAtRate${JSON.stringify({ category: 'cS', rate: percent('19') })}`,
@@ -927,6 +952,19 @@ describe('hintFormula', () => {
     expect(text).toBe(
       `draft.recalculated.text${JSON.stringify({ formula: 'n2 × a10.00', calculated: 'a20.00', written: 'a20.01' })}`,
     );
+  });
+
+  it('says of the amount due that nothing is paid', () => {
+    const text = hintText(
+      {
+        calculation: { kind: 'amountDue', withVat: '671.15', rounding: '0' },
+        calculated: '671.15',
+        written: '470.15',
+      },
+      words,
+    );
+    expect(text).toContain('draft.recalculated.textNothingPaid');
+    expect(text).toContain('a470.15');
   });
 
   it('counts one difference apart from more', () => {

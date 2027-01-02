@@ -40,7 +40,9 @@ use doc2einvoice_model::{
     group_chain, repeatable_groups, stands_at, term_by_number,
 };
 
-use super::demands::{demanded_places_beside, needed_at_least_once, standing_for_all};
+use super::demands::{
+    asked_of_the_last, demanded_places_beside, needed_at_least_once, standing_for_all,
+};
 use super::legal::{detected, law_check, legal_places, offered_places};
 use super::numbering::{IdPath, Meant, Named, path_named, placed, set_aside_at};
 use super::session::Held;
@@ -628,9 +630,14 @@ impl<'a> Standing<'a> {
         }
         let there = |slot: &Slot| target.holds(slot.term, &slot.within);
         offered_places().iter().any(there)
-            || demanded_places_beside(&entries, &added, self.held.profile)
-                .iter()
-                .any(there)
+            || asked_of_the_last(
+                demanded_places_beside(&entries, &added, self.held.profile),
+                target.within.first(),
+                &entries,
+                &added,
+            )
+            .iter()
+            .any(there)
             // The law demands nothing within an occurrence.
             || (target.within.is_empty()
                 && legal_places(&entries, &added, law_check(
@@ -1475,6 +1482,28 @@ mod tests {
         assert_eq!(discard(&mut held.clone(), &first), Ok(()));
         assert_eq!(discard(&mut held, &occurrence(&[transfer(1)])), Ok(()));
         assert_eq!(discard(&mut held, &first), Err(EditError::StillDemanded));
+    }
+
+    /// Whichever of two goes first, the other stays, and is no more emptied
+    /// than it is discarded.
+    #[test]
+    fn the_last_credit_transfer_stays_whichever_it_is() {
+        let transfer = |index: usize| at(bg::CREDIT_TRANSFER, index);
+        let mut held = held(vec![
+            users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(0)], "DE1"),
+            users(bt::PAYMENT_ACCOUNT_IDENTIFIER, &[transfer(1)], "DE2"),
+        ]);
+        let second = occurrence(&[transfer(1)]);
+        assert_eq!(discard(&mut held, &occurrence(&[transfer(0)])), Ok(()));
+        assert_eq!(
+            discard(&mut held.clone(), &second),
+            Err(EditError::StillDemanded)
+        );
+        // Without the means that demands it, it goes.
+        let means = slot(bt::PAYMENT_MEANS_TYPE_CODE, &[]);
+        let _other = apply(&mut held, &means, set("10"));
+        assert_eq!(discard(&mut held, &second), Ok(()));
     }
 
     #[test]
